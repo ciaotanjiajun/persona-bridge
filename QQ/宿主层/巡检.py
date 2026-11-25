@@ -24,8 +24,11 @@ ROOT = os.path.dirname(os.path.abspath(__file__))          # 宿主层/
 TOP = os.path.dirname(ROOT)                                # QQ根
 产 = os.path.join(TOP, "载荷层", "产物")
 Bot根 = os.path.dirname(os.path.dirname(TOP))              # 顶层（…/Bot）
-机器根 = os.path.join(Bot根, "机器")                        # 机器人本体（数据/ 在那边）
-STATE = os.path.join(机器根, "数据", "版本巡检.json")
+# 巡检状态归协议端自己带：以前写到 机器/数据/版本巡检.json，
+# 等于协议端往机器人的数据目录里塞自己的状态。「样本、状态各归各家」，
+# 2026-11-25 挪回自家目录（旧文件会在第一次巡检时自动迁移）。
+STATE = os.path.join(ROOT, "巡检", "状态.json")
+旧STATE = os.path.join(Bot根, "机器", "数据", "版本巡检.json")
 LOG = os.path.join(ROOT, "巡检记录.log")
 
 PROBE = os.path.join(产, "锚点探针")
@@ -54,7 +57,21 @@ def _load_state():
         with open(STATE, encoding="utf-8") as f:
             return json.load(f)
     except Exception:  # noqa: BLE001
-        return {}
+        pass
+    # 老位置（机器/数据/版本巡检.json）里还有一份就搬过来，别丢指纹记录
+    try:
+        if os.path.exists(旧STATE):
+            with open(旧STATE, encoding="utf-8") as f:
+                旧 = json.load(f)
+            _save_state(旧)
+            try:
+                os.remove(旧STATE)
+            except OSError:
+                pass
+            return 旧
+    except Exception:  # noqa: BLE001
+        pass
+    return {}
 
 
 def _save_state(st):

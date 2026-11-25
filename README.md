@@ -1,7 +1,8 @@
-# 连接 —— 把 QQ 接成 OneBot 11
+# 连接 · persona-bridge —— 把各平台接成 OneBot
 
-> 桥 / 协议端：把「人用的平台」（QQ、哔哩哔哩）接进来，统一翻成 **OneBot 11** 递给机器人。
-> 配套仓库：[**qqbot-persona**](https://github.com/ciaotanjiajun/qqbot-persona) —— 机器人本体（人格 / 记忆 / 对话 / 控制台）。
+> 桥 / 协议端：把「人用的平台」接进来（现有 QQ、哔哩哔哩），统一翻成 **OneBot** 递给机器人。
+> 平台和协议版本都只是这一侧的适配问题——接新平台不该动机器人，换协议版本也不该。
+> 配套仓库：[**persona-machine**](https://github.com/ciaotanjiajun/persona-machine) —— 机器人本体（人格 / 记忆 / 对话 / 控制台）。
 
 ![Python](https://img.shields.io/badge/Python-3.8B-3776AB?logo=python&logoColor=white)
 ![Platform](https://img.shields.io/badge/Platform-Linux-FCC624?logo=linux&logoColor=black)
@@ -45,12 +46,12 @@
     └──────────┬───────┘
                │  OneBot 11：HTTP action（:3000）+ 事件 POST
                ▼
-        qqbot-persona（机器人本体，:8080/onebot）
+        persona-machine（机器人本体，:8080/onebot）
 ```
 
 **三层判据**（新增平台时照着分）：
 
-1. **是「对接」还是「她自己」？** 对接 → 这里；记忆、人设、对话 → `qqbot-persona`。
+1. **是「对接」还是「她自己」？** 对接 → 这里；记忆、人设、对话 → `persona-machine`。
 2. **换掉 QQ 还改不改？** 不改 → `OneBot/`；整份不要了 → `QQ/`。
 3. **要不要现场构建？** 要 → `载荷层/`（按平台编译、按版本扫锚点）、`宿主层/`（绑本机地址）；不要 → `协议层/`（纯 Python + JSON）。
 
