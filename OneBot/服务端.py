@@ -528,12 +528,12 @@ class OneBot端:
       · 处理动作 必须自己实现（那是平台专属的知识）
 
     协议版本 决定往机器人推哪一代事件格式：
-      "11"  原样推 OneBot 11 事件（默认，老机器人直接能读）
-      "12"  推 OneBot 12 事件（段数组 + 字符串 ID + self 对象），见 v12.转事件
+      "12"  推 OneBot 12 事件（段数组 + 字符串 ID + self 对象），见 v12.转事件。默认
+      "11"  回落：原样推 OneBot 11 事件，给只认老格式的对端用
     动作侧不用这个开关：11 和 12 的名字同时都认，谁发谁选代。
     """
 
-    协议版本 = "11"
+    协议版本 = "12"
 
     def 投递(self, 事件):
         # 多账号时可以让某个号"只供接口、不喂机器人"：投递写成 off 就行。
@@ -543,7 +543,7 @@ class OneBot端:
         try:
             体 = json.dumps(事件, ensure_ascii=False, default=str).encode()
             发 = 体
-            if str(self.协议版本 or "11").strip() == "12":
+            if str(self.协议版本 or "12").strip() != "11":
                 发 = json.dumps(v12.转事件(事件), ensure_ascii=False,
                                 default=str).encode()
             req = urllib.request.Request(
