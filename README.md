@@ -6,14 +6,14 @@
 
 ![Python](https://img.shields.io/badge/Python-3.8B-3776AB?logo=python&logoColor=white)
 ![Platform](https://img.shields.io/badge/Platform-Linux-FCC624?logo=linux&logoColor=black)
-![OneBot](https://img.shields.io/badge/OneBot-11-blue)
+![OneBot](https://img.shields.io/badge/OneBot-11%20%7C%2012-blue)
 ![License](https://img.shields.io/badge/License-MIT-green)
 
 ---
 
 ## 这是什么
 
-这个仓库只干一件事：**把某个号接上，然后吐 OneBot 11**。它不认识「人格」这个词——那个号是谁的，是机器人那边的事。
+这个仓库只干一件事：**把某个号接上，然后吐 OneBot**。默认 11，同时讲 12，老调用一条都不用改。它不认识「人格」这个词——那个号是谁的，是机器人那边的事。
 
 - **QQ 协议层**（`QQ/协议层/`）：自己在 Python 里解 NT 包，QQ 的 `serviceCmd` / protobuf 字段号都在这里，69 个 action 分支
 - **QQ 载荷层**（`QQ/载荷层/`）：C 源码，`ptrace + dlopen` 注入客户端进程，挂钩收发包入口，40 字节 QHP1 帧走本地 socket
@@ -44,7 +44,7 @@
     │ OneBot/服务端.py  │←┘               │
     │ 帧 · 通道 · HTTP  │                 │
     └──────────┬───────┘
-               │  OneBot 11：HTTP action（:3000）+ 事件 POST
+               │  OneBot 11 / 12：HTTP action（:3000）+ 事件 POST
                ▼
         persona-machine（机器人本体，:8080/onebot）
 ```
@@ -56,6 +56,26 @@
 3. **要不要现场构建？** 要 → `载荷层/`（按平台编译、按版本扫锚点）、`宿主层/`（绑本机地址）；不要 → `协议层/`（纯 Python + JSON）。
 
 **为什么 OneBot 不在 QQ 底下**：OneBot 11 是「对机器人」的协议，不是「对 QQ」的。QQ 的 `serviceCmd`、protobuf 字段号，OneBot 一个都不认识；换成微信，这一侧一个字都不用改。
+
+---
+
+## OneBot 12
+
+一句话：**动作两代都收，事件按配置推一代。** 翻译全在 `OneBot/v12.py`，不含 QQ 知识。
+
+- **动作**：`/get_self_info`、`/send_message`、`/get_supported_actions` 这类 12 的名字，
+  由 `v12.py` 翻成 11 的动作去执行，结果再翻回 12 的形状（ID 全变字符串）。
+  11 的 `send_group_msg`、`get_login_info` 原样直通 —— 新旧客户端同时接在同一个端口上。
+- **认代**：路径带 `/v12/` 前缀，或请求头 `X-OneBot-Version: 12`，
+  或动作名只有 12 才有，三条命中一条就按 12 处理。同名的动作只能靠前两条区分。
+- **事件**：`账号/<号>/账号信息.yaml` 里写 `协议版本: 12`，推出去的就是 12 格式
+  段数组 + `self` 对象 + 字符串 ID；不写就是 11，保持原样。
+
+为什么不双发：动作是请求，谁发谁选代；事件是推送，接收方只有一套解析，
+同一个 `message` 键不能既是 CQ 串又是段数组。所以是「动作双栈 + 事件按开关」。
+
+对端要是 12 的机器人，`persona-machine` 的入口已经把 12 事件翻回内部形状，
+两代接上去行为一致。
 
 ---
 
@@ -88,6 +108,7 @@
 │   └── 实验/        抓包样本与试验场（不进 Git）
 ├── 哔哩哔哩/协议层/  私信 → OneBot（轮询，无注入）
 ├── OneBot/          QHP1 帧 / 通道 / HTTP / 投递 / OneBot端基类
+│   ├── v12.py       OneBot 12 兼容层：动作名与事件格式的翻译，纯函数
 │   └── 层路径.py     ★ 所有跨层目录关系只写在这一个文件
 ├── 面板/            连接控制台，:8000
 ├── 账号/<平台>/<uin>/ 一个号一个目录：端口 / 投递 / token（不进 Git）
@@ -120,6 +141,7 @@ token 写在 `账号/QQ/<uin>/账号信息.yaml` 与机器人侧 `网络配置.y
 | 要配什么 | 文件 |
 |---|---|
 | 这个号用哪个端口、往哪投递、token | `账号/<平台>/<uin>/账号信息.yaml` |
+| 推出去的事件用 OneBot 哪一代 | 同一个文件的 `协议版本`，不写就是 11 |
 | 面板显示与账号索引 | `面板/面板配置.yaml`、`账号索引.yaml`（模板：`账号索引.示例.yaml`） |
 | 本机地址绑定 | `QQ/宿主层/本机绑定.json`（自动生成，不进 Git） |
 
