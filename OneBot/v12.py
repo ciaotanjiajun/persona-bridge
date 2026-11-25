@@ -119,7 +119,10 @@ def 转事件(事件):
         "time": _浮(源.get("time")),
         "type": "message" if 类 == "message_sent" else 类,
         "detail_type": "",
-        "sub_type": "",
+        # 12 没有 message_sent 这个事件类型，她自己发的话也是 message。
+        # 用 sub_type 留一个记号：接收方靠 user_id == self 也能判出来，
+        # 但留着记号，内部还原成 message_sent 就不用猜。
+        "sub_type": "message_sent" if 类 == "message_sent" else "",
         "self": {"platform": 平台, "user_id": _串(源.get("self_id"))},
     }
 
@@ -251,11 +254,15 @@ def 动作(名, 参数=None):
 # ---------------------------------------------------------------- 结果 11 → 12
 def _用户(项):
     项 = 项 or {}
+    号 = _串(项.get("user_id"))
+    名 = 项.get("nickname") or 项.get("card") or ""
+    # 12 里 user_name 是必填。11 那边好友资料经常只有原始 hex（还没解析出昵称），
+    # 这时候宁可回号本身，也不给空串 —— 空的在客户端上就是一片白。
     return {
-        "user_id": _串(项.get("user_id")),
-        "user_name": 项.get("nickname") or 项.get("card") or "",
+        "user_id": 号,
+        "user_name": 名 or 号,
         "user_remark": 项.get("remark") or "",
-        "user_displayname": 项.get("card") or 项.get("nickname") or "",
+        "user_displayname": 名 or 号,
     }
 
 
@@ -271,10 +278,12 @@ def _群(项):
 
 def _成员(项):
     项 = 项 or {}
+    号 = _串(项.get("user_id"))
+    名 = 项.get("nickname") or ""
     出 = {
-        "user_id": _串(项.get("user_id")),
-        "user_name": 项.get("nickname") or "",
-        "user_displayname": 项.get("card") or 项.get("nickname") or "",
+        "user_id": 号,
+        "user_name": 名 or 号,
+        "user_displayname": 项.get("card") or 名 or 号,
     }
     if 项.get("role"):
         出["role"] = 项["role"]
