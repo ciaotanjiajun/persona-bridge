@@ -568,30 +568,44 @@ class 编解码器:
             raise NotImplementedError("改名片缺 card")
         return 消息构造.构造改群名片(int(群号), 目标uid, 名片)
 
-    def _刷新下载rkey(self, 强制=False):
-        """图片直链要 rkey，QQ 现在不再随消息给，得拿 0x9067_202 换。
+    _rkey锁 = threading.Lock()
+    _rkey线程已起 = False
 
-        带 TTL 的缓存：过期（或第一次）才真发一次；拿到就塞给
-        消息解析.设下载rkey()，之后 解图片 缺 rkey 时自动补。
-        失败不影响收消息 —— 只是图片 url 会空（跟以前一样）。
+    def _刷新下载rkey(self, 强制=False):
+        """保证后台「换 rkey」的线程活着 —— **绝不能在收包线程里等这个应答**。
+
+        0x9067_202 的回包要由读包线程分发进 self._应答；收包线程（也就是
+        正在解析 MsgPush 的这条线）里调 _等应答，就是自己等自己 —— 必然
+        10 秒超时、表永远是空，图片 url 永远拼不出来（11-20 之后的
+        「图片一片空白 / 看不懂」就是这么来的）。所以这里只起线程，不等回包。
         """
-        端 = getattr(self, "端", None)
-        if 端 is None:
+        if getattr(self, "端", None) is None:
             return
-        现在 = time.time()
-        if not 强制 and getattr(self, "_rkey到期", 0) > 现在:
-            return
-        self._rkey到期 = 现在 + 300          # 先压 5 分钟，失败也别每个包都打
-        try:
-            from 接口.查询 import 取下载rkey
-            表 = 取下载rkey(端)
-            if 表:
-                消息解析.设下载rkey(表)
-                最短 = min((v[1] or 0) for v in 表.values()) or 600
-                self._rkey到期 = 现在 + max(60, min(最短 - 60, 1800))
-                日志控制.打("常规", "下载 rkey 已刷新（%d 类）" % len(表))
-        except Exception as e:  # noqa: BLE001  拿不到 rkey 不能影响收消息
-            日志控制.打("错误", "刷新下载 rkey 失败：%s" % e)
+        with self._rkey锁:
+            if self._rkey线程已起:
+                return
+            self._rkey线程已起 = True
+        threading.Thread(target=self._rkey守护, daemon=True).start()
+
+    def _rkey守护(self):
+        """后台线程：先拿到 rkey，之后按 ttl 续，让 解图片 永远有 rkey 可用。"""
+        while True:
+            睡 = 30.0
+            try:
+                if getattr(self, "端", None) is not None:
+                    from 接口.查询 import 取下载rkey
+                    表 = 取下载rkey(self.端)
+                    if 表:
+                        消息解析.设下载rkey(表)
+                        最短 = min((v[1] or 0) for v in 表.values()) or 600
+                        睡 = max(120.0, min(float(最短) - 180.0, 1500.0))
+                        日志控制.打("常规", "下载 rkey 拿到手（%d 类），%.0f 分钟后换"
+                                    % (len(表), 睡 / 60.0))
+                    else:
+                        日志控制.打("错误", "下载 rkey 没回来，30 秒后重试")
+            except Exception as e:  # noqa: BLE001  拿不到 rkey 不能影响收消息
+                日志控制.打("错误", "刷新下载 rkey 失败：%s" % e)
+            time.sleep(睡)
 
     def 包转事件(self, cmd, seq, uin, body):
         """msgPush → OneBot 事件列表。认不出的命令如实返回空，不硬凑。"""
@@ -758,6 +772,15 @@ class 协议端(OneBot端):
         self.投递地址 = 投递地址
         self.编解码 = 编解码 or 编解码器()
         self.昵称 = 昵称
+        # 编解码器要借协议端发包/等应答（发图、换下载 rkey 都要）：
+        # 以前只在「处理动作」时才挂上去，结果纯收消息的进程里 编解码.端 一直是
+        # None，换 rkey 的线程根本没起，收到的图 url 全是空。
+        # 注意：rkey 线程要等 _应答锁 建好才能起，见 __init__ 末尾。
+        try:
+            self.编解码.端 = self
+            self.编解码.账号 = ""
+        except Exception:  # noqa: BLE001
+            pass
         self._已登录 = None
         # 兜底后端：我们自己还没实现的 action 转给它（当前是 NotRainMeow）
         # 这样「她什么都能说」和「收消息走我们自己的代码」可以并存，逐个替换
@@ -783,6 +806,9 @@ class 协议端(OneBot端):
         self.接口目录 = 目录.get("动作") if isinstance(目录.get("动作"), dict) else {}
         绑定, self.本机绑定状态 = 读json(绑定路径)
         self.本机绑定 = 绑定.get("命令") if isinstance(绑定.get("命令"), dict) else {}
+        # 收消息要用图片直链的 rkey（0x9067_202 换来的）。挂在后台线程里拿：
+        # 收包线程里等这个应答就是自己等自己，必超时（见 _rkey守护 的注释）。
+        self.编解码._刷新下载rkey()
 
     # -- 事件投递 --
 

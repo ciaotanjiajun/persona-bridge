@@ -462,6 +462,12 @@ class 动作服务:
         if self._httpd:
             self._httpd.shutdown()
 
+# 投递是**本机回环**调用，绝不能走系统代理：桌面环境下 http_proxy 常被
+# 梯子客户端写成 http://127.0.0.1:12334，而 Python 的 no_proxy 不认
+# `127.0.0.0/8` 这种 CIDR 写法 —— 于是投递被塞进代理，代理回 502，
+# 事件全丢（表现：协议端在收消息，机器人一条也不说话）。
+_本机直连 = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
 
 # ---------------------------------------------------------------- OneBot 端基类
 class OneBot端:
@@ -482,7 +488,7 @@ class OneBot端:
             req = urllib.request.Request(
                 self.投递地址, data=体,
                 headers={"Content-Type": "application/json"}, method="POST")
-            with urllib.request.urlopen(req, timeout=8) as r:
+            with _本机直连.open(req, timeout=8) as r:
                 r.read()
             计数.加("事件")
         except Exception as e:  # noqa: BLE001
