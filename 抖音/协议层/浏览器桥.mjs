@@ -1,0 +1,440 @@
+#!/usr/bin/env node
+/**
+ * 浏览器桥.mjs —— 抖音这边「协议口够不着」的两件事：**发私信** 和 **认人**。
+ *
+ * 为什么非要开浏览器
+ * ---------------------------------------------------------------------------
+ * `私信.py` 那条路（imapi 的 protobuf）只能**读**：
+ *   · 发：抖音网页版没有可用的 HTTP 发送口（参考实现 dsh-douyin-scroll 做过一轮，
+ *     结论写在自己 README 上：「不做私信自动投递（没有稳定接口）」）。
+ *     能发的那条路是**在抖音自己的前端里打字**，让页面自己去签名、去连接。
+ *   · 认人：会话 blob 里只有数字 uid，没有昵称；而反查名片的那个口
+ *     （`/aweme/v1/web/user/profile/other/`）只认 **sec_uid**，会话里同样没有。
+ *     sec_uid 只有一个地方现成摆着 —— 会话列表每一行的 React props 里。
+ *
+ * 所以这一份只做「人也能做的那三件事」，别的一概不碰：
+ *   ① --列      把左边会话列表读出来（昵称 + sec_uid + 未读）
+ *   ② --读      点开某个会话，把消息读出来（带「谁发的」）
+ *   ③ --发      点开某个会话，打字，回车，再回读一遍确认
+ *
+ * 凭据用的是 `扫码登录.py` 建下的那个 profile（`<账号目录>/浏览器资料/`），
+ * **不读也不写 cookie** —— 登录态的正本就是那个目录，这里只是借用它的登录状态。
+ *
+ * 一份 profile 同时只能被一个浏览器用
+ * ---------------------------------------------------------------------------
+ * 所以：要发/要读的时候，扫码登录那个窗口得关着。撞上了会明确说「浏览器资料被占用」
+ * （判据见下面 起浏览器 的 catch），不会闷着超时。
+ *
+ * 用法（一般由 发送.py / 名片.py 调，不直接手敲）
+ *   node 浏览器桥.mjs --profile <dir> --列
+ *   node 浏览器桥.mjs --profile <dir> --读  --到 <sec_uid 或 唯一昵称>
+ *   node 浏览器桥.mjs --profile <dir> --发  --到 <…> --文字 "在吗"
+ *
+ * 输出：一处 JSON 到 stdout（stdout 只有这一行 JSON，日志一律走 stderr）
+ *   列：{ok, 模式:'列', 个数, 会话们:[{昵称, sec_uid, 未读, 在视图}]}
+ *   读：{ok, 模式:'读', 到, sec_uid, 右栏, 条数, 消息们:[{谁:'me'|'them'|'unknown', 昵称, 文字}]}
+ *   发：{ok, 发出, 到, sec_uid, 长度, 回读, 我发的之前, 我发的之后, 最新:…}
+ * 退出码：0 = ok；1 = 没成（说明在 说明 那一格）
+ *
+ * 这一份里的选择器全部来自参考实现（MIT，NEWJO123/dsh-douyin-scroll 的 tools/im-send.mjs）
+ * 实测过的那些，**没有一个是猜的**；它踩过的坑写在各段的注释里，别再踩第二遍。
+ */
+
+import { createRequire } from 'node:module'
+
+const argv = process.argv.slice(2)
+const 取 = (k, d = '') => {
+  const i = argv.indexOf(k)
+  return i >= 0 && i + 1 < argv.length ? argv[i + 1] : d
+}
+const 有 = (k) => argv.includes(k)
+
+const 资料目录 = 取('--profile')
+const 到 = 取('--到')
+const 文字 = 取('--文字')
+const 模式 = 有('--列') ? '列' : (有('--读') ? '读' : (有('--发') ? '发' : ''))
+const 等列表秒 = Math.max(3, Number(取('--等列表', '25')) || 25)
+const 截图路径 = 取('--截图')
+
+const 说 = (o) => {
+  console.log(JSON.stringify(o, null, 1))            // stdout 只有这一行：调用方按 JSON 解
+  process.exitCode = o.ok ? 0 : 1
+}
+
+if (!资料目录) { 说({ ok: false, 说明: '缺 --profile（浏览器资料目录）' }); process.exit() }
+if (!模式) { 说({ ok: false, 说明: '缺模式：--列 / --读 / --发 三选一' }); process.exit() }
+if (模式 !== '列' && !到) { 说({ ok: false, 说明: '缺 --到（sec_uid 或唯一昵称）' }); process.exit() }
+if (模式 === '发' && !String(文字 || '').trim()) {
+  说({ ok: false, 说明: '缺 --文字（要发的话）' }); process.exit()
+}
+
+/** puppeteer 从哪儿来：环境变量 → 项目旁边 → 本机那一份（跟 扫码登录.mjs 同一套找法）。 */
+function 找puppeteer() {
+  const 候选 = [
+    process.env.DOUYIN_PUPPETEER,
+    new URL('../node_modules/puppeteer/lib/esm/puppeteer/puppeteer.js', import.meta.url).pathname,
+    process.env.HOME + '/.local/share/布局自检/node_modules/puppeteer',
+  ].filter(Boolean)
+  for (const c of 候选) {
+    try { return createRequire(import.meta.url)(c) } catch { /* 下一个 */ }
+  }
+  return null
+}
+
+const puppeteer = 找puppeteer()
+if (!puppeteer) {
+  说({ ok: false, 说明: '找不到 puppeteer —— 设 DOUYIN_PUPPETEER 指到它的目录' })
+  process.exit()
+}
+
+const 睡 = (ms) => new Promise((r) => setTimeout(r, ms))
+let 浏览器 = null
+const 收尾 = async () => { try { if (浏览器) await 浏览器.close() } catch { /* 关不掉就算了 */ } }
+
+/** 一条消息在 DOM 里有三层 class 都含 messageMessageBox（outer/selectableRow/contentBox），
+ *  直接 querySelectorAll 会「一条算三条」—— 所以下面用 **React 的 message 对象引用**去重。
+ *  也正因为能摸到那个对象，才能拿到 `parsedContent`（正文）和头像落点（谁发的）。 */
+async function 读消息(页) {
+  const 原 = await 页.evaluate(() => {
+    const 列表 = document.querySelector('[class*="messageMessageList"]')
+      || document.querySelector('[class*="componentsRightPanel"]') || document.body
+    const 框 = 列表.getBoundingClientRect()
+    const 中线 = 框.left + 框.width / 2
+    const 出 = []
+    const 见过 = new WeakSet()
+    const 节点们 = Array.prototype.slice.call(document.querySelectorAll('[class*="messageMessageBox"]'))
+    节点们.forEach(function (n) {
+      const 键 = Object.keys(n).find((k) => k.indexOf('__reactFiber$') === 0)
+      if (!键) return
+      let f = n[键]
+      let 深 = 0
+      let 命中 = null
+      while (f && 深 < 24) {
+        const p = f.memoizedProps
+        if (p && p.message && typeof p.message === 'object' && p.message.parsedContent) { 命中 = p.message; break }
+        f = f.return
+        深++
+      }
+      if (!命中 || 见过.has(命中)) return
+      见过.add(命中)
+      // 谁发的：**头像落在列表左半边还是右半边**。只认 28–48px 的正方形头像
+      // （分享卡片缩略图 108px、已读标记 20px，都要排掉）。
+      // ⚠️ 别改用 message.isMyMessage —— 实测**恒为 true**，连对方发的也是 true。
+      const 行 = n.getBoundingClientRect()
+      let 边 = ''
+      const 图 = Array.prototype.slice.call(n.querySelectorAll('img')).filter(function (img) {
+        const b = img.getBoundingClientRect()
+        if (b.width < 28 || b.width > 48) return false
+        if (Math.abs(b.width - b.height) > 6) return false
+        const 中 = b.top + b.height / 2
+        return 中 >= 行.top - 2 && 中 <= 行.bottom + 2
+      })[0]
+      if (图) {
+        const b = 图.getBoundingClientRect()
+        边 = ((b.left + b.width / 2) < 中线) ? 'them' : 'me'
+      }
+      const 内容 = 命中.parsedContent || {}
+      const 文字 = String(内容.text || 内容.content_title || '').replace(/\s+/g, ' ').trim()
+      // 群聊可以顺手带一个发送者昵称（私信靠 边 就够）；取不到就空着，不猜。
+      let 昵称 = ''
+      const 键名 = ['nickname', 'nickName', 'nick', 'displayName', 'userName', 'username']
+      const 候选 = [命中.sender, 命中.user, 命中.author, 命中.fromUser, 命中.userInfo]
+        .concat(Object.keys(命中).filter((k) => typeof 命中[k] === 'object' && 命中[k]).map((k) => 命中[k]))
+      for (const o of 候选) {
+        if (!o || typeof o !== 'object') continue
+        for (const k of 键名) {
+          if (typeof o[k] === 'string' && o[k].trim()) { 昵称 = o[k].trim().slice(0, 40); break }
+        }
+        if (昵称) break
+      }
+      出.push({ 边, 昵称, 文字, awe: 内容.aweType || 0 })
+    })
+    return JSON.stringify(出)
+  })
+  let 表 = []
+  try { 表 = JSON.parse(原) || [] } catch { 表 = [] }
+  // ⚠️ 同一个人连发几条时**只有组里最早那条带头像**，后面的没有 —— 从旧往新扫，缺的继承上一条。
+  //    DOM 顺序是「新的在上」、视觉是「旧的在上」（容器是 column-reverse），所以倒着遍历。
+  let 带着 = ''
+  for (let i = 表.length - 1; i >= 0; i--) {
+    if (表[i].边) 带着 = 表[i].边
+    表[i].谁 = 表[i].边 || 带着 || 'unknown'
+  }
+  return 表.map((m) => ({ 谁: m.谁, 昵称: m.昵称, 文字: m.文字 }))
+}
+
+/** 左边会话列表。昵称会重名，**sec_uid 不会** —— 所以两个都报，调用方优先用 sec_uid。 */
+async function 列会话(页) {
+  const 原 = await 页.evaluate(() => {
+    const 出 = []
+    const 节点们 = Array.prototype.slice.call(document.querySelectorAll('[data-e2e="conversation-item"]'))
+    节点们.forEach(function (n) {
+      // sec_uid 从会话项的 React fiber 读 conversation.toParticipantSecUserId（实测唯一稳定来源）
+      const 键 = Object.keys(n).find((k) => k.indexOf('__reactFiber$') === 0)
+      let sec = ''
+      let 未读 = 0
+      if (键) {
+        let f = n[键]
+        let 深 = 0
+        while (f && 深 < 14) {
+          const p = f.memoizedProps
+          if (p && p.conversation && p.conversation.toParticipantSecUserId) {
+            sec = String(p.conversation.toParticipantSecUserId)
+            未读 = Number(p.conversation.unreadCount) || 0
+            break
+          }
+          f = f.return
+          深++
+        }
+      }
+      // ⚠️ 昵称要单独取：整段 text 是「昵称 时间 最后一句话」，
+      //    拿 text 做 includes 匹配会把「别人最后一句话里出现的词」当成那个人。
+      const 名元素 = n.querySelector('[class*="ConversationItemTitle"], [class*="conversationItemTitle"], [class*="nickname"], [class*="Nickname"]')
+      let 昵称 = 名元素 ? String(名元素.innerText || '').replace(/\s+/g, ' ').trim() : ''
+      if (!昵称) 昵称 = String(n.innerText || '').replace(/\s+/g, ' ').trim().split(' ')[0] || ''
+      const r = n.getBoundingClientRect()
+      // 左侧面板有「会话」和「陌生人消息」两个列表，非激活那个被横向平移到屏外（left 为负），
+      // 点到那个坐标**毫无反应也不报错** —— 所以 在视图 要一起报上去。
+      const 在视图 = r.left >= 0 && r.top >= 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight
+      const 面板框 = n.parentElement
+      let 归属 = ''
+      let 层 = 0
+      let 盒 = 面板框
+      while (盒 && 层 < 10) {
+        const c = String(盒.className || '')
+        if (/StrangerConversationList/.test(c)) { 归属 = '陌生人'; break }
+        if (/ConversationListwrapper/.test(c)) { 归属 = '会话'; break }
+        盒 = 盒.parentElement
+        层++
+      }
+      出.push({ 昵称: 昵称.slice(0, 40), sec_uid: sec, 未读, 在视图, 归属,
+        x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) })
+    })
+    return JSON.stringify(出)
+  })
+  try { return JSON.parse(原) || [] } catch { return [] }
+}
+
+/** 等列表真的画出来。**别拿「URL 已经是 /chat」当加载完成**：
+ *  冷启动时 href 早就是 /chat，列表却还是 0 条 —— 那时去点人只会得到「找不到」。 */
+async function 等列表(页, 秒) {
+  const 起 = Date.now()
+  let 上回 = 0
+  let 稳 = 0
+  while (Date.now() - 起 < 秒 * 1000) {
+    const n = Number(await 页.evaluate(
+      () => document.querySelectorAll('[data-e2e="conversation-item"]').length)) || 0
+    if (n > 0) {
+      if (n === 上回) 稳++
+      else { 稳 = 0; 上回 = n }
+      if (稳 >= 2) return n            // 连续两次不再变多 = 渲染完了（虚拟列表是分批出的）
+    }
+    await 睡(600)
+  }
+  return 上回
+}
+
+/** 当前右栏顶部那一行 = 真正在跟谁说话。判「会话对不对」只看它，不看整页文本
+ *  （整页文本里永远列着所有人，拿它判会「发给错的人还报成功」）。 */
+const 右栏标题 = (页) => 页.evaluate(() => {
+  const r = document.querySelector('[class*="componentsRightPanel"]')
+  if (!r) return ''
+  const 行们 = String(r.innerText || '').split('\n').map((s) => s.trim()).filter(Boolean)
+  return 行们.length ? 行们[0] : ''
+})
+
+/** 昵称比对用「去掉尾巴上的 (3) 这类后缀」的形式：群名常带在线人数。 */
+const 基名 = (s) => String(s || '').replace(/\s*\(\d+\)\s*$/, '').trim()
+
+async function 起浏览器() {
+  const 参数 = {
+    headless: true,                  // 无窗口：这一层不给人看，只干三件事
+    defaultViewport: { width: 1440, height: 900 },
+    userDataDir: 资料目录,            // 固定 profile = 设备指纹不变，登录态就在里面
+    args: ['--no-first-run', '--no-default-browser-check',
+      '--disable-blink-features=AutomationControlled',
+      '--disable-dev-shm-usage'],
+  }
+  try {
+    浏览器 = await puppeteer.launch(参数)
+  } catch (e) {
+    const 文 = String(e && e.message || e)
+    const 占 = /SingletonLock|ProcessSingleton|already (running|in use)|profile.*in use/i.test(文)
+    说({ ok: false, 占用: 占,
+      说明: 占
+        ? '浏览器资料正被另一个窗口占着（大概开着扫码登录那个）。抖音一份 profile 只能一个浏览器用，关掉再来。'
+        : '浏览器没起来：' + 文.slice(0, 200) })
+    process.exit()
+  }
+  const 页 = (await 浏览器.pages())[0] || await 浏览器.newPage()
+  await 页.setUserAgent?.('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
+    '(KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36')
+  await 页.goto('https://www.douyin.com/chat', { waitUntil: 'domcontentloaded', timeout: 60000 })
+  return 页
+}
+
+/** 点开一个会话。只在「sec_uid 对得上」或「昵称唯一」时才点 —— 重名一律不猜。 */
+async function 打开会话(页, 目标) {
+  const 表 = await 列会话(页)
+  if (!表.length) {
+    return { 状态: '没列表', 表, 说明: '会话列表没画出来（没登录？／页面改版？）' }
+  }
+  const 精确 = 表.filter((c) => c.sec_uid && c.sec_uid === 目标)
+  let 命中 = 精确
+  let 靠 = 'sec_uid'
+  if (!精确.length) {
+    const 同名 = 表.filter((c) => 基名(c.昵称) === 基名(目标))
+    靠 = '昵称'
+    if (同名.length > 1) {
+      return { 状态: '重名', 表, 说明: `有 ${同名.length} 个人都叫「${目标}」—— 不猜，改用 sec_uid` }
+    }
+    命中 = 同名
+  }
+  if (!命中.length) {
+    return { 状态: '找不到', 表, 说明: `会话列表里没有「${目标}」（共 ${表.length} 个会话）` }
+  }
+  const 人 = 命中[0]
+  if (!人.在视图) {
+    // 屏外那条点不到，先滚进来；滚不进来就明确失败
+    await 页.evaluate((sec) => {
+      const 节点们 = Array.prototype.slice.call(document.querySelectorAll('[data-e2e="conversation-item"]'))
+      const n = 节点们.find((x) => {
+        const 键 = Object.keys(x).find((k) => k.indexOf('__reactFiber$') === 0)
+        let f = 键 ? x[键] : null
+        let 深 = 0
+        while (f && 深 < 14) {
+          const p = f.memoizedProps
+          if (p && p.conversation && p.conversation.toParticipantSecUserId === sec) return true
+          f = f.return
+          深++
+        }
+        return false
+      })
+      if (n && n.scrollIntoView) n.scrollIntoView({ block: 'center' })
+    }, 人.sec_uid || '')
+    await 睡(500)
+  }
+  await 页.mouse.click(人.x, 人.y)
+  await 睡(1200)
+  const 标题 = await 右栏标题(页)
+  // 点完必须核对：右栏是他才算开对了（点了没反应也是常有的事）
+  const 对上了 = 基名(标题) === 基名(人.昵称)
+  return { 状态: 对上了 ? '开了' : '没对上', 表, 靠, 人,
+    说明: 对上了 ? '' : `点了「${人.昵称}」，右栏却是「${标题 || '空'}」` }
+}
+
+try {
+  const 页 = await 起浏览器()
+  const 个数 = await 等列表(页, 等列表秒)
+  if (截图路径) { try { await 页.screenshot({ path: 截图路径 }) } catch { /* 截图只是为了排查 */ } }
+
+  if (!个数) {
+    // 没有会话列表：最常见就是没登录（页面停在登录墙）或被风控。如实说，不编。
+    const 有登录 = await 页.evaluate(() => !!(document.cookie || '').includes('sessionid='))
+    await 收尾()
+    说({ ok: false, 说明: 没列表(), 已登录: 有登录, 个数: 0 })
+    process.exit()
+  }
+
+  if (模式 === '列') {
+    const 表 = await 列会话(页)
+    await 收尾()
+    说({ ok: true, 模式: '列', 个数: 表.length,
+      会话们: 表.map((c) => ({ 昵称: c.昵称, sec_uid: c.sec_uid, 未读: c.未读, 在视图: c.在视图, 归属: c.归属 })) })
+    process.exit()
+  }
+
+  const 开 = await 打开会话(页, 到)
+  if (开.状态 !== '开了') {
+    await 收尾()
+    说({ ok: false, 模式, 到, 状态: 开.状态, 说明: 开.说明,
+      候选: (开.表 || []).slice(0, 12).map((c) => `${c.昵称}｜${c.sec_uid || '无 id'}`) })
+    process.exit()
+  }
+
+  if (模式 === '读') {
+    const 消息们 = await 读消息(页)
+    await 收尾()
+    说({ ok: true, 模式: '读', 到: 开.人.昵称, sec_uid: 开.人.sec_uid, 靠: 开.靠,
+      右栏: await Promise.resolve(开.人.昵称), 条数: 消息们.length,
+      我发的: 消息们.filter((m) => m.谁 === 'me').length,
+      消息们 })
+    process.exit()
+  }
+
+  // ---------------------------------------------------------------- 发
+  const 前 = await 读消息(页)
+  // 打字前最后一道核对：右栏还是不是他（页面重渲染会把会话换掉）
+  const 再说一遍 = await 右栏标题(页)
+  if (基名(再说一遍) !== 基名(开.人.昵称)) {
+    await 收尾()
+    说({ ok: false, 模式: '发', 发出: false,
+      说明: `打字前核对失败：右栏是「${再说一遍 || '空'}」，不是「${开.人.昵称}」，已中止（没发出去）` })
+    process.exit()
+  }
+
+  // 点输入框 → 粘正文 → 回车。三步都走 CDP：insertText 才像真的粘进去（风控更宽松）
+  const 位 = await 页.evaluate(() => {
+    const 框们 = Array.prototype.slice.call(document.querySelectorAll('[contenteditable="true"], textarea'))
+    for (const e of 框们) {
+      const r = e.getBoundingClientRect()
+      if (r.width > 80 && r.height > 10) {
+        return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }
+      }
+    }
+    return null
+  })
+  if (!位) {
+    await 收尾()
+    说({ ok: false, 模式: '发', 发出: false, 说明: '找不到输入框（页面可能改版了）' })
+    process.exit()
+  }
+  await 页.mouse.click(位.x, 位.y)
+  await 睡(400)
+  await 页.keyboard.insertText(String(文字))
+  await 睡(800)
+  const 进了 = await 页.evaluate(() => {
+    const e = document.querySelector('[contenteditable="true"], textarea')
+    return e ? String(e.innerText || e.value || '').replace(/[\u200b\r]/g, '') : ''
+  })
+  if (!String(进了).trim()) {
+    await 收尾()
+    说({ ok: false, 模式: '发', 发出: false, 说明: '正文没进输入框（可能被风控拦了）' })
+    process.exit()
+  }
+  await 页.keyboard.press('Enter')
+  await 睡(2600)
+
+  const 后 = await 读消息(页)
+  const 净 = (s) => String(s || '').replace(/\s+/g, ' ').trim()
+  const 要发 = 净(文字)
+  const 头 = 要发.slice(0, 20)
+  // 回读只数「我发的」里面有几条是这句话：光看总数不行 ——
+  // 对方刚好发了同样的话，总数照样 +1，那就是假阳性。
+  const 算 = (表) => 表.filter((m) => m.谁 === 'me' && m.文字
+    && (净(m.文字) === 要发 || 净(m.文字).startsWith(头))).length
+  const 前数 = 算(前)
+  const 后数 = 算(后)
+  const 箱里还剩 = await 页.evaluate(() => {
+    const e = document.querySelector('[contenteditable="true"], textarea')
+    return (e ? String(e.innerText || e.value || '') : '').replace(/[\u200b\s]/g, '').length
+  })
+  const 回了 = 后数 > 前数
+  const 成了 = 回了 && Number(箱里还剩) === 0
+  await 收尾()
+  说({ ok: 成了, 模式: '发', 发出: 成了, 到: 开.人.昵称, sec_uid: 开.人.sec_uid, 靠: 开.靠,
+    长度: String(文字).length, 回读: 回了, 我发的之前: 前数, 我发的之后: 后数,
+    输入框剩余: Number(箱里还剩),
+    最新: 后[0] ? { 谁: 后[0].谁, 文字: String(后[0].文字 || '').slice(0, 40) } : null,
+    说明: 成了 ? '回读到了这条（我发的条数 +1，输入框也空了）'
+      : (!回了 ? '回读没在「我发的」里找到这条 —— 可能没发出去' : '正文发出去了但输入框没清空，去页面看一眼') })
+} catch (e) {
+  await 收尾()
+  说({ ok: false, 说明: '桥出错：' + String(e && e.message || e).slice(0, 300) })
+}
+
+/** 会话列表空着时，给一句人话：分得清「没登录」和「真没有会话」。 */
+function 没列表() {
+  return '会话列表是空的 —— 要么这个浏览器资料还没登录（跑一次 扫码登录.py），'
+    + '要么页面改版了（截图看一眼），要么被风控拦了。'
+}
