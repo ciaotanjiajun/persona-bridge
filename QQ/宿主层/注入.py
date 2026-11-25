@@ -449,7 +449,7 @@ def 处理一个(进程):
         行.append(起协议(账号["uin"], 值))
     else:
         行.append("配置里关了「注入后起协议端」| 协议端你自己起：\n"
-                  "systemctl --user start qqbot-protocol@%s" % 账号["uin"])
+                  "systemctl --user start persona-bridge-qq@%s" % 账号["uin"])
     return "\n".join(行)
 
 
@@ -560,7 +560,7 @@ def 删账号配置(uin):
             break
 
     # 2) 停协议端：QQ 的号投递是 http 时占的是主单元，其余是 @uin 实例；
-    #    别的平台（哔哩哔哩）只有自己的 @实例 —— 以前这里一律拼 qqbot-protocol，
+    #    别的平台（哔哩哔哩）只有自己的 @实例 —— 以前这里一律拼 persona-bridge-qq，
     #    删一个 B 站号会把 QQ 的主协议端一起停掉。
     for 单元 in _该号单元们(uin, 值):
         完 = subprocess.run(["systemctl", "--user", "stop", 单元],
@@ -751,7 +751,7 @@ def 端口归属():
 def _该号单元们(uin, 值=None):
     """停这个号的协议端要动哪些 unit。
 
-    QQ：投递是 http 的号可能占着主单元 qqbot-protocol，另外还有自己的 @实例，
+    QQ：投递是 http 的号可能占着主单元 persona-bridge-qq，另外还有自己的 @实例，
         所以两个都列出来（停一个不存在的实例，systemctl 会如实报失败，无害）。
     别的平台：一个号就是一个 @实例，没有「主单元」这一说。
     """
@@ -760,9 +760,9 @@ def _该号单元们(uin, 值=None):
     平台 = _值平台(值) or _账号平台(uin) or "QQ"
     if 平台 != "QQ":
         return [层路径.协议端单元(平台, uin)]
-    单元们 = ["qqbot-protocol@%s" % uin]
+    单元们 = ["persona-bridge-qq@%s" % uin]
     if str(值.get("投递") or "").strip().lower().startswith("http"):
-        单元们.insert(0, "qqbot-protocol")
+        单元们.insert(0, "persona-bridge-qq")
     return 单元们
 
 
@@ -1002,7 +1002,7 @@ def _值平台(值, 缺=""):
 def _账号平台(uin):
     """这个号属于哪个平台 —— 按目录名反查（配置永远在目录里，索引只是副产物）。
 
-    以前全按 QQ 办：读配置只认 QQ 那四个键，重启协议端也只认 qqbot-protocol。
+    以前全按 QQ 办：读配置只认 QQ 那四个键，重启协议端也只认 persona-bridge-qq。
     接上哔哩哔哩之后这么干会去 restart 一个根本不存在的单元，
     所以平台得从账号目录本身读出来，别默认。
     """
@@ -1440,7 +1440,7 @@ def 本机概况():
     return 出
 
 
-def 服务概况(单元们=("qqbot-protocol", "qqbot-panel")):
+def 服务概况(单元们=("persona-bridge-qq", "persona-bridge-panel")):
     """三个服务各自的活性、pid、内存、活了多久、重启次数。"""
     出 = {}
     for 单元 in 单元们:
@@ -1678,8 +1678,8 @@ def 协议端单元(uin, 值=None, 平台="QQ"):
     """这个号该由哪个 unit 管 —— 有了人格/多号之后，不能再一律用主单元。
 
     判据只有一条：**主单元的 ExecStart 里那个 `--账号 X` 是不是它**。
-      · 是 → 继续用 qqbot-protocol（现役那个号不动，别把人家踢下线）
-      · 不是 → qqbot-protocol@<uin> 实例（端口/token/投递/运行时全在它自己的
+      · 是 → 继续用 persona-bridge-qq（现役那个号不动，别把人家踢下线）
+      · 不是 → persona-bridge-qq@<uin> 实例（端口/token/投递/运行时全在它自己的
         账号信息.yaml 里，各号互不相干；投递是 http 也照样能投，@实例自己会读）
 
     以前是按「投递是不是 http」挑主单元 —— 只有一个号时看不出问题，
@@ -1687,7 +1687,7 @@ def 协议端单元(uin, 值=None, 平台="QQ"):
     """
     uin = str(uin or "").strip()
     # 账号配置里写了平台就用它 —— 一多半调用方是「有值就顺手传进来」(协议端单元(uin, 值))，
-    # 不传 平台 就等于默认 QQ：B 站的号会被算成 qqbot-protocol@<uin>（一个不存在的单元）
+    # 不传 平台 就等于默认 QQ：B 站的号会被算成 persona-bridge-qq@<uin>（一个不存在的单元）
     if isinstance(值, dict):
         平台 = _值平台(值) or str(平台 or "QQ").strip() or "QQ"
     # 不是 QQ 的平台：单元名在 层路径.协议端单元模板 里查，QQ 那套"主单元"的判断与它无关
@@ -1695,13 +1695,13 @@ def 协议端单元(uin, 值=None, 平台="QQ"):
     if str(平台 or "QQ").strip() != "QQ":
         return 层路径.协议端单元(平台, uin) or ""
     if not uin:
-        return "qqbot-protocol"
-    完 = subprocess.run(["systemctl", "--user", "show", "qqbot-protocol",
+        return "persona-bridge-qq"
+    完 = subprocess.run(["systemctl", "--user", "show", "persona-bridge-qq",
                          "-p", "ExecStart", "--value"], capture_output=True, text=True)
     文本 = (完.stdout or "") + (完.stderr or "")
     if ("--账号 %s" % uin) in 文本:
-        return "qqbot-protocol"
-    return "qqbot-protocol@%s" % uin
+        return "persona-bridge-qq"
+    return "persona-bridge-qq@%s" % uin
 
 
 def _单元快照(单元们):
@@ -1847,9 +1847,9 @@ def _pid运行时(pid):
 
 
 # 只有连接自己的两个：协议端 + 面板。
-# 机器人（qqbot-bot）不在这里 —— 它不是连接的东西，起停都在它自己的控制台上。
-服务白名单 = {"protocol": "qqbot-protocol", "协议端": "qqbot-protocol",
-              "panel": "qqbot-panel", "面板": "qqbot-panel"}
+# 机器人（persona-machine）不在这里 —— 它不是连接的东西，起停都在它自己的控制台上。
+服务白名单 = {"protocol": "persona-bridge-qq", "协议端": "persona-bridge-qq",
+              "panel": "persona-bridge-panel", "面板": "persona-bridge-panel"}
 
 
 def 服务动作(名, 动作):
@@ -1869,7 +1869,7 @@ def 服务动作(名, 动作):
     if 完.returncode != 0:
         raise RuntimeError("%s %s 失败：%s" % (英, 单元, (完.stderr or "").strip()))
     中文 = {"start": "启动", "stop": "停止", "restart": "重启"}[英]
-    if 单元 == "qqbot-panel" and 英 in ("stop", "restart"):
+    if 单元 == "persona-bridge-panel" and 英 in ("stop", "restart"):
         return "已%s %s「这个页面会断一下，几秒后自己回来」" % (中文, 单元)
     快 = _单元快照([单元]).get(单元) or {}
     return "已%s %s | %s | 进程 %s「刚起来内存还小是正常的，它在重新加载」" % (
@@ -1888,7 +1888,7 @@ def 进程动作(动作, 参):
         if 英 == "stop":
             return 停协议端(uin)
         值 = 账号项(uin)[1] or {}
-        # 单元按这个号自己的平台算：以前一律 qqbot-protocol@<uin>，
+        # 单元按这个号自己的平台算：以前一律 persona-bridge-qq@<uin>，
         # B 站那个号按下去只会 systemctl 一个不存在的单元，然后报"启动失败"
         单元 = 协议端单元(uin, 值) or 协议端单元(uin)
         完 = subprocess.run(["systemctl", "--user", 英, 单元],
@@ -1973,7 +1973,7 @@ def 追踪报告(uin="", 行数=3000):
         出.append("")
 
     状 = []
-    for 单元 in ("qqbot-protocol.service", "qqbot-panel.service"):
+    for 单元 in ("persona-bridge-qq.service", "persona-bridge-panel.service"):
         try:
             完 = subprocess.run(
                 ["systemctl", "--user", "show", 单元, "--no-pager",
@@ -1996,9 +1996,9 @@ def 追踪报告(uin="", 行数=3000):
 
     段("日志级别", ["%s: %s" % (k, v) for k, v in 日志控制.概览().items()])
 
-    for 名, 函数 in (("收发包", lambda: _读服务("qqbot-protocol.service", 行数)),
+    for 名, 函数 in (("收发包", lambda: _读服务("persona-bridge-qq.service", 行数)),
                      ("钩子", lambda: _读尾巴(_载荷日志路(), 行数)),
-                     ("面板", lambda: _读服务("qqbot-panel.service", 行数))):
+                     ("面板", lambda: _读服务("persona-bridge-panel.service", 行数))):
         try:
             段(名, 函数())
         except Exception as e:  # noqa: BLE001
@@ -2054,9 +2054,9 @@ def 日志源表():
         # 聊天记录：收发的消息本身，摊成「时间 [群/私聊 号] 谁: 内容」。
         # 参照物日志页里能直接看到收发内容，我们这边对应物就是 events.jsonl。
         "聊天记录": lambda n: _读消息(n),
-        "收发包": lambda n: _读服务("qqbot-protocol.service", n),
+        "收发包": lambda n: _读服务("persona-bridge-qq.service", n),
         "钩子": lambda n: _读尾巴(_载荷日志路(), n),
-        "面板": lambda n: _读服务("qqbot-panel.service", n),
+        "面板": lambda n: _读服务("persona-bridge-panel.service", n),
     }
 
 

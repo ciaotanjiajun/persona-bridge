@@ -192,8 +192,8 @@ def main():
         pass
 
     print("摊平完成。协议端记得重新起一遍：")
-    print("    systemctl --user restart qqbot-protocol")
-    print("    systemctl --user restart 'qqbot-bili@<uin>'")
+    print("    systemctl --user restart persona-bridge-qq")
+    print("    systemctl --user restart 'persona-bridge-bili@<uin>'")
     return 0
 
 

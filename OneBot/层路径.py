@@ -131,8 +131,8 @@ def 旧账号们():
 # 加第二个平台就在这儿加一行 —— **别在面板/注入里各拼一次名字**：
 # 拼错的表现是"点了重启没反应/重启了别人"，是最难查的那类。
 协议端单元模板 = {
-    "QQ": "qqbot-protocol@%s",
-    "哔哩哔哩": "qqbot-bili@%s",
+    "QQ": "persona-bridge-qq@%s",
+    "哔哩哔哩": "persona-bridge-bili@%s",
 }
 
 
