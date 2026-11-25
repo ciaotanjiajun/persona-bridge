@@ -34,7 +34,7 @@ token: '{token}'
 #   1) 面板「连接」页 → 人格卡「配置账号」→ 这个号那两格 → 勾「重启协议端」保存
 #      （面板一格一个输入框，读写的还是这里；段落结构由 层路径.嵌入键表 管）
 #   2) 直接编辑本文件。改完要重启这个号的协议端才生效：
-#      systemctl --user restart 'qqbot-bili@<uin>'
+#      systemctl --user restart 'persona-bridge-bili@<uin>'
 cookie:
   SESSDATA: ''
   bili_jct: ''

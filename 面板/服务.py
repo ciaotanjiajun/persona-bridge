@@ -948,7 +948,7 @@ def 网页(端口=0, 地址="", 开浏览器=True):
                 return self._回(_json.dumps({"ok": True, "配置": 新, "输出":
                                              "已写回 面板/面板配置.yaml。" +
                                              ("(改了地址/端口要重启面板才生效："
-                                              "systemctl --user restart qqbot-panel)"
+                                              "systemctl --user restart persona-bridge-panel)"
                                               if ("监听端口" in 值 or "监听地址" in 值) else "")},
                                             ensure_ascii=False))
             if self.path.split("?")[0] in ("/api/new-account", "/api/new-role"):
