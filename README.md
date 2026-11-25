@@ -1,0 +1,118 @@
+# 连接 —— 把 QQ 接成 OneBot 11
+
+> 桥 / 协议端：把「人用的平台」（QQ、哔哩哔哩）接进来，统一翻成 **OneBot 11** 递给机器人。
+> 配套仓库：[**qqbot-persona**](https://github.com/ciaotanjiajun/qqbot-persona) —— 机器人本体（人格 / 记忆 / 对话 / 控制台）。
+
+![Python](https://img.shields.io/badge/Python-3.8B-3776AB?logo=python&logoColor=white)
+![Platform](https://img.shields.io/badge/Platform-Linux-FCC624?logo=linux&logoColor=black)
+![OneBot](https://img.shields.io/badge/OneBot-11-blue)
+![License](https://img.shields.io/badge/License-MIT-green)
+
+---
+
+## 这是什么
+
+这个仓库只干一件事：**把某个号接上，然后吐 OneBot 11**。它不认识「人格」这个词——那个号是谁的，是机器人那边的事。
+
+- **QQ 协议层**（`QQ/协议层/`）：自己在 Python 里解 NT 包，QQ 的 `serviceCmd` / protobuf 字段号都在这里，69 个 action 分支
+- **QQ 载荷层**（`QQ/载荷层/`）：C 源码，`ptrace + dlopen` 注入客户端进程，挂钩收发包入口，40 字节 QHP1 帧走本地 socket
+- **QQ 宿主层**（`QQ/宿主层/`）：注入器、构建、本机绑定、巡检
+- **哔哩哔哩**（`哔哩哔哩/协议层/`）：纯 HTTP 轮询私信，同样吐 OneBot，不用注入
+- **OneBot**（`OneBot/`）：帧 / 通道 / HTTP 动作服务 / 事件投递 / `OneBot端` 基类
+- **面板**（`面板/`）：连接控制台，`:8000`
+
+---
+
+## 架构
+
+```
+        你的 QQ（客户端，自己登录，不归这个项目管）
+              │  ptrace + dlopen
+              ▼
+    ┌──────────────────────┐
+    │ 载荷层  libqqhook.so  │  C：挂钩收包 / 发包入口
+    └──────────┬───────────┘   本地 unix socket，QHP1 帧（40 字节头）
+               │  control（下发） / recv（上行）
+               ▼
+    ┌──────────────────────┐
+    │ 协议层  协议端.py      │  QQ 的 serviceCmd / protobuf 知识
+    └──────────┬───────────┘
+               │
+               ▼        ┌───────────────┐
+    ┌──────────────────┐ │ 哔哩哔哩/协议层 │← 纯 HTTP 轮询，同样吐 OneBot
+    │ OneBot/服务端.py  │←┘               │
+    │ 帧 · 通道 · HTTP  │                 │
+    └──────────┬───────┘
+               │  OneBot 11：HTTP action（:3000）+ 事件 POST
+               ▼
+        qqbot-persona（机器人本体，:8080/onebot）
+```
+
+**三层判据**（新增平台时照着分）：
+
+1. **是「对接」还是「她自己」？** 对接 → 这里；记忆、人设、对话 → `qqbot-persona`。
+2. **换掉 QQ 还改不改？** 不改 → `OneBot/`；整份不要了 → `QQ/`。
+3. **要不要现场构建？** 要 → `载荷层/`（按平台编译、按版本扫锚点）、`宿主层/`（绑本机地址）；不要 → `协议层/`（纯 Python + JSON）。
+
+**为什么 OneBot 不在 QQ 底下**：OneBot 11 是「对机器人」的协议，不是「对 QQ」的。QQ 的 `serviceCmd`、protobuf 字段号，OneBot 一个都不认识；换成微信，这一侧一个字都不用改。
+
+---
+
+## 目录结构
+
+```
+连接/
+├── QQ/
+│   ├── 协议层/      转成 OneBot 的方法 + 接口目录 + 编解码
+│   ├── 载荷层/      载荷 C 源码（注入进客户端的那份）
+│   ├── 宿主层/      注入器 · 构建 · 本机绑定 · 巡检
+│   └── 实验/        抓包样本与试验场（不进 Git）
+├── 哔哩哔哩/协议层/  私信 → OneBot（轮询，无注入）
+├── OneBot/          QHP1 帧 / 通道 / HTTP / 投递 / OneBot端基类
+│   └── 层路径.py     ★ 所有跨层目录关系只写在这一个文件
+├── 面板/            连接控制台，:8000
+├── 账号/<平台>/<uin>/ 一个号一个目录：端口 / 投递 / token（不进 Git）
+├── 共享/            两个控制台共用的那一份
+└── 架构说明.md 逆向笔记.md 配置结构说明.md …
+```
+
+---
+
+## 快速开始
+
+```bash
+# 1. 起协议端（需要本机 QQ 已登录）
+python3 QQ/协议层/协议端.py --账号 <你的uin>        # OneBot 动作服务 127.0.0.1:3000
+
+# 2. 起连接控制台
+python3 面板/服务.py                              # http://127.0.0.1:8000
+```
+
+投递地址写在 `账号/QQ/<uin>/账号信息.yaml`（指向机器人的 `:8080/onebot`），
+token 写在 `账号/QQ/<uin>/账号信息.yaml` 与机器人侧 `网络配置.yaml` 的端点表里，两边要一致。
+
+> Debian 系默认 `ptrace_scope=1`，注入器 attach 会被拒（`Operation not permitted`）：
+> `echo 0 | sudo tee /proc/sys/kernel/yama/ptrace_scope`
+
+---
+
+## 配置在哪
+
+| 要配什么 | 文件 |
+|---|---|
+| 这个号用哪个端口、往哪投递、token | `账号/<平台>/<uin>/账号信息.yaml` |
+| 面板显示与账号索引 | `面板/面板配置.yaml`、`账号索引.yaml`（模板：`账号索引.示例.yaml`） |
+| 本机地址绑定 | `QQ/宿主层/本机绑定.json`（自动生成，不进 Git） |
+
+**这个仓库里没有任何账号数据**：uin 目录、cookie、token、注入产物、抓包样本全在 `.gitignore` 里。
+
+---
+
+## 免责声明
+
+自用项目，只在 Linux 上验证过；Windows / macOS 只做到「控制台能起」，注入那条没做过。
+这一侧会注入你自己的客户端进程、复用它已经登录的会话，**请只在自己的号上折腾**，别拿去干违反平台条款的事。
+
+## License
+
+MIT
