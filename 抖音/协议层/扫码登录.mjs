@@ -83,6 +83,7 @@ const 要的键 = ['sessionid', 'sessionid_ss', 'sid_guard', 'ttwid', 'msToken',
   'passport_csrf_token', 'passport_csrf_token_default', 'odin_tt', 'uid_tt', 'sid_tt']
 
 let 浏览器 = null
+let 会话 = null                     // CDP 会话：读/写**整个 cookie 库**用（不是当前页那个域）
 const 收尾 = async () => {
   try { if (浏览器) await 浏览器.close() } catch { /* 关不掉就算了 */ }
 }
@@ -127,10 +128,21 @@ async function 点登录(页) {
   return false
 }
 
+/** 从**整个 cookie 库**里读登录态。
+ *
+ * 为什么不用 `页.cookies()`：它只回**当前那一页所在域**的 cookie。而 `--只读` 这条路
+ * 不导航（导航一次要好几秒，还可能白挨一次风控），页面停在 about:blank ——
+ * 于是 `页.cookies()` 永远回空，报「profile 里没有 sessionid」，可库里明明有。
+ * 实测踩过：库里 34 条 douyin cookie，`--只读` 却说「这个资料目录还没登录过」。
+ * CDP 的 `Storage.getCookies` 是**浏览器级**的，跟当前在哪一页无关。
+ */
 async function 读cookie() {
-  const 页们 = await 浏览器.pages()
-  const 域 = 页们.length ? 页们[0] : null
-  const 全部 = 域 ? await 域.cookies() : await 浏览器.cookies?.() || []
+  if (!会话) {
+    const 页们 = await 浏览器.pages()
+    const 页 = 页们.length ? 页们[0] : await 浏览器.newPage()
+    会话 = await 页.createCDPSession()
+  }
+  const 全部 = (await 会话.send('Storage.getCookies')).cookies || []
   const 出 = {}
   for (const c of 全部) {
     if (/douyin\.com$/.test(String(c.domain || '').replace(/^\./, '')) && 要的键.includes(c.name)) {
@@ -138,6 +150,30 @@ async function 读cookie() {
     }
   }
   return 出
+}
+
+/** 扫码成功后把那几格改成**持久 cookie**（30 天后过期），让库真的落盘。
+ *
+ * Chromium **不把「会话 cookie」（没有 expires 的）写进 Cookies 数据库**，而 sessionid
+ * 恰好就是会话 cookie。所以窗口一关，profile 里就再也找不到它了 —— 下游报的是
+ * 「这个资料目录还没登录过」，人只能重扫一次（用户原话：「怎么写入半天」就是这个）。
+ * 改成 30 天后关窗前落盘；cookie 在服务端该失效时照样失效，安全上没变化。
+ */
+async function 钉住() {
+  const 到 = Math.floor(Date.now() / 1000) + 30 * 86400
+  const 全部 = (await 会话.send('Storage.getCookies')).cookies || []
+  const 改 = []
+  for (const c of 全部) {
+    if (!/douyin\.com$/.test(String(c.domain || '').replace(/^\./, ''))) continue
+    if (!要的键.includes(c.name)) continue
+    改.push({ name: c.name, value: c.value, domain: c.domain, path: c.path || '/',
+      secure: !!c.secure, httpOnly: !!c.httpOnly,
+      sameSite: (c.sameSite === 'Strict' || c.sameSite === 'None') ? c.sameSite : 'Lax',
+      expires: 到 })
+  }
+  if (!改.length) return 0
+  await 会话.send('Storage.setCookies', { cookies: 改 })
+  return 改.length
 }
 
 try {
@@ -204,8 +240,14 @@ try {
       })
       昵称 = String(回?.user?.nickname || '')
     } catch { /* 只为了多带一个昵称，拿不到不影响登录 */ }
+    // 关窗前把这几个 cookie 改成持久 —— 否则 sessionid（会话 cookie）不落盘，
+    // 下一次 `--只读` 会说「这个资料目录还没登录过」。见 钉住() 上面那段。
+    let 钉 = 0
+    try { 钉 = await 钉住() } catch (e) {
+      console.error('[登录] 钉持久 cookie 没成功（不影响这次写入）：' + String(e && e.message || e))
+    }
     await 收尾()
-    说({ ok: true, 已登录: true, 昵称, cookie, 截图: 截图路径 || '',
+    说({ ok: true, 已登录: true, 昵称, cookie, 截图: 截图路径 || '', 持久化: 钉,
       浏览器: 找浏览器().路径 || '（puppeteer 自带）',
       说明: '拿到登录态（sessionid 在）' })
   } else {

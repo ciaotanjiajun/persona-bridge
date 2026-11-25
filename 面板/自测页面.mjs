@@ -423,6 +423,38 @@ const 抖音扫码 = vm.runInContext('说明们("抖音")["扫码"]', 上下文)
   && /md-filled-tonal-button onclick="抖音开扫\(\)"/.test(页.slice(0, 999999).replace(/\\'/g, "'")),
   '扫码那一格有一颗「开窗口扫码」按钮（不是一张码，抖音的码在它自己的页面里）');
 
+/* ---------- 「扫上了，可写入半天，最后一格都没写进去」（2026-11-26 用户原话） ----------
+   四个真 bug，一条一条钉住，改回去就报红：
+   ① 扫码登录.mjs 用 `页.cookies()` 读登录态 —— 它只回**当前那一页的域**，
+      而 `--只读` 这条路不导航（页面停在 about:blank），于是永远回空、
+      永远判「这个资料目录还没登录过」。库里明明有 34 条 douyin cookie。
+   ② sessionid 是**会话 cookie**（没有 expires），Chromium 不把它写进 Cookies 库 ——
+      窗口一关票就凉，所以关窗前必须钉成持久 cookie。
+   ③ 服务端写账号写死了 SESSDATA / bili_jct：抖音扫上了按「写入这个号」，
+      换来的是「没有 SESSDATA，这份登录态是空的」，扫十遍也写不进。
+      要写哪几格是 `层路径.账号键表 / 嵌入键表` 的知识。
+   ④ 扫上之后不该再等人点一次按钮 —— 后端当场写进号并起协议端。 */
+const mjs = fs.readFileSync(path.join(此目录, '..', '抖音', '协议层', '扫码登录.mjs'), 'utf8');
+const 服务源 = fs.readFileSync(path.join(此目录, '服务.py'), 'utf8');
+// 只看函数体，不看注释 —— 注释里正解释「为什么不用 页.cookies()」，那不算犯病
+const 读cookie体 = mjs.slice(mjs.indexOf('async function 读cookie'), mjs.indexOf('async function 钉住'));
+说(!/页\.cookies\(\)/.test(读cookie体) && /Storage\.getCookies/.test(读cookie体),
+  '抖音登录态从**整个 cookie 库**读（CDP Storage.getCookies），不靠「当前页那个域」');
+说(/Storage\.setCookies/.test(mjs) && /async function 钉住/.test(mjs),
+  '关窗前把 sessionid 那几格钉成持久 cookie（会话 cookie 不落盘，一关窗口票就没了）');
+const 写入段 = 服务源.slice(服务源.indexOf('def _验完写进账号'),
+  服务源.indexOf('def _写昵称'));
+说(!/要写 = \{"SESSDATA"/.test(写入段),
+  '写账号不再写死 SESSDATA（抖音要 sessionid / ttwid，B 站才是 SESSDATA）');
+说(/段键们\(平台\)/.test(写入段),
+  '「要写哪几格」取自 层路径 的键表，不再在前端/服务端各抄一份名单');
+说(/已写入/.test(服务源) && /扫上就\*\*当场写进号\*\*/.test(服务源),
+  '抖音扫上即自动写入（不用人再点「写入这个号」），回包里带 已写入');
+说(/抖音落盘\(uin0\)/.test(服务源),
+  '回包里没票时从号自己的 浏览器资料/ 补一份（--只读 那条路）');
+说(/已自动写进号/.test(页) && /重写一遍/.test(页),
+  '前端如实说「已自动写进号」，按钮变「重写一遍」而不是继续催人落盘');
+
 if (噪声.length) console.log('（假 DOM 噪声 ' + 噪声.length + ' 条，与页面逻辑无关，略）');
 console.log(坏 ? '结果：有 ' + 坏 + ' 项没过' : '结果：全过');
 process.exit(坏 ? 1 : 0);
