@@ -87,6 +87,9 @@ class 协议端(OneBot端):
         self.配置 = 配置
         self.uin = str(配置.get("uin") or os.path.basename(账号目录))
         self.投递地址 = str(配置.get("投递") or "").strip()
+        # 事件默认推 OneBot 12；这个号的配置里写 协议版本: 11 就回落成老格式。
+        # 跟 QQ 侧同一个开关名，换平台不用另学一套。
+        self.协议版本 = str(配置.get("协议版本") or OneBot端.协议版本).strip() or "12"
         self.轮询秒 = max(3.0, float(配置.get("轮询秒") or 8))
         self.自动已读 = bool(配置.get("自动已读", True))
         self._停 = threading.Event()
