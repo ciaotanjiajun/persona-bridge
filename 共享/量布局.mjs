@@ -176,9 +176,9 @@ for (const 宽 of 宽度们) {
       for (const s of 果.列) console.log('   [数值没成列] ' + s);
       await 标签.screenshot({ path: 截图目录 + '/' + 标 + '-' + 宽 + '-' + id + '.png' });
     }
-    /* 插件扩展的「细则」段单独量一次：它藏在段控后面，逐页截图那一轮看不到。
-       （2026-11-24 起 人格页不再摊 行为规则，那 141 个数值搬到了这一段的字段表里） */
-    if (名 === '机器人') {
+    /* 2026-11-26 起「插件扩展」不再有开关 / 细则两段：每个本事的数值就挂在它下面，
+       141 条全在 page-ext 这一屏里，逐页那一轮已经量到了，不用再切段重量。 */
+    if (false) {
       await 标签.evaluate(() => {
         const 页项 = document.querySelector('#tabs md-item[data-to="page-ext"]');
         if (页项) 页项.click();
