@@ -295,20 +295,31 @@ def _登录模块(平台):
     return 模
 
 
-def _验完写进账号(平台, uin, cookie, 投递="", 重启=True):
+def _验完写进账号(平台, uin, cookie, 投递="", 重启=True, 日志=True, 昵称=""):
     """登录拿到 cookie 之后那一步：这个 uid 有账号就写进去，没有就建一个再写。
 
     为什么登录和写账号分开两件事：登录是 passport 的事（只产出 cookie），
     写哪个号的哪个文件是连接侧的事（层路径/注入的事）。面板把两步串起来。
+
+    **要写哪几格是平台自己的知识**（`层路径.账号键表` / `嵌入键表`），别在这儿写死。
+    以前这里写死 SESSDATA + bili_jct，于是抖音扫码扫上了、人按「写入这个号」，
+    换来的是「没有 SESSDATA，这份登录态是空的」—— 扫十遍也写不进去。
     """
     uin = str(uin or "").strip()
     if not uin.isdigit():
         raise RuntimeError("登录回来的 uid 不是纯数字：%r" % uin)
+    平台 = str(平台 or "").strip() or "哔哩哔哩"
     cookie = dict(cookie or {})
-    要写 = {"SESSDATA": cookie.get("SESSDATA") or "",
-            "bili_jct": cookie.get("bili_jct") or ""}
-    if not 要写["SESSDATA"]:
-        raise RuntimeError("没有 SESSDATA，这份登录态是空的")
+    段键 = 层路径.段键们(平台)                          # {'cookie': ('sessionid', 'ttwid')}
+    要写 = {}
+    for 段, 键们 in 段键.items():
+        for k in 键们:
+            要写[k] = cookie.get(k) or ""
+    # 必填的那一格：段里第一项就是「主键」（B 站 SESSDATA / 抖音 sessionid）
+    主 = next(iter(next(iter(段键.values()), ())), "")
+    if 主 and not 要写.get(主):
+        raise RuntimeError("没有 %s，这份登录态是空的（%s 要的是：%s）"
+                           % (主, 平台, "、".join(要写) or "?"))
     行 = []
     新建 = False
     if not 层路径.账号目录(uin):
@@ -316,22 +327,67 @@ def _验完写进账号(平台, uin, cookie, 投递="", 重启=True):
         新建 = True
         行.append("✓ 新建账号 %s · %s" % (uin, 平台))
     新 = 写账号配置(uin, 要写)
-    行.append("✓ 登录态已写回 %s" % 账号配置路径(uin))
+    行.append("✓ 登录态已写回 %s（%s）"
+              % (账号配置路径(uin), "、".join(k for k, v in 要写.items() if v)))
+    if 昵称:
+        _写昵称(账号配置路径(uin), 昵称)
+        行.append("✓ 昵称写成「%s」" % 昵称)
     if 重启:
         单元 = 协议端单元(uin, 值=新, 平台=平台)
         完 = subprocess.run(["systemctl", "--user", "restart", 单元],
                             capture_output=True, text=True, timeout=90)
         行.append("已重启 %s" % 单元 if 完.returncode == 0
                   else "重启 %s 失败：%s" % (单元, (完.stderr or "").strip()))
-        time.sleep(1.5)
-        行.append("—— %s 最近的日志 ——" % 单元)
-        行.extend(QQ能力._读服务(单元 + ".service", 10) or ["（读不到）"])
+        if 日志:
+            time.sleep(1.5)
+            行.append("—— %s 最近的日志 ——" % 单元)
+            行.extend(QQ能力._读服务(单元 + ".service", 10) or ["（读不到）"])
     if 新建:
         行.append("提示：机器人那边还要在**它自己的人格配置**里加一段端点"
                   "（uin: %s, url: http://127.0.0.1:%s, token: …），它才认这个号 —— "
                   "「谁用这个号」是机器人的事，这边不管。"
                   % (uin, 新.get("端口") or "?"))
     return {"uin": uin, "新建": 新建, "配置": 新, "输出": "\n".join(行)}
+
+
+def _写昵称(配置路, 昵称):
+    """把 昵称 那一行改掉（账号键表里没有它，所以不走 写账号配置）。"""
+    try:
+        with open(配置路, encoding="utf-8") as f:
+            行们 = f.readlines()
+        改过 = False
+        for i, 行 in enumerate(行们):
+            if 行.startswith("昵称:"):
+                行们[i] = "昵称: %s\n" % json.dumps(str(昵称), ensure_ascii=False)
+                改过 = True
+                break
+        if 改过:
+            with open(配置路, "w", encoding="utf-8") as f:
+                f.writelines(行们)
+    except OSError:
+        pass
+
+
+def _抖音落盘(uin, 等=300):
+    """从号自己的 `浏览器资料/` 里再抓一份登录态落进 账号信息.yaml —— 补票用。
+
+    什么时候用：扫码那一次回包的 cookie 丢了/半张（比如窗口被人提前关了），
+    但 profile 里的登录态还在。这条路走 `扫码登录.py --账号 X --只读`：
+    无头起浏览器 → CDP 读整个 cookie 库 → 写 yaml → 回写昵称。
+    返回 (成不成, 那段话)。
+    """
+    脚本 = _扫码脚本("抖音")
+    if not os.path.isfile(脚本):
+        return False, "找不到 连接/抖音/协议层/扫码登录.py"
+    try:
+        完 = subprocess.run([sys.executable, 脚本, "--账号", str(uin), "--只读"],
+                            capture_output=True, timeout=等)
+    except subprocess.TimeoutExpired:
+        return False, "从浏览器资料里抓 cookie 超时（%d 秒）" % 等
+    except Exception as e:                                 # noqa: BLE001
+        return False, "%s: %s" % (type(e).__name__, e)
+    文 = (完.stdout or b"").decode("utf-8", "replace").strip()
+    return 完.returncode == 0, 文
 
 
 def _账号协议端日志(uin, 行数):
@@ -728,6 +784,11 @@ def 网页(端口=0, 地址="", 开浏览器=True):
                                                     "提示": "这个扫码任务不在了（面板重启过？）再点一次"},
                                                    ensure_ascii=False))
                     态 = 条.get("状态") or "等待"
+                    if 条.get("回包"):
+                        # 已经办完了（建号 + 搬资料 + 写 cookie + 起协议端）。
+                        # 前端在等写入的那几秒里会再问一次，直接把它上次的答案给它 ——
+                        # 不然 859MB 的资料会被搬第二遍、协议端会被重启第二遍。
+                        return self._回(json.dumps(条["回包"], ensure_ascii=False, default=str))
                     if 态 != "成功":
                         return self._回(json.dumps(
                             {"ok": True, "状态": 态, "提示": 条.get("说明") or ""},
@@ -743,15 +804,31 @@ def 网页(端口=0, 地址="", 开浏览器=True):
                         新建 = "｜顺手建了号：抖音/%s（端口 %s）" % (uin, 完["端口"])
                     目录 = 层路径.账号目录(uin)
                     搬 = _搬资料到号(条.get("资料") or "", 目录)
+                    # 扫上就**当场写进号**，不再等人去点「写入这个号」。
+                    # 抖音的 sessionid 是会话 cookie：窗口一关，票就凉了 —— 这也正是
+                    # 「扫上了、写入半天、最后还没写进去」的根源（见 扫码登录.mjs 的 钉住()）。
+                    写 = ""
+                    try:
+                        果 = _验完写进账号("抖音", uin, 条.get("cookie") or {},
+                                         重启=True, 日志=False,
+                                         昵称=条.get("昵称") or "")
+                        写 = "｜" + "；".join(x for x in 果["输出"].splitlines()[:3] if x)
+                    except Exception as e:              # noqa: BLE001
+                        # 回包里的票不能用（半张/丢了），但 profile 里可能还有一张：
+                        # 从号自己的 浏览器资料/ 无头捞一份，写进去。
+                        成, 文 = _抖音落盘(uin)
+                        写 = ("｜" + (文.splitlines() or ["从浏览器资料补了一份"])[-1]) if 成 \
+                            else ("｜自动写入没成：%s" % e)
                     return self._回(json.dumps(
-                        {"ok": True, "状态": "成功", "uin": uin,
-                         "昵称": 条.get("昵称") or "",
-                         "cookie": 条.get("cookie") or {},
-                         "资料": 搬 or (条.get("资料") or ""),
-                         "提示": ("扫上了：「%s」（uid %s）%s｜浏览器资料已在 %s"
-                                  % (条.get("昵称") or "没名字", uin, 新建,
-                                     搬 or (条.get("资料") or "共享/抖音登录资料"))
-                                  + "｜按「写入这个号」把 cookie 落盘并起协议端")},
+                        _扫码记(任务, 回包={
+                            "ok": True, "状态": "成功", "uin": uin,
+                            "昵称": 条.get("昵称") or "",
+                            "cookie": 条.get("cookie") or {},
+                            "资料": 搬 or (条.get("资料") or ""),
+                            "提示": ("扫上了：「%s」（uid %s）%s｜浏览器资料在 %s%s"
+                                     % (条.get("昵称") or "没名字", uin, 新建,
+                                        搬 or (条.get("资料") or "共享/抖音登录资料"), 写)),
+                            "已写入": not 写.startswith("｜自动写入没成")}).get("回包"),
                         ensure_ascii=False, default=str))
                 # 扫码只有一种：平板码（android_hd）。
                 # 2026-11-23 用户定「每种登录方式只留一种」：网页扫码只给 cookie，
@@ -972,10 +1049,25 @@ def 网页(端口=0, 地址="", 开浏览器=True):
                             参.get("用户名") or "", 参.get("密码") or "",
                             参.get("极验") or {}, 参.get("token") or ""))
                     elif 方式 == "apply":
-                        出 = dict({"ok": True}, **_验完写进账号(
-                            平台, 参.get("uin") or "", 参.get("cookie") or {},
-                            投递=参.get("投递") or "",
-                            重启=bool(参.get("重启", True))))
+                        uin0 = str(参.get("uin") or "").strip()
+                        # 抖音：回包里那格 cookie 常常是空的（人早把窗口关了，sessionid 是
+                        # 会话 cookie）—— 那就从号自己的 浏览器资料/ 无头捞一份再写。
+                        if (平台 == "抖音" and uin0.isdigit()
+                                and not (参.get("cookie") or {}).get("sessionid")):
+                            成, 文 = _抖音落盘(uin0)
+                            if not 成:
+                                raise RuntimeError(文[-400:] or "从浏览器资料里没捞到登录态")
+                            单元 = 协议端单元(uin0, 平台="抖音")
+                            完 = subprocess.run(["systemctl", "--user", "restart", 单元],
+                                                capture_output=True, text=True, timeout=90)
+                            出 = {"ok": True, "输出": 文 + "\n" + (
+                                "已重启 %s" % 单元 if 完.returncode == 0 else
+                                "重启 %s 失败：%s" % (单元, (完.stderr or "").strip()))}
+                        else:
+                            出 = dict({"ok": True}, **_验完写进账号(
+                                平台, uin0, 参.get("cookie") or {},
+                                投递=参.get("投递") or "",
+                                重启=bool(参.get("重启", True))))
                     else:
                         raise RuntimeError("不认识的登录方式：%r" % 方式)
                 except Exception as e:          # noqa: BLE001
