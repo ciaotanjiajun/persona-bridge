@@ -1,0 +1,60 @@
+{
+  "平台": "抖音",
+  "协议": "私信（imapi protobuf）→ OneBot 11",
+  "层": "协议层（纯 HTTP + cookie，无载荷层/宿主层）",
+  "参考实现": "dsh-douyin-scroll（MIT）—— tools/im-http.py 的 IM 读路径（信封构造 / 字段号 / 解析）、tools/im-send.mjs（发送只能无头 Chrome，故不采）",
+  "实测日期": "2026-11-26（只有「没有 cookie」这一侧真打过；带 cookie 的部分等号上的登录态）",
+
+  "为什么没有载荷层/宿主层": "抖音私信是纯 HTTP + cookie，不注进程、不现场编译、不绑本机。按 连接/架构说明.md 的分法正好落在协议层。",
+
+  "域名": {
+    "im": "imapi.douyin.com",
+    "web": "www.douyin.com",
+    "说明": "IM 那组是 protobuf，只认 Cookie，不需要 a_bogus 签名"
+  },
+
+  "接口": [
+    {
+      "名": "自己",
+      "路径": "/aweme/v1/web/user/profile/self/",
+      "域": "web",
+      "方法": "GET",
+      "要": "cookie",
+      "给": "user.uid / user.nickname / status_code",
+      "用途": "get_login_info；每轮判「这条是不是我自己发的」",
+      "实测": "没有 cookie 时 HTTP 200、status_code=8（没登录）"
+    },
+    {
+      "名": "别人的名片",
+      "路径": "/aweme/v1/web/user/profile/other/?sec_user_id=…",
+      "域": "web",
+      "方法": "GET",
+      "要": "cookie + sec_user_id",
+      "给": "user.uid / user.nickname",
+      "用途": "sec_uid 反查数字 uid（会话 id 里只有数字 uid）",
+      "实测": "未实测（要有 cookie）—— 参考实现真打过，字段名一致"
+    },
+    {
+      "名": "私信会话 + 最近消息",
+      "路径": "/v1/message/get_message_by_init",
+      "域": "im",
+      "方法": "POST",
+      "要": "cookie + 信封（cmd=2043）",
+      "给": "全部已建立会话 + 每会话最近 20 条，每条带毫秒时间戳、发送者 uid、正文 JSON",
+      "用途": "轮询投递；douyin_conversations / get_friend_list",
+      "实测": "没有 cookie 时 HTTP 200、content-type application/x-protobuf、信封 field4 = 「unexepcted session length」（对面拼写错误）= 信封吃下去了、卡在没有会话"
+    }
+  ],
+
+  "动作面": {
+    "收发": "get_login_info · get_status/get_version_info/douyin_conversations/get_friend_list/get_group_list（只读）",
+    "如实不做": "send_private_msg / send_group_msg / send_msg（没有 HTTP 发送口）· get_msg_history（只给最近 20 条）· get_msg（没有按 id 查的口）· can_send_image / can_send_record（都是 false）",
+    "当成功收下但不做事": "set_input_status / send_poke / set_self_longnick / mark_msg_as_read —— 抖音没有这些概念，回失败只会把日志刷满"
+  },
+
+  "发送为什么不做": {
+    "事实": "参考项目全仓只有 im-send.mjs 会发私信，走的是无头 Chrome 跑抖音自己的前端（点开会话 → 粘正文 → 回车），判「这条谁发的」靠头像落在列表左半边还是右半边。",
+    "结论": "没有可信的 HTTP 发送口。写一个「大概能发」的接口，代价是她以为说出去了、对面什么也没收到。",
+    "能发的另一条路": "评论回复走 /aweme/v1/web/comment/publish/（要 a_bogus 签名，参考实现是 Node 的 dy-signer.mjs）。本机没装 node，且没登录态验不了 —— 等这两样齐了再说。"
+  }
+}
