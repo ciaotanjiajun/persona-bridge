@@ -22,12 +22,19 @@ token: '{token}'
 # 所以一轮一个请求，比 B 站那套（先列会话再逐会话拉）轻得多。
 # 15 秒是保守值：抖音对频率敏感，密了会回 "too many requests"（协议端会自己退避）。
 轮询秒: 15
-# 登录态：.douyin.com 的 cookie。新号的这份是空的，得自己填：
-#   sessionid  必填，抖音的登录凭证；没有它 profile/self 回 status_code=8（没登录）
-#   ttwid      device 指纹，缺了更容易被风控，建议一起抄
-#   passport_csrf_token / sid_guard  有就一起抄，不影响只读
-# 抄法：浏览器登录抖音 → F12 → Application → Cookies → .douyin.com
-# 注意：**别外传**。这串等于登录态，谁能读它 = 谁能用这个号说话。
+# 登录态：这份**不用手抄**，跑一次扫码登录就写进来了：
+#   python3 连接/抖音/协议层/扫码登录.py --账号 <这个号的目录名>
+# 它会开一个能看见的浏览器（资料目录 = <这个账号目录>/浏览器资料/），人扫码，
+# 登录成功后把 cookie 写回下面这一段，并把 昵称 / uin 一起回写。
+#
+# 为什么不能像哔哩哔哩那样让人从 F12 抄一串：
+#   抖音一次会话要用到 sessionid / ttwid / msToken / passport_csrf_token 好几格，
+#   登录还要过滑块，抄一次掉一半 —— 掉哪一格都不报错，只表现为「拉不到会话」。
+#   两个同类项目（dsh-douyin-scroll 的 qr-login.mjs、dsh-douyin-agent 的专用 profile）
+#   也都是「开浏览器→人登录→程序从浏览器里读 cookie」，没人靠手抄。
+#
+# 登录态正本其实是 浏览器资料/ 那个目录（删了就等于退登）。cookie 只是它吐出来的快照；
+# 快照过期了不用重扫：跑 扫码登录.py --账号 <号> --只读，从同一个 profile 里再抓一份。
 cookie:
   sessionid: ''
   ttwid: ''
