@@ -1,0 +1,383 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""协议端.py —— 抖音「私信」→ OneBot 11（轮询、只读）
+
+    python3 协议端.py --账号 <账号目录名>        # 连接/账号/抖音/<账号>/账号信息.yaml
+    python3 协议端.py --账号 <号> --补历史       # 首轮把会话里的历史也投一遍（调试用）
+
+## 这一版能干什么、不能干什么（先说清楚，别让人以为接上了）
+
+**能**：把这个号的**抖音私信收进来**，按 OneBot 11 的消息事件投给机器人。
+一次请求拿全部会话 + 每个会话最近 20 条，只认 cookie，不签名、不起浏览器
+（见 私信.py 的文件头、接口实测.md）。
+
+**不能**：替这个号**发**私信。抖音网页版没有可用的 HTTP 发送口 —— 参考项目
+（dsh-douyin-scroll，MIT）自己也只用无头 Chrome 点抖音前端去发，判「谁发的」
+还得靠头像落在左半边还是右半边。没有可信实现，就不假装能发：
+`send_private_msg` 一律回一条明确的失败，机器人那边看得见「这条平台发不出去」。
+
+## 为什么是轮询
+
+抖音私信没有推送（没有可用的 WebSocket）。跟哔哩哔哩那边一个形状：
+`get_message_by_init` 定期扫，延迟 = 轮询秒。区别是抖音一次就把所有会话都给了，
+所以一轮只要一个请求，比 B 站那套（先列会话再逐会话拉消息）轻得多。
+
+## 游标
+
+每条带毫秒时间戳，没有消息 id。所以游标就是「每个会话已经投到哪一刻」：
+`运行时/私信游标.json = {conv_id: 毫秒}`。首轮只种游标、不投递 ——
+不然第一次启动会把二十条历史当成刚说的话灌给机器人。
+"""
+
+import argparse
+import json
+import os
+import sys
+import threading
+import time
+
+本层 = os.path.dirname(os.path.abspath(__file__))            # …/连接/抖音/协议层
+连接根 = os.path.dirname(os.path.dirname(本层))               # …/连接
+ONEBOT = os.path.join(连接根, "OneBot")
+for _p in (ONEBOT, 本层):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+import 层路径          # noqa: E402
+import 日志控制        # noqa: E402
+import 私信            # noqa: E402
+import 登录            # noqa: E402
+from 服务端 import OneBot端, 动作服务   # noqa: E402
+
+
+def _读json(路径, 默认):
+    try:
+        with open(路径, encoding="utf-8") as f:
+            值 = json.load(f)
+        return 值 if isinstance(值, dict) else dict(默认)
+    except Exception:                                       # noqa: BLE001
+        return dict(默认)
+
+
+def _写json(路径, 值):
+    os.makedirs(os.path.dirname(路径), exist_ok=True)
+    临时 = 路径 + ".tmp"
+    with open(临时, "w", encoding="utf-8") as f:
+        json.dump(值, f, ensure_ascii=False, indent=1)
+    os.replace(临时, 路径)
+
+
+def _读yaml(路径):
+    try:
+        import yaml
+        with open(路径, encoding="utf-8") as f:
+            值 = yaml.safe_load(f) or {}
+        return 值 if isinstance(值, dict) else {}
+    except Exception:                                       # noqa: BLE001
+        return {}
+
+
+class 协议端(OneBot端):
+    """一个抖音号 = 一个进程 = 一个 OneBot 端点（跟 QQ / 哔哩哔哩同构）。"""
+
+    # 12 事件里的 self.platform。机器人那边靠它分平台，不能标成 qq。
+    平台 = "douyin"
+
+    def __init__(self, 账号目录, 配置):
+        self.账号目录 = 账号目录
+        self.配置 = 配置
+        self.uin = str(配置.get("uin") or os.path.basename(账号目录))
+        self.投递地址 = str(配置.get("投递") or "").strip()
+        self.协议版本 = str(配置.get("协议版本") or OneBot端.协议版本).strip() or "12"
+        self.轮询秒 = max(5.0, float(配置.get("轮询秒") or 15))
+        self._停 = threading.Event()
+        self._运行目录 = os.path.join(账号目录, "运行时")
+        self._游标路径 = os.path.join(self._运行目录, "私信游标.json")
+        self._昵称路径 = os.path.join(self._运行目录, "私信昵称.json")
+        self._游标 = _读json(self._游标路径, {})       # conv_id → 已投到的毫秒
+        self._昵称 = _读json(self._昵称路径, {})
+        self.cookie = self._拼cookie()
+        self.自己 = {"uin": self.uin, "昵称": ""}
+        self._种子 = False                             # 首轮只种游标，不投递
+        self._退避 = self.轮询秒
+        self._统计 = {"轮": 0, "失败": 0, "事件": 0, "投递消息": 0, "会话": 0}
+        self._最后成功 = 0.0
+        self._启动时刻 = time.time()
+
+    # ------------------------------------------------------------ 配置
+    def _登录态源(self):
+        """cookie 从 账号信息.yaml 的 cookie: 段来（跟哔哩哔哩同一个位置）。
+
+        也认一整串 `a=1; b=2` 的写法 —— 人从浏览器 F12 里复制出来的就是那一串。
+        """
+        ck = self.配置.get("cookie") or {}
+        if isinstance(ck, str):
+            出 = {}
+            for 段 in ck.replace("\n", ";").split(";"):
+                if "=" in 段:
+                    k, v = 段.split("=", 1)
+                    出[k.strip()] = v.strip()
+            return 出
+        return {str(k).strip(): str(v).strip() for k, v in dict(ck).items()}
+
+    def _拼cookie(self):
+        源 = self._登录态源()
+        return "; ".join("%s=%s" % (k, v) for k, v in 源.items() if v)
+
+    def 重新拼cookie(self):
+        self.cookie = self._拼cookie()
+        return self.cookie
+
+    def 有登录态(self):
+        """够不够拿去打接口。抖音只要 `sessionid`（其余几个缺了也能拉，只是更容易被风控）。"""
+        return "sessionid=" in (self.cookie or "")
+
+    # ------------------------------------------------------------ 状态
+    def 刷新自己(self):
+        try:
+            我 = 登录.自己(self.cookie)
+        except 私信.失败 as e:
+            日志控制.打("错误", "查登录态失败：%s" % e)
+            我 = {"uid": "", "昵称": "", "登录": False}
+        if 我.get("uid"):
+            self.自己 = {"uin": str(我["uid"]), "昵称": 我.get("昵称") or ""}
+        return self.自己
+
+    def _昵称查(self, uid):
+        """会话包里没有昵称，只有数字 uid。这里先查本地表（人/面板可以填），
+        查不到就返回空串 —— **不拿 uid 当昵称装作认识**，投出去时调用方会退回 uid。"""
+        return self._昵称.get(str(uid)) or ""
+
+    # ------------------------------------------------------------ 事件
+    def 投递事件(self, 事件):
+        self._统计["事件"] = self._统计.get("事件", 0) + 1
+        self.投递(事件)
+
+    def 心跳(self):
+        while not self._停.wait(30):
+            self.投递({
+                "time": int(time.time()), "self_id": 私信._整(self.uin),
+                "post_type": "meta_event", "meta_event_type": "heartbeat",
+                "status": {"online": True, "good": True}, "interval": 30000,
+                "平台": "抖音",
+            })
+
+    # ------------------------------------------------------------ 轮询
+    def 扫一轮(self):
+        """拉一次，把游标之后的消息投出去。返回投了几条。"""
+        if not self.有登录态():
+            self.重新拼cookie()
+        if not self.有登录态():
+            raise 私信.失败("没有登录态：账号信息.yaml 的 cookie.sessionid 是空的",
+                          是过期=True)
+        结果 = 私信.会话们(self.cookie)
+        我 = 结果.get("我自己") or ""
+        投了 = 0
+        self._统计["会话"] = len(结果.get("会话们") or [])
+        for 会话 in 结果.get("会话们") or []:
+            conv = str(会话.get("conv_id") or "")
+            if not conv:
+                continue
+            消息们 = 会话.get("消息们") or []
+            if not 消息们:
+                continue
+            最新 = max(int(m.get("at") or 0) for m in 消息们)
+            上回 = int(self._游标.get(conv) or 0)
+            # 第一次见这个会话：只种游标，别把历史灌进机器人
+            if not 上回 and not self._种子:
+                self._游标[conv] = 最新
+                continue
+            新 = [m for m in 消息们 if int(m.get("at") or 0) > 上回]
+            新.sort(key=lambda m: int(m.get("at") or 0))
+            for 消息 in 新:
+                昵称 = self._昵称查(消息.get("uid"))
+                事件 = 私信.转事件(会话, 消息, self.uin, 自己的uid=我, 昵称=昵称)
+                if not 事件:
+                    continue
+                self.投递事件(事件)
+                投了 += 1
+                if 日志控制.要("详细"):
+                    日志控制.打("详细", "投递 %s → %s: %s"
+                                     % (消息.get("uid"), 会话.get("对端uid"),
+                                        (事件.get("raw_message") or "")[:60]))
+            self._游标[conv] = max(上回, 最新)
+        if self._游标:
+            _写json(self._游标路径, self._游标)
+        return 投了
+
+    def 轮询(self):
+        while not self._停.is_set():
+            try:
+                n = self.扫一轮()
+                self._种子 = True
+                self._退避 = self.轮询秒
+                self._统计["轮"] = self._统计.get("轮", 0) + 1
+                self._统计["投递消息"] = self._统计.get("投递消息", 0) + int(n or 0)
+                self._最后成功 = time.time()
+                self._停.wait(1 if n else self.轮询秒)   # 有新消息就快点看下一轮
+            except 私信.失败 as e:
+                self._种子 = True
+                self._统计["失败"] = self._统计.get("失败", 0) + 1
+                if e.是过期:
+                    日志控制.打("错误", "%s —— 把 账号信息.yaml 里 cookie.sessionid 换一份，"
+                                       "五分钟后再试。" % e)
+                    self._停.wait(300)
+                elif e.是风控:
+                    self._退避 = min(self._退避 * 1.6, 180)
+                    日志控制.打("错误", "%s —— 退避到 %.0f 秒（抖音对频率敏感，别硬刷）"
+                                       % (e, self._退避))
+                    self._停.wait(self._退避)
+                else:
+                    日志控制.打("错误", "%s —— %.0f 秒后重试" % (e, self.轮询秒))
+                    self._停.wait(self.轮询秒)
+            except Exception as e:                           # noqa: BLE001
+                self._种子 = True
+                日志控制.打("错误", "轮询出错：%s: %s" % (type(e).__name__, e))
+                self._停.wait(self.轮询秒)
+
+    # ------------------------------------------------------------ 动作
+    def 处理动作(self, action, params):
+        # -------------------------------------------------- 我是谁 / 健康
+        if action == "get_login_info":
+            self.刷新自己()
+            return {"status": "ok", "retcode": 0,
+                    "data": {"user_id": 私信._整(self.自己.get("uin") or self.uin),
+                             "nickname": self.自己.get("昵称") or ""}}
+
+        if action in ("get_status", "get_version_info", "get_version"):
+            存活 = int(time.time() - self._启动时刻)
+            健康 = bool(self._最后成功) and (time.time() - self._最后成功) <= max(self.轮询秒 * 3, 90)
+            return {"status": "ok", "retcode": 0,
+                    "data": {"online": bool(self.有登录态()), "good": True,
+                             "app_name": "qqhook-douyin", "app_version": "0.1.0",
+                             "账号": self.uin,
+                             "消息源": "私信轮询",
+                             "uptime": 存活,
+                             "日志级别": 日志控制.级别(self.uin),
+                             "健康": 健康,
+                             "最后收包": int(self._最后成功) or None,
+                             "计数": {"收包": self._统计.get("轮", 0),
+                                      "发包": 0,
+                                      "事件": self._统计.get("事件", 0),
+                                      "投递消息": self._统计.get("投递消息", 0),
+                                      "轮询失败": self._统计.get("失败", 0),
+                                      "会话": self._统计.get("会话", 0)}}}
+
+        # -------------------------------------------------- 只读：会话 / 历史
+        if action in ("douyin_conversations", "get_friend_list", "get_group_list"):
+            try:
+                结果 = 私信.会话们(self.cookie)
+            except 私信.失败 as e:
+                return {"status": "failed", "retcode": 100, "message": str(e), "data": None}
+            会话们 = 结果.get("会话们") or []
+            只要私聊 = action == "get_friend_list"
+            只要群 = action == "get_group_list"
+            列出 = []
+            for 会话 in 会话们:
+                私聊 = int(会话.get("类型") or 0) == 私信.私聊类型
+                if 只要私聊 and not 私聊:
+                    continue
+                if 只要群 and 私聊:
+                    continue
+                对端 = str(会话.get("对端uid") or "")
+                条 = {"user_id": 私信._整(对端), "nickname": self._昵称查(对端) or 对端,
+                      "remark": "", "conv_id": 会话.get("conv_id"),
+                      "会话类型": "私聊" if 私聊 else "群聊"}
+                if not 私聊:
+                    条["group_id"] = 私信._整(对端)
+                列出.append(条)
+            return {"status": "ok", "retcode": 0, "data": 列出}
+
+        if action in ("get_friend_msg_history", "get_group_msg_history", "get_msg_history"):
+            # 抖音没有「按会话翻历史」的接口，一次只给最近 20 条。
+            # 想要更多只能等它自然刷新 —— 这里如实说，别回一个空数组让人误会。
+            return {"status": "failed", "retcode": 1404,
+                    "message": "抖音私信只给每个会话最近 20 条，没有翻历史的接口", "data": None}
+
+        if action == "get_msg":
+            # 没有「按 id 查一条」的接口，本地也没存正文（只存了游标）。
+            return {"status": "failed", "retcode": 1404,
+                    "message": "抖音没有按消息 id 查一条的口；消息正文见投递出去的 raw_message",
+                    "data": None}
+
+        # -------------------------------------------------- 发：明确不做
+        if action in ("send_private_msg", "send_group_msg", "send_msg"):
+            return {"status": "failed", "retcode": 1403,
+                    "message": "抖音私信发不出去：没有可用的 HTTP 发送口（参考实现也只用"
+                               "无头 Chrome 点前端）。本连接只做接收，不假装能发。",
+                    "data": None}
+
+        # 机器人照 QQ 的习惯会先亮「正在输入」、发表情回应；这里当成功收下什么也不做，
+        # 不然每轮对话都刷一条「动作失败」，真出问题反而看不见。
+        if action in ("set_input_status", "send_poke", "set_self_longnick",
+                      "mark_msg_as_read"):
+            return {"status": "ok", "retcode": 0, "data": None}
+
+        if action == "can_send_image":
+            return {"status": "ok", "retcode": 0, "data": {"yes": False}}
+        if action == "can_send_record":
+            return {"status": "ok", "retcode": 0, "data": {"yes": False}}
+
+        # -------------------------------------------------- 别装懂
+        raise ValueError("抖音连接没实现动作 %s" % action)
+
+    def 停(self):
+        self._停.set()
+
+
+def main():
+    a = argparse.ArgumentParser(description="抖音私信 → OneBot 11（轮询、只读）")
+    a.add_argument("--账号", required=True, help="账号目录名（uin 或标签）")
+    a.add_argument("--补历史", action="store_true",
+                   help="首轮把会话里的历史也投一遍（调试用；平时不要）")
+    a.add_argument("--日志级别", default="", help="临时压过 日志级别.yaml")
+    o = a.parse_args()
+
+    目录 = 层路径.账号目录(o.账号)
+    if not 目录:
+        print("找不到账号目录：连接/账号/抖音/%s/账号信息.yaml" % o.账号, flush=True)
+        return 2
+    配置 = _读yaml(os.path.join(目录, "账号信息.yaml"))
+    if not 配置:
+        print("%s/账号信息.yaml 读不出来" % 目录, flush=True)
+        return 2
+
+    日志控制.绑定(str(配置.get("uin") or o.账号))
+    if o.日志级别:
+        日志控制.强制(o.日志级别)
+    日志控制.打("常规", "抖音协议端启动：uin=%s 目录=%s" % (配置.get("uin"), 目录))
+
+    端 = 协议端(目录, 配置)
+    if o.补历史:
+        端._种子 = True
+        日志控制.打("常规", "补历史模式：首轮也会投递（调试用）")
+    if not 端.有登录态():
+        日志控制.打("错误", "账号信息.yaml 里 cookie.sessionid 是空的 —— 现在只能空转，"
+                          "填上登录态才收得到私信")
+    else:
+        我 = 端.刷新自己()
+        日志控制.打("常规", "身份：%s（%s）" % (我.get("昵称") or "?", 我.get("uin") or "?"))
+
+    服务 = 动作服务(端, str(配置.get("主机") or "127.0.0.1"),
+                    int(配置.get("端口") or 0), str(配置.get("token") or ""))
+    服务.启动()
+    日志控制.打("常规", "OneBot HTTP：http://%s:%s（token %s）"
+                        % (配置.get("主机") or "127.0.0.1", 配置.get("端口"),
+                           "已设" if 配置.get("token") else "没设"))
+    日志控制.打("常规", "投递 → %s ｜ 轮询 %s 秒 ｜ 只收不发"
+                        % (端.投递地址 or "（off，只供接口不喂机器人）", 端.轮询秒))
+
+    threading.Thread(target=端.轮询, daemon=True, name="douyin-poll").start()
+    threading.Thread(target=端.心跳, daemon=True, name="douyin-heart").start()
+    try:
+        while True:
+            time.sleep(3600)
+    except KeyboardInterrupt:
+        端.停()
+        服务.停()
+        日志控制.打("常规", "收到中断，退出")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

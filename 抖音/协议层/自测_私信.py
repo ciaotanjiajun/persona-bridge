@@ -1,0 +1,214 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""自测_私信.py —— 抖音这一侧的体检。不需要真的抖音登录态。
+
+    python3 自测_私信.py
+
+测什么：
+  ① protobuf 那套（信封 / 解析 / 正文 / 对端 uid / 事件形状）是不是自洽 —— 纯计算，不看网络
+  ② 没有 cookie 时，「没登录」这件事是不是如实报出来（而不是抛个 KeyError 或者装作成功）
+  ③ 动作面：该失败的失败（发私信 / 翻历史 / 查单条）、该成功的成功（get_status / 已读）
+  ④ 平台注册：层路径 里三处名单都认得「抖音」，模板也在
+
+**不打任何写操作**，也不改 连接/账号/ 下任何文件（用临时目录，跑完删掉）。
+带 cookie 的那一侧（真拉会话）靠 实验/探针.py，不在这里假造。
+"""
+
+import json
+import os
+import shutil
+import sys
+import tempfile
+import threading
+import time
+import urllib.request
+
+本层 = os.path.dirname(os.path.abspath(__file__))
+连接根 = os.path.dirname(os.path.dirname(本层))
+for _p in (本层, os.path.join(连接根, "OneBot")):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+import 层路径          # noqa: E402
+import 私信            # noqa: E402
+import 登录            # noqa: E402
+import 协议端 as 协议端模块   # noqa: E402
+
+好 = 0
+坏 = 0
+
+
+def 说(条件, 说明):
+    global 好, 坏
+    if 条件:
+        好 += 1
+        print("✓ " + 说明)
+    else:
+        坏 += 1
+        print("✗ " + 说明)
+
+
+# ---------------------------------------------------------------- ① protobuf / 解析
+def 测协议():
+    print("\n== ① protobuf 与解析")
+    信 = 私信.信封(2043, 私信._字节(2043, b""))
+    外层 = 私信.解(信)
+    说(外层.get(1) and 外层[1][0] == 2043, "信封第一格是命令号 2043")
+    说(私信.字(私信._一(外层, 3)) == "0.1.8", "信封带协议版本 0.1.8")
+    说(私信.字(私信._一(外层, 7)).startswith("0d50935"),
+       "前端构建标识在（页面同款那串）")
+    内层们 = 私信._块们(私信.解(私信._一(外层, 8) or b""), 2043)
+    说(内层们 == [b""], "内层是「空 body 的 cmd 2043」，跟参考实现一致")
+    说(any(私信.字(v) == "douyin_pc" for 组 in (外层.get(15) or [])
+           for v in 私信._块们(私信.解(组), 2)),
+       "信封 kv 里有 app_name=douyin_pc")
+
+    # 假造一条会话：core{conv_id, 短号, 类型=1} + 两条消息（一条自己的、一条对面的）
+    会话体 = (私信._字节(1, 私信._字节(1, "0:1:111:222") + 私信._字节(2, "9999")
+                       + 私信._整数(3, 1))
+              + 私信._字节(2, 私信._字节(7, "222") + 私信._整数(10, 1750000000000)
+                          + 私信._字节(8, json.dumps({"text": "在吗"})))
+              + 私信._字节(2, 私信._字节(7, "111") + 私信._整数(10, 1750000001000)
+                          + 私信._字节(8, json.dumps({"text": "在"}))))
+    解出的 = 私信.解(会话体)
+    核心 = 私信.解(私信._一(解出的, 1))
+    说(私信.字(私信._一(核心, 1)) == "0:1:111:222" and int(私信._一(核心, 3)) == 1,
+       "会话 core 解析得出 conv_id / 类型")
+    说(私信.对端uid("0:1:111:222", "111") == "222",
+       "对端 uid 从会话 id 里剔掉自己（得 %r）" % 私信.对端uid("0:1:111:222", "111"))
+    说(私信.对端uid("0:1:111:222", "999") == "222",
+       "自己不在会话 id 里时不瞎猜，取最后一段")
+
+    说(私信.解正文(json.dumps({"text": "喂"}))["文字"] == "喂", "正文 JSON 里的 text 取得出来")
+    说(私信.解正文(json.dumps({"content_title": "分享了一个视频"}))["文字"] == "分享了一个视频",
+       "卡片类正文取 content_title")
+    说(私信.解正文(json.dumps({"aweType": 800, "text": "x"}))["型"] == "card",
+       "aweType=800 认成卡片（不是普通文字）")
+    说(私信.解正文(json.dumps({"emoji": "1"})) is None,
+       "纯表情没有正文 → None（一期不投，别投一条空消息）")
+    说(私信.解正文("就是一段裸文字")["文字"] == "就是一段裸文字", "不是 JSON 也照样读出来")
+
+    会话 = {"conv_id": "0:1:111:222", "类型": 1, "对端uid": "222", "ticket": "t"}
+    事件 = 私信.转事件(会话, {"uid": "222", "at": 1750000000000, "文字": "在吗"},
+                      自己uin="111", 自己的uid="111", 昵称="")
+    说(事件 and 事件["message_type"] == "private" and 事件["user_id"] == 222
+       and 事件["raw_message"] == "在吗",
+       "一条私信 → OneBot 11 私聊消息事件（user_id 是数字）")
+    说(事件 and isinstance(事件["message"], list)
+       and 事件["message"][0]["type"] == "text",
+       "message 是段数组（跟 QQ 那边同形状）")
+    说(私信.转事件(会话, {"uid": "111", "at": 1, "文字": "我说的"},
+                 自己uin="111", 自己的uid="111") is None,
+       "自己发的（手机那头）不投 —— 机器人不需要自己的回声")
+    说(私信.转事件(会话, {"uid": "222", "at": 1, "文字": ""},
+                 自己uin="111", 自己的uid="111") is None,
+       "没有正文的不投")
+    群 = 私信.转事件({"conv_id": "0:2:1:2", "类型": 2, "对端uid": "2"},
+                    {"uid": "2", "at": 1, "文字": "群里说话"}, 自己uin="1", 自己的uid="1")
+    说(群 and 群["message_type"] == "group" and "group_id" in 群,
+       "群聊会话出 group 事件（第一期只投私聊，这条只是形状对）")
+    说(私信._整("3747577092640393") == 3747577092640393, "16 位 uid 转 int 不丢精度")
+    说(私信._整("9" * 25) == "9" * 25, "超长 uid 原样给字符串（别截断成错的数）")
+
+
+# ---------------------------------------------------------------- ② 没登录时的如实报错
+def 测没登录():
+    print("\n== ② 没有 cookie 时")
+    我 = 登录.自己("")
+    说(我.get("登录") is False and not 我.get("uid"),
+       "没 cookie 时 登录.自己() 说「没登录」，不抛、不装")
+    端 = 协议端模块.协议端(tempfile.mkdtemp(), {"uin": "000", "投递": "off"})
+    说(端.有登录态() is False, "空 cookie 时 有登录态() = False")
+    端.配置 = {"uin": "000", "cookie": "sessionid=abc; ttwid=xyz"}
+    端.重新拼cookie()
+    说(端.有登录态() is True and "ttwid=xyz" in 端.cookie,
+       "cookie: 段能拼成一串（sessionid 有就算登录着）")
+    端.配置 = {"uin": "000", "cookie": "sessionid=abc; ttwid=xyz"}
+    说(端._登录态源().get("sessionid") == "abc",
+       "整串 `a=1; b=2` 的写法也认（人从 F12 复制出来的就是那一串）")
+    失败了 = None
+    try:
+        端.扫一轮()
+    except 私信.失败 as e:
+        失败了 = e
+    端.配置 = {"uin": "000"}          # 再把 cookie 抹空
+    端.重新拼cookie()
+    try:
+        端.扫一轮()
+    except 私信.失败 as e:
+        失败了 = e
+    说(失败了 is not None and 失败了.是过期,
+       "没有登录态时扫一轮抛「过期类」失败 —— 协议端据此每 5 分钟重试，不空刷：" + str(失败了)[:40])
+
+
+# ---------------------------------------------------------------- ③ 动作面
+def 测动作():
+    print("\n== ③ 动作面")
+    目录 = tempfile.mkdtemp()
+    try:
+        端 = 协议端模块.协议端(目录, {"uin": "3747577092640393", "投递": "off"})
+        发 = 端.处理动作("send_private_msg", {"user_id": 1, "message": "你好"})
+        说(发.get("status") == "failed" and 发.get("retcode") == 1403,
+           "send_private_msg 明确回失败 1403（不假装发出去）：" + str(发.get("message"))[:34])
+        历 = 端.处理动作("get_friend_msg_history", {})
+        说(历.get("status") == "failed" and "20 条" in str(历.get("message")),
+           "翻历史如实说「只有最近 20 条」")
+        单 = 端.处理动作("get_msg", {"message_id": "x"})
+        说(单.get("status") == "failed", "get_msg 如实说没有按 id 查的口")
+        说(端.处理动作("can_send_image", {}).get("data", {}).get("yes") is False,
+           "can_send_image = false")
+        说(端.处理动作("mark_msg_as_read", {}).get("status") == "ok",
+           "mark_msg_as_read 当成功收下（抖音没这动作，回失败只会刷日志）")
+        状 = 端.处理动作("get_status", {})
+        说(状.get("status") == "ok" and 状["data"]["消息源"] == "私信轮询"
+           and 状["data"]["app_name"] == "qqhook-douyin",
+           "get_status 回面板要的那几格（消息源 / 健康 / 计数）")
+        说(端.平台 == "douyin", "12 事件的 self.platform 标 douyin（不跟 qq 混）")
+
+        # 真起一次动作服务，验 HTTP 这一层通（跟机器人怎么调它一样）
+        服 = 协议端模块.动作服务(端, "127.0.0.1", 6099, "tok")
+        服.启动()
+        time.sleep(0.6)
+        try:
+            请 = urllib.request.Request(
+                "http://127.0.0.1:6099/get_status",
+                data=json.dumps({"action": "get_status", "params": {}}).encode(),
+                headers={"Content-Type": "application/json", "Authorization": "Bearer tok"},
+                method="POST")
+            with urllib.request.urlopen(请, timeout=5) as r:
+                回 = json.loads(r.read().decode())
+            说(回.get("status") == "ok", "OneBot 动作服务在 6099 上答得出 get_status")
+        except Exception as e:                               # noqa: BLE001
+            说(False, "动作服务没答上来：%s" % e)
+        finally:
+            服.停()
+    finally:
+        shutil.rmtree(目录, ignore_errors=True)
+
+
+# ---------------------------------------------------------------- ④ 平台注册
+def 测注册():
+    print("\n== ④ 平台注册")
+    说("抖音" in 层路径.平台们, "面板那一排平台读得到「抖音」（%s）" % " / ".join(层路径.平台们))
+    说(层路径.协议端单元("抖音", "123") == "persona-bridge-dy@123",
+       "单元名由 层路径 一处拼（不在这儿另拼）")
+    说(层路径.起端口("抖音") == 6000, "新号从 6000 段挑口（不跟 QQ/B站/备用段撞）")
+    说(层路径.段键们("抖音").get("cookie") == ("sessionid", "ttwid"),
+       "登录态按 cookie: 段折（写到顶层谁都不认）")
+    档 = 层路径.账号模板档("抖音")
+    文 = open(档, encoding="utf-8").read() if 档 and os.path.isfile(档) else ""
+    说(all(x in 文 for x in ("{uin}", "{端口}", "{投递}", "{token}", "cookie:")),
+       "账号模板在，占位符齐（{uin}/{端口}/{投递}/{token}）")
+
+
+def main():
+    测协议()
+    测没登录()
+    测动作()
+    测注册()
+    print("\n结果：%s" % ("全过" if not 坏 else "有 %d 项没过" % 坏))
+    return 0 if not 坏 else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
