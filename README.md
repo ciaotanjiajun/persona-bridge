@@ -47,8 +47,10 @@
 
 **抖音**
 
-私信**收**：轮询把会话与最近消息拉回来，投成 OneBot 消息事件；`douyin_conversations` /
-`get_friend_list` / `get_group_list` 看会话与人。**发**：不做 —— 抖音网页版没有可用的
+登录：`抖音/协议层/扫码登录.py` 开一个有头 Chromium（固定 `浏览器资料/`，登录态正本），人扫码，
+程序从 CDP 读 cookie 写回 `账号信息.yaml` 并验活 —— **不是让人从 F12 抄一串**，理由见
+`抖音/接口实测.md`。私信**收**：轮询把会话与最近消息拉回来，投成 OneBot 消息事件；
+`douyin_conversations` / `get_friend_list` / `get_group_list` 看会话与人。**发**：不做 —— 抖音网页版没有可用的
 HTTP 发送口，`send_private_msg` 直接回 1403 并说明原因，不假装发出去。
 （能真发的只有评论回复，要 a_bogus 签名，见 `抖音/接口实测.md`。）
 

@@ -33,6 +33,7 @@ import 层路径          # noqa: E402
 import 私信            # noqa: E402
 import 登录            # noqa: E402
 import 协议端 as 协议端模块   # noqa: E402
+import 扫码登录        # noqa: E402
 
 好 = 0
 坏 = 0
@@ -204,11 +205,78 @@ def 测注册():
        "账号模板在，占位符齐（{uin}/{端口}/{投递}/{token}）")
 
 
+# ---------------------------------------------------------------- ⑤ 登录（扫码，不是手抄）
+def 测登录():
+    """用户原话：「你看看类似项目是怎么登录的，你怎么就直接套 b 站的登录」。
+
+    查过两个同类项目（dsh-douyin-scroll 的 qr-login.mjs、dsh-douyin-agent 的专用 profile），
+    两家都是「开浏览器 → 人登录 → 程序从浏览器里读 cookie」。这里钉住这个口径：
+    模板不再教人从 F12 抄，扫码那一步在，写回只换 cookie 段不动别处。
+    """
+    print("\n== ⑤ 登录")
+    模板 = open(os.path.join(本层, "账号模板.yaml"), encoding="utf-8").read()
+    说("抄法：" not in 模板 and "扫码登录.py --账号" in 模板,
+       "账号模板不再教人「去 F12 抄一串」，改成跑 扫码登录.py")
+    说(os.path.isfile(os.path.join(本层, "扫码登录.py"))
+       and os.path.isfile(os.path.join(本层, "扫码登录.mjs")),
+       "扫码登录两件套餐在（.py 管配置与验活，.mjs 管浏览器那一段）")
+    说("userDataDir" in open(os.path.join(本层, "扫码登录.mjs"), encoding="utf-8").read(),
+       "浏览器资料目录固定（固定 profile = 设备指纹稳定，登录态正本就是它）")
+
+    # 写回 cookie：只换 cookie: 段，手写注释一个字节不动
+    tmp = tempfile.mkdtemp()
+    try:
+        路 = os.path.join(tmp, "账号信息.yaml")
+        shutil.copy(os.path.join(本层, "账号模板.yaml"), 路)
+        扫码登录.写cookie段(路, {"sessionid": "S1", "ttwid": "T1", "msToken": "M1"})
+        文 = open(路, encoding="utf-8").read()
+        值 = __import__("yaml").safe_load(文)
+        说(值.get("cookie", {}).get("sessionid") == "S1"
+           and 值["cookie"].get("msToken") == "M1",
+           "扫码拿到的几格写进 cookie: 段（sessionid / ttwid / msToken 都在）")
+        说("# 抖音 · 一个号一份" in 文 and "# 轮询：" in 文,
+           "手写注释原样留着（整份 yaml.safe_dump 会把注释全冲掉）")
+        说(oct(os.stat(路).st_mode & 0o777) == "0o600",
+           "文件权限 600（里面有登录态）")
+        说(值.get("轮询秒") == 15 and 值.get("平台") == "抖音", "别的段一个都没动")
+        扫码登录.写cookie段(路, {"sessionid": "S2"})
+        说(__import__("yaml").safe_load(open(路, encoding="utf-8"))["cookie"]["sessionid"] == "S2",
+           "第二次写入覆盖 sessionid")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    # 没有 node 的那条路：要明说怎么办，不许静默退出
+    import io
+    tmp = tempfile.mkdtemp()
+    try:
+        os.makedirs(os.path.join(tmp, "浏览器资料"), exist_ok=True)
+        open(os.path.join(tmp, "账号信息.yaml"), "w", encoding="utf-8").write("uin: '1'\n平台: 抖音\n")
+        原找, 原目录, 原参 = 扫码登录.找node, 扫码登录.层路径.账号目录, sys.argv
+        try:
+            扫码登录.找node = lambda: ""
+            扫码登录.层路径.账号目录 = lambda 名: tmp
+            sys.argv = ["扫码登录.py", "--账号", "测试"]
+            原出 = sys.stdout
+            sys.stdout = io.StringIO()
+            try:
+                码 = 扫码登录.main()
+            finally:
+                文 = sys.stdout.getvalue()
+                sys.stdout = 原出
+        finally:
+            扫码登录.找node, 扫码登录.层路径.账号目录, sys.argv = 原找, 原目录, 原参
+        说(码 == 2 and "node" in 文 and "DOUYIN_NODE" in 文,
+           "找不到 node 时退出码 2，并说清三条办法（装一个 / 放 ~/.local/share/nodejs / 设 DOUYIN_NODE）")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def main():
     测协议()
     测没登录()
     测动作()
     测注册()
+    测登录()
     print("\n结果：%s" % ("全过" if not 坏 else "有 %d 项没过" % 坏))
     return 0 if not 坏 else 1
 
