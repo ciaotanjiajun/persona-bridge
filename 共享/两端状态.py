@@ -50,8 +50,15 @@ import json
 import os
 import time
 
-本层 = os.path.dirname(os.path.abspath(__file__))
-状态件 = os.path.join(本层, "两端状态.json")
+# 状态文件落在**系统状态目录**，不落在任何一个仓库里：
+#   $XDG_STATE_HOME/persona/两端状态.json（默认 ~/.local/state/persona/）
+# 两个控制台现在是两个**互相独立**的项目（两个端口、两套代码，谁也不 import 谁），
+# 但浏览器按源隔离，想让两边「看的是同一个人格」只能靠一份两边都认得的约定路径。
+# 这是运行时约定，不是代码依赖 —— 路径写错也不影响任何一边单独跑。
+状态件 = os.path.join(
+    os.environ.get("XDG_STATE_HOME")
+    or os.path.join(os.path.expanduser("~"), ".local", "state"),
+    "persona", "两端状态.json")
 
 # 只认这几个键：别的字段不进文件（免得哪天有人往里塞凭据）。
 # 「外观」三项（动效档 / 莫奈开关 / 莫奈自定义色）也放在这儿，理由是同一个：
@@ -126,6 +133,7 @@ def _拿锁(等=0.5):
 
 
 def _原子写(数):
+    os.makedirs(os.path.dirname(状态件), exist_ok=True)   # 状态目录第一次用还不存在
     临 = 状态件 + ".tmp%d" % os.getpid()
     with open(临, "w", encoding="utf-8") as f:
         json.dump(数, f, ensure_ascii=False, indent=2)
