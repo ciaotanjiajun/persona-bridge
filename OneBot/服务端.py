@@ -25,6 +25,43 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import 日志控制  # noqa: E402
+import 层路径  # noqa: E402
+
+
+# ---------------------------------------------------------------- 自家流水
+# 协议端自己也留一份「投给机器人的事件」，连接面板的「聊天记录」读这份。
+# **不去读 机器/日志/events.jsonl**：那是机器人自己的流水，样本和日志各归
+# 各家，别窜目录（2026-11-25 用户明确要求）。
+流水路 = os.path.join(层路径.共享根, "日志", "事件流水.jsonl")
+流水上限 = 8 * 1024 * 1024
+_流水锁 = threading.Lock()
+
+
+def 记流水(事件, 体):
+    """把一条投递出去的事件按行落到 共享/日志/事件流水.jsonl（格式与机器人侧
+    events.jsonl 一致，面板那边同一套解析就能用）。"""
+    try:
+        os.makedirs(os.path.dirname(流水路), exist_ok=True)
+        行 = {
+            "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "type": "%s/%s" % (事件.get("post_type"), 事件.get("message_type")
+                               or 事件.get("meta_event_type") or 事件.get("notice_type")),
+            "mid": 事件.get("message_id"),
+            "uid": 事件.get("user_id"),
+            "gid": 事件.get("group_id"),
+            "self": 事件.get("self_id"),
+            "body": (体.decode("utf-8", "replace") if isinstance(体, bytes) else str(体)),
+        }
+        with _流水锁:
+            if 流水上限 and os.path.exists(流水路) and os.path.getsize(流水路) > 流水上限:
+                旧 = 流水路 + ".1"
+                if os.path.exists(旧):
+                    os.remove(旧)
+                os.replace(流水路, 旧)
+            with open(流水路, "a", encoding="utf-8") as f:
+                f.write(json.dumps(行, ensure_ascii=False) + "\n")
+    except Exception as e:  # noqa: BLE001  流水落不了盘不能影响投递
+        日志控制.打("错误", "事件流水落盘失败：%s" % e)
 
 
 # ---------------------------------------------------------------- 帧协议
@@ -491,6 +528,7 @@ class OneBot端:
             with _本机直连.open(req, timeout=8) as r:
                 r.read()
             计数.加("事件")
+            记流水(事件, 体)
         except Exception as e:  # noqa: BLE001
             日志控制.打("错误", "投递事件失败：%s" % e)
 
