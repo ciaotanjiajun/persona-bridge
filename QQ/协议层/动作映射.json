@@ -1,0 +1,421 @@
+{
+ "get_login_info": [],
+ "get_status": [],
+ "get_version_info": [],
+ "can_send_image": [],
+ "can_send_record": [],
+ "send_custom_face": [
+  "profile.resolveCustomFace"
+ ],
+ "send_msg": [],
+ "send_private_msg": [],
+ "get_msg": [],
+ "delete_msg": [],
+ "get_friend_list": [],
+ "get_stranger_info": [],
+ "delete_friend": [
+  "contacts.getGroupShareLink",
+  "friend.delete"
+ ],
+ "get_group_list": [
+  "web.getHonorInfo"
+ ],
+ "get_group_system_msg": [
+  "groupAdmin.getAdminSettings",
+  "groupAdmin.kickMember",
+  "groupAdmin.kickMembers",
+  "groupAdmin.muteAll",
+  "groupAdmin.muteMember",
+  "groupAdmin.setAddOption",
+  "groupAdmin.setMemberInvitePolicy",
+  "groupAdmin.setMemberPermissions",
+  "groupAdmin.setNewMemberHistoryVisibility",
+  "groupAdmin.setSearch"
+ ],
+ "get_group_tags": [
+  "groupAdmin.listCategoryTags"
+ ],
+ "add_group_tag": [
+  "groupAdmin.addCategoryTag"
+ ],
+ "delete_group_tag": [
+  "groupAdmin.getAdminPermissions",
+  "groupAdmin.leave",
+  "groupAdmin.removeCategoryTag",
+  "groupAdmin.setAdmin",
+  "groupAdmin.setAdminPermissions",
+  "groupAdmin.setAdminReceiveVerify",
+  "groupAdmin.setCard",
+  "groupAdmin.setName",
+  "groupAdmin.setSpecialTitle"
+ ],
+ "set_group_anonymous": [],
+ "set_group_anonymous_ban": [
+  "groupFile.upload",
+  "profile.setGroupAvatar"
+ ],
+ "upload_private_file": [
+  "groupFile.createFolder",
+  "groupFile.delete",
+  "groupFile.deleteFolder",
+  "groupFile.getUrl",
+  "groupFile.move",
+  "groupFile.rename",
+  "groupFile.renameFolder",
+  "groupFile.uploadPrivate"
+ ],
+ "get_private_file_url": [
+  "groupFile.getPrivateUrl"
+ ],
+ "set_friend_add_request": [
+  "friend.handleRequest"
+ ],
+ "set_group_add_request": [],
+ "send_like": [
+  "interaction.sendLike"
+ ],
+ "friend_poke": [
+  "interaction.sendPoke"
+ ],
+ "send_poke": [
+  "interaction.sendPoke"
+ ],
+ "set_essence_msg": [],
+ "delete_essence_msg": [
+  "web.getEssenceAll"
+ ],
+ "set_group_reaction": [
+  "interaction.setReaction"
+ ],
+ "delete_custom_face": [
+  "profile.deleteCustomFace"
+ ],
+ "add_custom_face": [
+  "profile.addCustomFace"
+ ],
+ "modify_custom_face": [
+  "profile.modifyCustomFace"
+ ],
+ "move_custom_face_to_front": [
+  "profile.moveCustomFaceToFront"
+ ],
+ "get_friend_msg_history": [],
+ "mark_group_msg_as_read": [
+  "message.markGroupRead"
+ ],
+ "mark_private_msg_as_read": [
+  "message.markPrivateRead"
+ ],
+ "mark_msg_as_read": [
+  "message.markGroupRead",
+  "message.markPrivateRead",
+  "web.getNotice",
+  "web.sendNotice"
+ ],
+ "upload_forward_msg": [],
+ "upload_foward_msg": [],
+ "get_image": [],
+ "get_record": [
+  "extras.convertRecord"
+ ],
+ "get_cookies": [
+  "web.getCookiesStr"
+ ],
+ "get_csrf_token": [
+  "web.getCsrfToken"
+ ],
+ "get_credentials": [
+  "web.getCredentials"
+ ],
+ "set_restart": [],
+ "clean_cache": [],
+ "set_friend_remark": [
+  "friend.setRemark"
+ ],
+ "set_group_remark": [
+  "groupAdmin.setRemark"
+ ],
+ "set_msg_emoji_like": [],
+ "_mark_all_as_read": [
+  "groupFile.getCount",
+  "groupFile.getSpace",
+  "message.markAllRead"
+ ],
+ "check_url_safely": [],
+ "set_qq_profile": [
+  "profile.setProfile"
+ ],
+ "set_online_status": [
+  "profile.setOnlineStatus"
+ ],
+ "set_diy_online_status": [
+  "profile.setDiyOnlineStatus"
+ ],
+ "get_group_ignored_notifies": [],
+ "get_group_ignore_add_request": [
+  "contacts.fetchGroupMemberList",
+  "web.getSignedList"
+ ],
+ "forward_friend_single_msg": [],
+ "forward_group_single_msg": [],
+ "get_profile_like": [
+  "profile.getLike"
+ ],
+ "fetch_custom_face": [
+  "profile.fetchCustomFace",
+  "profile.fetchCustomFaceIds"
+ ],
+ "fetch_custom_face_detail": [
+  "profile.fetchCustomFaceDetails"
+ ],
+ "get_emoji_likes": [],
+ "fetch_emoji_like": [],
+ "get_msg_emoji_likes": [],
+ "get_friends_with_category": [
+  "contacts.fetchFriendCategories"
+ ],
+ "set_friends_category": [
+  "contacts.setFriendCategory"
+ ],
+ "get_recent_contact": [],
+ "get_online_clients": [],
+ "_get_model_show": [],
+ "_set_model_show": [
+  "groupAdmin.getAtAllRemain"
+ ],
+ "get_unidirectional_friend_list": [
+  "profile.getUnidirectionalFriendList"
+ ],
+ "get_clientkey": [
+  "web.forceFetchClientKey"
+ ],
+ "share_peer": [
+  "contacts.getBuddyRecommendArk",
+  "contacts.getGroupRecommendArk"
+ ],
+ "send_ark_share": [
+  "contacts.getBuddyRecommendArk",
+  "contacts.getGroupRecommendArk"
+ ],
+ "send_tuwen_ark": [
+  "contacts.sendTuwenArk"
+ ],
+ "share_group_ex": [
+  "contacts.getGroupRecommendArk"
+ ],
+ "send_group_ark_share": [
+  "contacts.getGroupRecommendArk"
+ ],
+ "get_doubt_friends_add_request": [
+  "friend.getDoubtRequests"
+ ],
+ "set_doubt_friends_add_request": [
+  "friend.approveDoubtRequest",
+  "friend.rejectDoubtRequest",
+  "groupAdmin.setRobotAddOption"
+ ],
+ "get_collection_list": [
+  "collection.list"
+ ],
+ "create_collection": [],
+ "set_qq_avatar": [
+  "profile.setAvatar"
+ ],
+ "set_input_status": [
+  "profile.setInputStatus"
+ ],
+ "get_group_info_ex": [],
+ "get_group_detail_info": [],
+ "trans_group_file": [
+  "groupFile.trans"
+ ],
+ "get_file": [],
+ "bot_exit": [],
+ "nc_get_packet_status": [
+  "groupFile.deleteFolder"
+ ],
+ "nc_get_user_status": [
+  "extras.fetchAiVoice",
+  "extras.fetchAiVoiceList",
+  "extras.getStrangerStatus",
+  "extras.sendAiVoice",
+  "groupFile.getPttUrl"
+ ],
+ "request_decrypt_key": [
+  "misc.getDecryptKey"
+ ],
+ "get_rkey_server": [],
+ "_del_group_notice": [
+  "misc.ocrImage",
+  "web.deleteNotice"
+ ],
+ "send_forward_msg": [],
+ "send_private_forward_msg": [],
+ "get_forward_msg": [],
+ "download_file": [],
+ "translate_en2zh": [
+  "misc.translateEn2Zh"
+ ],
+ "set_self_longnick": [
+  "profile.setSelfLongNick"
+ ],
+ "get_mini_app_ark": [
+  "misc.clickInlineKeyboardButton",
+  "misc.getMiniAppArk",
+  "misc.sendGroupSign"
+ ],
+ "get_group_todo_list": [
+  "extras.cancelGroupTodo",
+  "extras.completeGroupTodo",
+  "extras.getGroupTodoList",
+  "extras.setGroupTodo"
+ ],
+ "create_flash_task": [
+  "flashTransfer.createFlashTask"
+ ],
+ "get_fileset_info": [
+  "flashTransfer.getFilesetInfo"
+ ],
+ "get_flash_file_list": [
+  "flashTransfer.getFlashFileList"
+ ],
+ "list_filesets": [
+  "flashTransfer.listFilesets"
+ ],
+ "get_flash_file_url": [
+  "flashTransfer.getFlashFileUrl"
+ ],
+ "get_share_link": [
+  "flashTransfer.getShareLink"
+ ],
+ "delete_flash_file": [
+  "flashTransfer.deleteFlashFile"
+ ],
+ "rename_flash_file": [
+  "flashTransfer.renameFlashFile"
+ ],
+ "download_fileset": [
+  "flashTransfer.downloadFileset"
+ ],
+ "send_flash_msg": [
+  "flashTransfer.sendFlashMsg"
+ ],
+ "get_fileset_id": [
+  "flashTransfer.getFilesetIdByCode"
+ ],
+ "_get_friend_dress": [
+  "contacts.fetchGroupRequests",
+  "groupAlbum.comment",
+  "groupAlbum.delete",
+  "groupAlbum.getMediaList",
+  "groupAlbum.like",
+  "groupAlbum.list",
+  "groupAlbum.listQun",
+  "groupAlbum.upload",
+  "groupAlbum.uploadVideo",
+  "qzone.uploadImageFromSource",
+  "web.getFriendDress"
+ ],
+ "get_qzone_profile": [
+  "qzone.getProfile"
+ ],
+ "set_qzone_profile": [
+  "qzone.setProfile"
+ ],
+ "get_qzone_msg_list": [
+  "qzone.getMsgList"
+ ],
+ "get_qzone_msg_detail": [
+  "qzone.getMsgDetail"
+ ],
+ "get_qzone_feeds": [
+  "qzone.getFeeds"
+ ],
+ "send_qzone_msg": [
+  "qzone.publish"
+ ],
+ "delete_qzone_msg": [
+  "qzone.delete"
+ ],
+ "set_qzone_msg_right": [
+  "qzone.updateRight"
+ ],
+ "like_qzone": [
+  "qzone.like"
+ ],
+ "unlike_qzone": [
+  "qzone.like"
+ ],
+ "comment_qzone": [
+  "qzone.comment"
+ ],
+ "set_qzone_ban": [
+  "qzone.setBlack"
+ ],
+ "get_qzone_home_feeds": [
+  "qzone.getHomeFeeds"
+ ],
+ "get_qzone_feed_detail": [
+  "qzone.getFeedDetail"
+ ],
+ "get_qzone_share_ark": [
+  "qzone.getShareArk"
+ ],
+ "get_qzone_public_capabilities": [
+  "qzone.getPublicCapabilities"
+ ],
+ "get_qzone_public_feeds": [
+  "qzone.getPublicFeeds"
+ ],
+ "get_qzone_public_feed_detail": [
+  "qzone.getPublicFeedDetail"
+ ],
+ "get_qzone_public_comments": [
+  "qzone.getPublicComments"
+ ],
+ "get_qzone_public_replies": [
+  "qzone.getPublicReplies"
+ ],
+ "set_qzone_public_upvote": [
+  "qzone.setPublicUpvote"
+ ],
+ "set_qzone_public_like": [
+  "qzone.setPublicLike"
+ ],
+ "set_qzone_public_comment_like": [
+  "qzone.setPublicCommentLike"
+ ],
+ "comment_qzone_public_feed": [
+  "qzone.commentPublicFeed"
+ ],
+ "reply_qzone_public_feed": [
+  "qzone.replyPublicFeed"
+ ],
+ "delete_qzone_public_comment": [
+  "qzone.deletePublicComment"
+ ],
+ "delete_qzone_public_reply": [
+  "qzone.deletePublicReply"
+ ],
+ "set_qzone_public_follow": [
+  "qzone.setPublicFollow"
+ ],
+ "forward_qzone_public_feed": [
+  "qzone.forwardPublicFeed"
+ ],
+ "clean_stream_temp_file": [
+  "_FetchSysFaces"
+ ],
+ "fetch_sys_faces": [
+  "systemFace.fetchCatalog"
+ ],
+ "fetch_face_entity": [
+  "systemFace.fetchFace"
+ ],
+ "search_sys_faces": [
+  "systemFace.search"
+ ],
+ "fetch_super_face_id": [
+  "systemFace.isSuper"
+ ]
+}

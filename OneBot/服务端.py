@@ -1,0 +1,493 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""服务端.py —— OneBot 11 这一侧的通用部分（跨连接、与具体平台无关）
+
+哪边归这里、哪边归具体连接（现在的 连接/QQ/协议层）：
+
+    放这里 —— QHP1 帧、载荷通道（POSIX 走 unix socket / Windows 走命名管道）、
+              OneBot 11 HTTP 服务端（token 鉴权 + action 路由）、事件投递（POST 给机器人）
+    不放这里 —— 某个平台自己的包格式、serviceCmd、protobuf 字段号、
+                以及 动作实现 —— 那些归 连接/<平台>/协议层/
+
+具体连接继承 `OneBot端` 并实现 `处理动作()`；帧、通道、HTTP、投递直接复用，
+不用再各写一份。这样接第二个平台时，OneBot 这一侧一行都不用改。
+"""
+
+import json
+import os
+import socket
+import struct
+import sys
+import threading
+import time
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import 日志控制  # noqa: E402
+
+
+# ---------------------------------------------------------------- 帧协议
+# 与 C 载荷（载荷/管道.c）逐字节对齐：
+#   0 u32 magic | 4 u16 ver | 6 u16 op | 8 u32 reqId | 12 i32 status
+#  16 u32 flags | 20 u32 cmdLen | 24 u32 msgLen | 28 u32 bodyLen | 32 u64 value0
+魔数 = 0x31504851
+版本 = 1
+头长 = 40
+头格式 = "<I" + "H" * 2 + "I" * 6 + "Q"   # 魔数+版本+op+reqId/status/flags/三长度+value0 = 40
+
+
+class 计数表:
+    """收发流量计数「进程内共享一份」。
+
+    为什么放模块级而不是各算各的：发包在 钩子 里（它才是拿管道的那层），
+    收包和投递在 协议端 里，两边各存一份就得在 get_status 里拼，迟早拼漏。
+    一个进程只管一个号，共享一份最省事。
+    """
+
+    def __init__(self):
+        self._数 = {"收包": 0, "发包": 0, "事件": 0, "收到字节": 0, "发出字节": 0}
+        self._锁 = threading.Lock()
+
+    def 加(self, 键, 量=1, 字节=0):
+        with self._锁:
+            self._数[键] = self._数.get(键, 0) + 量
+            if 字节:
+                self._数["发出字节" if 键 == "发包" else "收到字节"] += int(字节)
+
+    def 快照(self):
+        with self._锁:
+            return dict(self._数)
+
+
+计数 = 计数表()
+
+OP_HELLO = 1
+OP_SEND_REQUEST = 2
+OP_SEND_ACK = 3
+OP_SEND_REPLY = 4
+OP_ERROR = 5
+OP_RECV_PACKET = 6
+OP_LOGIN_STATE = 7
+FLAG_WANT_REPLY = 1 << 0
+FLAG_LOGGED_IN = 1 << 2
+
+
+def 是管道(路径):
+    r"""Windows 命名管道长这样：\.\pipe\qqhook-control。"""
+    return str(路径).startswith("\\\\") or str(路径).startswith("//./pipe/")
+
+
+class _文件通道:
+    """把命名管道包成"有 sendall/recv 的对象"，让 帧会话 两边共用一套代码。
+
+    为什么要这层：载荷在 Windows 上走的是命名管道（见 载荷/平台.c），
+    但它对外给的还是同一套 QHP1 帧。所以差异只在这一个类里，帧编解码不动。
+    """
+
+    def __init__(self, path, 超时=10.0):
+        self._f = open(path, "r+b", buffering=0)
+        self._超时 = 超时
+
+    def settimeout(self, _秒):
+        pass
+
+    def sendall(self, 数据):
+        self._f.write(数据)
+        self._f.flush()
+
+    def recv(self, n):
+        块 = self._f.read(n)
+        return 块 if 块 else b""
+
+    def close(self):
+        try:
+            self._f.close()
+        except OSError:
+            pass
+
+
+class 帧会话:
+    """一条载荷通道上的帧收发（POSIX：unix socket；Windows：命名管道）。"""
+
+    def __init__(self, path, 超时=10.0):
+        self.path = path
+        if 是管道(path) or not hasattr(socket, "AF_UNIX"):
+            self._sock = _文件通道(path, 超时)
+        else:
+            self._sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            self._sock.settimeout(超时)
+            self._sock.connect(path)
+        self._wlock = threading.Lock()
+
+    def 发(self, op, request_id=0, status=0, flags=0, value0=0, cmd=b"", msg=b"", body=b""):
+        if isinstance(cmd, str):
+            cmd = cmd.encode()
+        if isinstance(msg, str):
+            msg = msg.encode()
+        hdr = struct.pack(头格式, 魔数, 版本, op, request_id, status, flags,
+                          len(cmd), len(msg), len(body), value0)
+        with self._wlock:
+            self._sock.sendall(hdr + cmd + msg + body)
+
+    def 收(self):
+        """读一帧；返回 dict，对端关闭返回 None。"""
+        hdr = self._读满(头长)
+        if hdr is None:
+            return None
+        magic, ver, op, reqid, status, flags, cmdlen, msglen, bodylen, value0 = \
+            struct.unpack(头格式, hdr)
+        if magic != 魔数 or ver != 版本:
+            raise ValueError("帧头不对：magic=0x%x ver=%d" % (magic, ver))
+        数据 = self._读满(cmdlen + msglen + bodylen) or b""
+        cmd = 数据[:cmdlen].decode("utf-8", "replace")
+        msg = 数据[cmdlen:cmdlen + msglen].decode("utf-8", "replace")
+        body = 数据[cmdlen + msglen:]
+        return {"op": op, "request_id": reqid, "status": status, "flags": flags,
+                "value0": value0, "cmd": cmd, "msg": msg, "body": body}
+
+    def _读满(self, n):
+        if n == 0:
+            return b""
+        buf = b""
+        while len(buf) < n:
+            try:
+                chunk = self._sock.recv(n - len(buf))
+            except socket.timeout:
+                raise
+            if not chunk:
+                return None
+            buf += chunk
+        return buf
+
+    def close(self):
+        try:
+            self._sock.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+# ---------------------------------------------------------------- 钩子通道
+class 钩子:
+    """对接 C 载荷：control 通道发请求，recv 通道收上行包。"""
+
+    def __init__(self, pid=None, 运行时目录=None):
+        # 默认跟着载荷走：载荷的默认运行时目录是 <XDG_RUNTIME_DIR>/qqprobe
+        self.运行时目录 = (运行时目录 or os.environ.get("QQHOOK_RUNTIME_DIR")
+                          or os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp",
+                                          "qqprobe"))
+        self.pid = pid or self._找主进程(self.运行时目录)
+        self.control = None
+        self.recv = None
+        self.登录态 = {"loggedIn": False, "uin": "0"}
+        self.上行回调 = None
+        self._序号 = 1
+        self._等待 = {}
+        self._锁 = threading.Lock()
+        self._关闭 = False
+        self._最后收包 = time.time()
+
+    # -- 发现进程 --
+    @staticmethod
+    def _找主进程(运行时目录=None):
+        """和 C 宿主同一套判据：comm=qq、cmdline 无 --type=、父进程不是 qq。
+        另外**优先选有 mojo.<pid>.control.sock 的那个** —— QQ 重启后会留一堆旧 socket 文件，
+        光看进程会挑中已经不监听的那个。"""
+        for name in os.listdir("/proc"):
+            if not name.isdigit():
+                continue
+            pid = int(name)
+            try:
+                with open("/proc/%d/comm" % pid) as f:
+                    comm = f.read().strip()
+                if comm.lower() not in ("qq", "qq.exe"):
+                    continue
+                with open("/proc/%d/cmdline" % pid, "rb") as f:
+                    argv = f.read().split(b"\0")
+                if any(a.startswith(b"--type=") for a in argv):
+                    continue
+                ppid = 0
+                with open("/proc/%d/status" % pid) as f:
+                    for line in f:
+                        if line.startswith("PPid:"):
+                            ppid = int(line.split()[1])
+                            break
+                if ppid:
+                    with open("/proc/%d/comm" % ppid) as f:
+                        if f.read().strip().lower() == "qq":
+                            continue
+                if 运行时目录:
+                    候选 = os.path.join(运行时目录, "mojo.%d.control.sock" % pid)
+                    if not os.path.exists(候选):
+                        continue        # 没有 socket 的旧进程，跳过
+                return pid
+            except Exception:  # noqa: BLE001
+                continue
+        return None
+
+    def 健康(self):
+        """进程还在 且 最近 90 秒还有包进来（心跳 10 秒一次，静默 90 秒就是僵了）。"""
+        if not self.pid or not os.path.isdir("/proc/%d" % int(self.pid)):
+            return False
+        if not (self.control and self.recv):
+            return False
+        return (time.time() - self._最后收包) < 90
+
+    def 重连(self, 重试=20):
+        """QQ 重启会换 pid 和 socket，重新找一遍主进程再连。"""
+        self._关闭 = False
+        新 = self._找主进程(self.运行时目录)
+        if not 新:
+            return False
+        self.pid = 新
+        try:
+            return self.连接(重试=重试)
+        except Exception:  # noqa: BLE001
+            return False
+
+    def _路径(self, 后缀):
+        # POSIX：运行时目录下的 unix socket；Windows：命名管道（载荷/平台.c 那边同名）
+        if os.name == "nt":
+            return r"\\.\pipe\qqhook-%s-%d" % (后缀, self.pid)
+        return os.path.join(self.运行时目录, "mojo.%d.%s.sock" % (self.pid, 后缀))
+
+    def 连接(self, 重试=30):
+        if not self.pid:
+            raise RuntimeError("找不到 QQ 主进程")
+        最后 = None
+        for _ in range(重试):
+            try:
+                self.control = 帧会话(self._路径("control"))
+                self.recv = 帧会话(self._路径("recv"), 超时=None)
+                break
+            except Exception as e:  # noqa: BLE001
+                最后 = e
+                # 半成功（control 通了、recv 没通）时把已开的 socket 关掉再重来，
+                # 否则外层反复重试会漏 fd —— 协议端可能在外面等好几分钟。
+                for s in (self.control, self.recv):
+                    try:
+                        if s:
+                            s.close()
+                    except Exception:  # noqa: BLE001
+                        pass
+                self.control = None
+                self.recv = None
+                time.sleep(1)
+        if not self.control:
+            raise RuntimeError("连不上载荷管道：%s" % 最后)
+        threading.Thread(target=self._读控制, daemon=True).start()
+        threading.Thread(target=self._读接收, daemon=True).start()
+        return True
+
+    def _读控制(self):
+        while not self._关闭:
+            try:
+                f = self.control.收()
+            except Exception:  # noqa: BLE001
+                break
+            if f is None:
+                break
+            self._处理(f, 接收=False)
+
+    def _读接收(self):
+        # 有包进来就刷新健康时间戳（心跳 10 秒一次，长时间静默说明链路僵了）
+        while not self._关闭:
+            try:
+                f = self.recv.收()
+                self._最后收包 = time.time()
+            except Exception:  # noqa: BLE001
+                break
+            if f is None:
+                break
+            self._处理(f, 接收=True)
+
+    def _处理(self, f, 接收):
+        op = f["op"]
+        if op == OP_HELLO:
+            return
+        if op == OP_LOGIN_STATE:
+            已登录 = bool(f["flags"] & FLAG_LOGGED_IN) or f["status"] != 0
+            self.登录态 = {"loggedIn": 已登录, "uin": f["msg"] or str(f["value0"])}
+            return
+        if op == OP_SEND_ACK:
+            with self._锁:
+                if f["request_id"] in self._等待:
+                    self._等待[f["request_id"]]["acked"] = True
+            return
+        if op in (OP_SEND_REPLY, OP_ERROR):
+            with self._锁:
+                槽 = self._等待.get(f["request_id"])
+            if 槽:
+                槽["error"] = f["status"]
+                槽["message"] = f["msg"]
+                槽["body"] = f["body"]
+                槽["事件"].set()
+            return
+        if op == OP_RECV_PACKET and self.上行回调:
+            try:
+                self.上行回调(f["cmd"], f["value0"], f["msg"], f["body"], f["status"])
+            except Exception as e:  # noqa: BLE001
+                日志控制.打("错误", "上行回调出错：%s" % e)
+
+    def 发包(self, service_cmd, body, 想要回包=True, 超时=30.0):
+        try:
+            return self._发包(service_cmd, body, 想要回包, 超时)
+        except Exception:
+            self._最后收包 = 0.0        # 写管道失败=链路已断，让看护去重连
+            raise
+
+    def _发包(self, service_cmd, body, 想要回包=True, 超时=30.0):
+        if not self.control:
+            raise RuntimeError("control 通道没连上")
+        计数.加("发包", 字节=len(body or b""))
+        # 详细=发什么命令、多大；追踪=连包体 hex 一起「对照 SnowLuma 的 packet_send 就看这行」
+        if 日志控制.要("详细"):
+            日志控制.打("详细", "发包 serviceCmd=%s %dB"
+                              % (service_cmd, len(body or b"")))
+        if 日志控制.要("追踪"):
+            日志控制.打("追踪", "发包 body=%s" % (body or b"").hex())
+        rid = self._序号
+        self._序号 = (self._序号 + 1) & 0xFFFFFFFF
+        槽 = {"事件": threading.Event(), "acked": False, "error": None,
+              "message": "", "body": b""}
+        with self._锁:
+            self._等待[rid] = 槽
+        try:
+            self.control.发(OP_SEND_REQUEST, request_id=rid,
+                            flags=FLAG_WANT_REPLY if 想要回包 else 0,
+                            cmd=service_cmd, body=body)
+            if not 想要回包:
+                # 写成功就算发出去，**不等 ack**。
+                # ack 要经过载荷→control 通道回来，只要那条链路打嗝（读线程退出过一次），
+                # 等它就变成 30 秒卡死；而消息其实早发出去了。
+                return {"error": 0, "message": "", "body": b""}
+            deadline = time.time() + 超时
+            while not 槽["acked"] and time.time() < deadline:
+                time.sleep(0.005)
+            if not 槽["事件"].wait(max(0.0, deadline - time.time())):
+                raise TimeoutError("等回包超时")
+            return {"error": 槽["error"], "message": 槽["message"], "body": 槽["body"]}
+        finally:
+            with self._锁:
+                self._等待.pop(rid, None)
+
+    def close(self):
+        self._关闭 = True
+        for s in (self.control, self.recv):
+            if s:
+                s.close()
+
+# ---------------------------------------------------------------- 动作服务
+class 动作服务:
+    def __init__(self, 协议端, 主机, 端口, token):
+        self.协议端 = 协议端
+        self.主机 = 主机
+        self.端口 = 端口
+        self.token = token
+        self._httpd = None
+
+    def 启动(self):
+        端 = self
+
+        class 处理(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, *a):  # 静音
+                pass
+
+            def _回(self, obj, code=200):
+                # default=str：任何没转成字面量的值（bytes、时间对象…）都不会让整个响应炸掉。
+                # 之前 群申请列表 就是死在 bytes 上，HTTP 直接超时，什么都看不到。
+                体 = json.dumps(obj, ensure_ascii=False, default=str).encode()
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(体)))
+                self.end_headers()
+                self.wfile.write(体)
+
+            def _校验(self):
+                if not 端.token:
+                    return True
+                头 = self.headers.get("Authorization", "")
+                return 头 == "Bearer " + 端.token
+
+            def do_GET(self):
+                if not self._校验():
+                    return self._回({"status": "failed", "retcode": 1403,
+                                     "message": "token 不对"}, 401)
+                路径 = self.path.strip("/").split("?")[0]
+                if 路径 in ("", "status", "get_status"):
+                    return self._回(端.协议端.处理动作("get_status", {}))
+                return self._回({"status": "failed", "retcode": 1404,
+                                 "message": "不认识的路径：%s" % 路径}, 404)
+
+            def do_POST(self):
+                if not self._校验():
+                    return self._回({"status": "failed", "retcode": 1403,
+                                     "message": "token 不对"}, 401)
+                长度 = int(self.headers.get("Content-Length") or 0)
+                原始 = self.rfile.read(长度) if 长度 else b"{}"
+                try:
+                    参数 = json.loads(原始.decode("utf-8") or "{}")
+                except Exception:  # noqa: BLE001
+                    return self._回({"status": "failed", "retcode": 1400,
+                                     "message": "请求体不是 JSON"}, 400)
+                路径 = self.path.strip("/").split("?")[0]
+                动作 = 路径 or 参数.pop("action", "")
+                if not 动作:
+                    return self._回({"status": "failed", "retcode": 1400,
+                                     "message": "没给 action"}, 400)
+                if 日志控制.要("详细"):
+                    短 = json.dumps(参数, ensure_ascii=False, default=str)
+                    日志控制.打("详细", "动作 %s 参数 %s%s"
+                                      % (动作, 短[:300], "…" if len(短) > 300 else ""))
+                try:
+                    结果 = 端.协议端.处理动作(动作, 参数)
+                except NotImplementedError as e:
+                    结果 = {"status": "failed", "retcode": 1404,
+                            "message": str(e), "data": None}
+                except Exception as e:  # noqa: BLE001
+                    结果 = {"status": "failed", "retcode": 1500,
+                            "message": "%s: %s" % (type(e).__name__, e), "data": None}
+                if 日志控制.要("追踪"):
+                    日志控制.打("追踪", "动作 %s 回 status=%s retcode=%s"
+                                      % (动作, 结果.get("status"), 结果.get("retcode")))
+                return self._回(结果)
+
+        self._httpd = ThreadingHTTPServer((self.主机, self.端口), 处理)
+        threading.Thread(target=self._httpd.serve_forever, daemon=True).start()
+        return self._httpd
+
+    def 停(self):
+        if self._httpd:
+            self._httpd.shutdown()
+
+
+# ---------------------------------------------------------------- OneBot 端基类
+class OneBot端:
+    """OneBot 侧对具体连接的最小契约：把事件抛给机器人、接一个 action 分给实现。
+
+    具体连接（如 连接/QQ/协议层/协议端.py 的 协议端）继承它：
+      · 投递 直接用（所有事件都是「一句话 + 若干段」，与平台无关）
+      · 处理动作 必须自己实现（那是平台专属的知识）
+    """
+
+    def 投递(self, 事件):
+        # 多账号时可以让某个号"只供接口、不喂机器人"：投递写成 off 就行。
+        # （否则两个号的事件都进同一个 bot，机器人会拿小号的身份去回大号的私聊）
+        if str(self.投递地址 or "").strip().lower() in ("", "off", "none", "-"):
+            return
+        try:
+            体 = json.dumps(事件, ensure_ascii=False, default=str).encode()
+            req = urllib.request.Request(
+                self.投递地址, data=体,
+                headers={"Content-Type": "application/json"}, method="POST")
+            with urllib.request.urlopen(req, timeout=8) as r:
+                r.read()
+            计数.加("事件")
+        except Exception as e:  # noqa: BLE001
+            日志控制.打("错误", "投递事件失败：%s" % e)
+
+    def 处理动作(self, action, params):
+        """子类必须实现：把 OneBot 的 action 翻译成这个平台的动作。"""
+        raise NotImplementedError("这个连接没实现动作 %s" % action)

@@ -1,0 +1,31 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""服务层 —— 一个 OIDB 服务一个文件，只管"协议怎么发、回包怎么解"。
+
+对照参照物 `protocol/src/oidb-services/<域>/<服务>.ts`。
+域目录用四个字以内的中文（群文件、好友、闪传文件…），
+域里每个文件导出 `规格`，由各域 `__init__.py` 的 `载入()` 汇总。
+"""
+
+from . import 规格定义
+
+# pyflakes 不认 noqa，用 __all__ 说明「这个 re-export 是有意的」
+__all__ = ("规格定义", "表", "载入", "拿", "全部")
+
+表 = {}
+
+
+def 载入():
+    """把所有域 import 进来，收齐它们的 规格。"""
+    from . import 群管 as _群管, 群文件 as _群文件, 闪传 as _闪传
+    for 域 in (_群文件, _群管, _闪传):
+        表.update(域.载入())
+    return 表
+
+
+def 拿(名字):
+    return 表.get(名字)
+
+
+def 全部():
+    return sorted(表)

@@ -1,0 +1,3006 @@
+{
+ "说明": "从 NotRainMeow 的 index.mjs（SnowLuma fork, source-available）提取的 Oidb 请求表：接口名 → cmd / command / subCommand / encode 结构 / 字段顺序。补接口时照它构造，再用它的 send_packet 通道验证。",
+ "请求": {
+  "FetchSysFaces": {
+   "cmd": "OidbSvcTrpcTcp.0x9154_1",
+   "command": 37204,
+   "subCommand": 1,
+   "encode": "protobuf_encode_OidbBase__OidbFetchSysFacesReq",
+   "字段": [
+    "field1",
+    "field2",
+    "field3"
+   ]
+  },
+  "GetPskey": {
+   "cmd": "OidbSvcTrpcTcp.0x102a_0",
+   "command": 4138,
+   "subCommand": 0,
+   "encode": "protobuf_encode_OidbBase__OidbGetPskeyReq",
+   "字段": [
+    "domainList"
+   ]
+  },
+  "FetchDownloadRkeys": {
+   "cmd": "OidbSvcTrpcTcp.0x9067_202",
+   "command": 36967,
+   "subCommand": 202,
+   "encode": "protobuf_encode_OidbBase__NTV2RichMediaReq$4",
+   "字段": [
+    "reqHead",
+    "common",
+    "requestId",
+    "command"
+   ]
+  },
+  "FetchFriendListPage": {
+   "cmd": "OidbSvcTrpcTcp.0xfd4_1",
+   "command": 4052,
+   "subCommand": 1,
+   "encode": "protobuf_encode_OidbBase__OidbFriendListRequest",
+   "字段": [
+    "friendCount",
+    "field4",
+    "field6",
+    "field7",
+    "body",
+    "type",
+    "number",
+    "numbers"
+   ]
+  },
+  "FetchGroupDetail": {
+   "cmd": "OidbSvcTrpcTcp.0x88d_0",
+   "command": 2189,
+   "subCommand": 0,
+   "encode": "protobuf_encode_OidbBase__OidbGroupDetailRequest",
+   "字段": [
+    "field1",
+    "config",
+    "uin",
+    "flags",
+    "ownerUid",
+    "createTime",
+    "maxMemberCount",
+    "memberCount",
+    "level",
+    "name",
+    "noticePreview",
+    "uin",
+    "lastSequence",
+    "lastMessageTime",
+    "question",
+    "answer",
+    "maxAdminCount",
+    "shutUpAllTimestamp",
+    "addType",
+    "privilegeFlag",
+    "groupFlagExt4",
+    "noFingerOpen",
+    "noCodeFingerOpen"
+   ]
+  },
+  "FetchGroupList": {
+   "cmd": "OidbSvcTrpcTcp.0xfe5_2",
+   "command": 4069,
+   "subCommand": 2,
+   "encode": "protobuf_encode_OidbBase__OidbGroupListRequest",
+   "字段": [
+    "config",
+    "config1",
+    "groupOwner",
+    "field2",
+    "memberMax",
+    "memberCount",
+    "groupName",
+    "field8",
+    "field9",
+    "field10",
+    "field11",
+    "field12",
+    "field13",
+    "field14",
+    "field15",
+    "field16",
+    "field17",
+    "field18",
+    "question",
+    "field20",
+    "field22",
+    "field23",
+    "field24",
+    "field25",
+    "field26",
+    "field27",
+    "field28",
+    "field29",
+    "field30",
+    "field31",
+    "field32",
+    "field5001",
+    "field5002",
+    "field5003"
+   ]
+  },
+  "FetchGroupMemberListPage": {
+   "cmd": "OidbSvcTrpcTcp.0xfe7_3",
+   "command": 4071,
+   "subCommand": 3,
+   "encode": "protobuf_encode_OidbBase__OidbGroupMemberListRequest",
+   "字段": [
+    "groupUin",
+    "field2",
+    "field3",
+    "body",
+    "memberName",
+    "memberCard",
+    "level",
+    "field13",
+    "field16",
+    "specialTitle",
+    "field18",
+    "field20",
+    "field21",
+    "joinTimestamp",
+    "lastMsgTimestamp",
+    "shutUpTimestamp",
+    "field103",
+    "field104",
+    "field105",
+    "field106",
+    "permission",
+    "field200",
+    "field201"
+   ]
+  },
+  "FetchRobotUinRanges": {
+   "cmd": "OidbSvcTrpcTcp.0x496_0",
+   "command": 1174,
+   "subCommand": 0,
+   "encode": "protobuf_encode_OidbBase__OidbRobotUinRangeRequest",
+   "字段": [
+    "justFetchMsgConfig",
+    "type",
+    "version",
+    "aioKeywordVersion"
+   ]
+  },
+  "GetStrangerStatus": {
+   "cmd": "OidbSvcTrpcTcp.0xfe1_2",
+   "command": 4065,
+   "subCommand": 2,
+   "encode": "protobuf_encode_OidbBase__OidbStrangerStatusReq",
+   "字段": [
+    "uin",
+    "key",
+    "key"
+   ]
+  },
+  "GetBuddyRecommendArk": {
+   "cmd": "OidbSvcTrpcTcp.0x12b6_0",
+   "command": 4790,
+   "subCommand": 0,
+   "encode": "protobuf_encode_OidbBase__OidbBuddyRecommendArkReq",
+   "字段": [
+    "uin",
+    "phoneNumber",
+    "jumpUrl",
+    "mqqapi"
+   ]
+  },
+  "GetGroupRecommendArk": {
+   "cmd": "OidbSvcTrpcTcp.0x8b7_5",
+   "command": 2231,
+   "subCommand": 5,
+   "encode": "protobuf_encode_OidbBase__OidbGroupRecommendArkReq",
+   "字段": [
+    "reqType",
+    "groupCode",
+    "flag"
+   ]
+  },
+  "GetGroupShareLink": {
+   "cmd": "OidbSvcTrpcTcp.0x9060_3",
+   "command": 36960,
+   "subCommand": 3,
+   "encode": "protobuf_encode_OidbBase__OidbGroupShareLinkRequest",
+   "字段": [
+    "type",
+    "group",
+    "groupCode",
+    "additionalParam",
+    "needShortUrl"
+   ]
+  },
+  "SetFriendCategory": {
+   "cmd": "OidbSvcTrpcTcp.0x1255_0",
+   "command": 4693,
+   "subCommand": 0,
+   "encode": "protobuf_encode_OidbBase__OidbSetFriendCategoryRequest",
+   "字段": [
+    "uid",
+    "categoryId"
+   ]
+  },
+  "FetchAiVoice": {
+   "cmd": "OidbSvcTrpcTcp.0x929b_0",
+   "command": 37531,
+   "subCommand": 0,
+   "encode": "protobuf_encode_OidbBase__OidbAiVoiceReq",
+   "字段": [
+    "groupUin",
+    "voiceId",
+    "text",
+    "chatType",
+    "session",
+    "sessionId"
+   ]
+  },
+  "FetchAiVoiceList": {
+   "cmd": "OidbSvcTrpcTcp.0x929d_0",
+   "command": 37533,
+   "subCommand": 0,
+   "encode": "protobuf_encode_OidbBase__OidbAiVoiceListReq",
+   "字段": [
+    "groupUin",
+    "chatType"
+   ]
+  },
+  "GetGroupTodoList": {
+   "cmd": "OidbSvcTrpcTcp.0x9474_0",
+   "command": 38004,
+   "subCommand": 0,
+   "encode": "protobuf_encode_OidbBase__OidbQueryGroupTopBannersReq",
+   "字段": [
+    "groupId",
+    "bannerFlag"
+   ]
+  },
+  "GetFilesetDetail": {
+   "cmd": "OidbSvcTrpcTcp.0x93d3_1",
+   "command": 37843,
+   "subCommand": 1,
+   "encode": "protobuf_encode_OidbBase__FlashGetDetailReq",
+   "字段": [
+    "filesetUuid",
+    "field2"
+   ]
+  },
+  "ListFilesets": {
+   "cmd": "OidbSvcTrpcTcp.0x93d2_1",
+   "command": 37842,
+   "subCommand": 1,
+   "encode": "protobuf_encode_OidbBase__FlashListFilesetsReq",
+   "字段": [
+    "field1",
+    "field2",
+    "field3"
+   ]
+  },
+  "GetDownloadUrl": {
+   "cmd": "OidbSvcTrpcTcp.0x93d4_1",
+   "command": 37844,
+   "subCommand": 1,
+   "encode": "protobuf_encode_OidbBase__FlashGetDownloadUrlReq",
+   "字段": [
+    "filesetUuid",
+    "inner",
+    "field1",
+    "field2",
+    "field3",
+    "field4",
+    "field5",
+    "field1"
+   ]
+  },
+  "GetFlashDownload": {
+   "cmd": "OidbSvcTrpcTcp.0x12a9_200",
+   "command": 4777,
+   "subCommand": 200,
+   "encode": "protobuf_encode_OidbBase__FlashGetDownloadReq",
+   "字段": [
+    "head",
+    "sub",
+    "seq",
+    "sub"
+   ]
+  },
+  "DeleteFlashFile": {
+   "cmd": "OidbSvcTrpcTcp.0x9407_1",
+   "command": 37895,
+   "subCommand": 1,
+   "encode": "protobuf_encode_OidbBase__FlashDeleteFileReq",
+   "字段": [
+    "filesetUuid",
+    "field2",
+    "field3"
+   ]
+  },
+  "RenameFlashFile": {
+   "cmd": "OidbSvcTrpcTcp.0x9427_0",
+   "command": 37927,
+   "subCommand": 0,
+   "encode": "protobuf_encode_OidbBase__FlashRenameFileReq",
+   "字段": [
+    "filesetUuid",
+    "name",
+    "newName",
+    "displayName"
+   ]
+  },
+  "ApplyFileset": {
+   "cmd": "OidbSvcTrpcTcp.0x93cf_1",
+   "command": 37839,
+   "subCommand": 1,
+   "encode": "protobuf_encode_OidbBase__FlashApplyFilesetReq",
+   "字段": [
+    "field1",
+    "fileInfo",
+    "fileName",
+    "origName",
+    "fileType",
+    "fileSize",
+    "uploader",
+    "uin",
+    "nickname",
+    "uid",
+    "field4"
+   ]
+  },
+  "CommitFile": {
+   "cmd": "OidbSvcTrpcTcp.0x93d0_1",
+   "command": 37840,
+   "subCommand": 1,
+   "encode": "protobuf_encode_OidbBase__FlashCommitFileReq",
+   "字段": [
+    "field1",
+    "filesetUuid",
+    "uploadKey",
+    "commitInfo",
+    "filesetUuid",
+    "fileUuid",
+    "field3",
+    "field4"
+   ]
+  },
+  "CompleteFileset": {
+   "cmd": "OidbSvcTrpcTcp.0x93db_1",
+   "command": 37851,
+   "subCommand": 1,
+   "encode": "protobuf_encode_OidbBase__FlashCompleteFilesetReq",
+   "字段": [
+    "filesetUuid",
+    "field2"
+   ]
+  },
+  "SetFilesetStatus": {
+   "cmd": "OidbSvcTrpcTcp.0x93d1_1",
+   "command": 37841,
+   "subCommand": 1,
+   "encode": "protobuf_encode_OidbBase__FlashSetStatusReq",
+   "字段": [
+    "filesetUuid",
+    "status"
+   ]
+  },
+  "ApplyUpload": {
+   "cmd": "OidbSvcTrpcTcp.0x12a9_103",
+   "command": 4777,
+   "subCommand": 103,
+   "encode": "protobuf_encode_OidbBase__FlashApplyUploadReq",
+   "字段": [
+    "head",
+    "sub",
+    "seq",
+    "sub"
+   ]
+  },
+  "SendFlashMsg": {
+   "cmd": "OidbSvcTrpcTcp.0x93d7_1",
+   "command": 37847,
+   "subCommand": 1,
+   "encode": "protobuf_encode_OidbBase__FlashSendReq",
+   "字段": [
+    "target",
+    "field1",
+    "targetGroup",
+    "groupId"
+   ]
+  },
+  "FetchSysFace": {
+   "cmd": "OidbSvcTrpcTcp.0x9155_1",
+   "command": 37205,
+   "subCommand": 1,
+   "encode": "protobuf_encode_OidbBase__OidbFetchSysFaceReq",
+   "字段": [
+    "qSid"
+   ]
+  },
+  "ApproveDoubtBuddyReq": {
+   "cmd": "OidbSvcTrpcTcp.0xd72_0",
+   "command": 3442,
+   "subCommand": 0,
+   "encode": "protobuf_encode_OidbBase__OidbDoubtApprovalReq",
+   "字段": [
+    "request",
+    "request",
+    "targetUid",
+    "field3",
+    "field4"
+   ]
+  },
+  "ClearFriendRemark": {
+   "cmd": "OidbSvcTrpcTcp.0x912f_0",
+   "command": 37167,
+   "subCommand": 0,
+   "encode": "protobuf_encode_OidbBase__OidbClearFriendRemark",
+   "字段": [
+    "target",
+    "targetUid"
+   ]
+  },
+  "DeleteFriend": {
+   "cmd": "OidbSvcTrpcTcp.0x126b_0",
+   "command": 4715,
+   "subCommand": 0,
+   "encode": "protobuf_encode_OidbBase__OidbDeleteFriend",
+   "字段": [
+    "field1",
+    "targetUid",
+    "field2",
+    "field1",
+    "field2",
+    "field3",
+    "field1",
+    "field2",
+    "field3"
+   ]
+  },
+  "GetDoubtBuddyReq": {
+   "cmd": "OidbSvcTrpcTcp.0xd69_0",
+   "command": 3433,
+   "subCommand": 0,
+   "encode": "protobuf_encode_OidbBase__OidbDoubtGetReq",
+   "字段": [
+    "field1",
+    "inner",
+    "num",
+    "uk"
+   ]
+  },
+  "HandleFriendRequest": {
+   "cmd": "OidbSvcTrpcTcp.0xb5d_44",
+   "command": 2909,
+   "subCommand": 44,
+   "encode": "protobuf_encode_OidbBase__OidbFriendRequestAction",
+   "字段": [
+    "accept",
+    "3"
+   ]
+  },
+  "RejectDoubtBuddyReq": {
+   "cmd": "OidbSvcTrpcTcp.0xd69_0",
+   "command": 3433,
+   "subCommand": 0,
+   "encode": "protobuf_encode_OidbBase__OidbDoubtDelReq",
+   "字段": [
+    "field1",
+    "inner",
+    "uid"
+   ]
+  },
+  "GetAtAllRemain": {
+   "cmd": "OidbSvcTrpcTcp.0x8a7_0",
+   "command": 2215,
+   "subCommand": 0,
+   "encode": "protobuf_encode_OidbBase__Oidb0x8a7Req",
+   "字段": [
+    "basic1",
+    "basic2",
+    "basic3",
+    "uin",
+    "groupId",
+    "type"
+   ]
+  },
+  "KickMember": {
+   "cmd": "OidbSvcTrpcTcp.0x8a0_1",
+   "command": 2208,
+   "subCommand": 1,
+   "encode": "protobuf_encode_OidbBase__OidbKickMember",
+   "字段": [
+    "groupUin",
+    "targetUid",
+    "rejectAddRequest",
+    "reason"
+   ]
+  },
+  "KickMembers": {
+   "cmd": "OidbSvcTrpcTcp.0x8a0_1",
+   "command": 2208,
+   "subCommand": 1,
+   "encode": "protobuf_encode_OidbBase__Oidb0x8a0Req",
+   "字段": [
+    "groupId",
+    "targetUids",
+    "rejectAddRequest",
+    "1",
+    "kickReason",
+    "field12"
+   ]
+  },
+  "LeaveGroup": {
+   "cmd": "OidbSvcTrpcTcp.0x1097_1",
+   "command": 4247,
+   "subCommand": 1,
+   "encode": "protobuf_encode_OidbBase__OidbLeaveGroup",
+   "字段": [
+    "groupUin"
+   ]
+  },
+  "MuteAll": {
+   "cmd": "OidbSvcTrpcTcp.0x89a_0",
+   "command": 2202,
+   "subCommand": 0,
+   "encode": "protobuf_encode_OidbBase__OidbMuteAll",
+   "字段": [
+    "groupUin",
+    "muteState",
+    "state",
+    "4294967295"
+   ]
+  },
+  "MuteMember": {
+   "cmd": "OidbSvcTrpcTcp.0x1253_1",
+   "command": 4691,
+   "subCommand": 1,
+   "encode": "protobuf_encode_OidbBase__OidbMuteMember",
+   "字段": [
+    "groupUin",
+    "type",
+    "body",
+    "targetUid",
+    "duration"
+   ]
+  },
+  "SetAddOption": {
+   "cmd": "OidbSvcTrpcTcp.0x89a_0",
+   "command": 2202,
+   "subCommand": 0,
+   "encode": "protobuf_encode_OidbBase__Oidb0x89a_0AddOption",
+   "字段": []
+  },
+  "SetAdmin": {
+   "cmd": "OidbSvcTrpcTcp.0x1096_1",
+   "command": 4246,
+   "subCommand": 1,
+   "encode": "protobuf_encode_OidbBase__OidbSetAdmin",
+   "字段": [
+    "groupUin",
+    "uid",
+    "isAdmin"
+   ]
+  },
+  "GetAdminPermissions": {
+   "cmd": "OidbSvcTrpcTcp.0x9164_2",
+   "command": 37220,
+   "subCommand": 2,
+   "encode": "protobuf_encode_OidbBase__GetGroupAdminPermissionsRequest",
+   "字段": [
+    "groupCode",
+    "memberUins",
+    "filter",
+    "permissions"
+   ]
+  },
+  "GetAdminReceiveVerify": {
+   "cmd": "OidbSvcTrpcTcp.0xfe7_4",
+   "command": 4071,
+   "subCommand": 4,
+   "encode": "protobuf_encode_OidbBase__GetGroupAdminReceiveVerifyRequest",
+   "字段": [
+    "groupCode",
+    "field2",
+    "field3",
+    "filter",
+    "memberFlagExt"
+   ]
+  },
+  "SetAdminPermissions": {
+   "cmd": "OidbSvcTrpcTcp.0x9c1c_2",
+   "command": 39964,
+   "subCommand": 2,
+   "encode": "protobuf_encode_OidbBase__SetGroupAdminPermissionsRequest",
+   "字段": []
+  },
+  "SetAdminReceiveVerify": {
+   "cmd": "OidbSvcTrpcTcp.0x904_1",
+   "command": 2308,
+   "subCommand": 1,
+   "encode": "protobuf_encode_OidbBase__SetGroupAdminReceiveVerifyRequest",
+   "字段": [
+    "groupCode",
+    "operation",
+    "adminUins",
+    "authority",
+    "operate",
+    "1"
+   ]
+  },
+  "SetGroupName": {
+   "cmd": "OidbSvcTrpcTcp.0x89a_15",
+   "command": 2202,
+   "subCommand": 15,
+   "encode": "protobuf_encode_OidbBase__OidbRenameGroup",
+   "字段": [
+    "groupUin",
+    "body",
+    "targetName"
+   ]
+  },
+  "SetGroupRemark": {
+   "cmd": "OidbSvcTrpcTcp.0xf16_1",
+   "command": 3862,
+   "subCommand": 1,
+   "encode": "protobuf_encode_OidbBase__Oidb0xf16Req",
+   "字段": [
+    "inner",
+    "groupId",
+    "remark"
+   ]
+  },
+  "SetMemberCard": {
+   "cmd": "OidbSvcTrpcTcp.0x8fc_3",
+   "command": 2300,
+   "subCommand": 3,
+   "encode": "protobuf_encode_OidbBase__OidbRenameMember",
+   "字段": [
+    "groupUin",
+    "body",
+    "targetUid",
+    "targetName"
+   ]
+  },
+  "FetchGroupExtInfo": {
+   "cmd": "OidbSvcTrpcTcp.0xef0_1",
+   "command": 3824,
+   "subCommand": 1,
+   "encode": "protobuf_encode_OidbBase__OidbGetGroupExtReq",
+   "字段": [
+    "groupCodes",
+    "filter",
+    "inviteRobotMemberSwitch",
+    "inviteRobotMemberExamine"
+   ]
+  },
+  "SetMemberInvitePolicy": {
+   "cmd": "OidbSvcTrpcTcp.0x89a_0",
+   "command": 2202,
+   "subCommand": 0,
+   "encode": "protobuf_encode_OidbBase__Oidb0x89a_0InvitePolicy",
+   "字段": [
+    "groupUin",
+    "settings",
+    "appPrivilegeFlag",
+    "appPrivilegeMask",
+    "allowMemberInvite",
+    "0"
+   ]
+  },
+  "SetNewMemberHistoryVisibility": {
+   "cmd": "OidbSvcTrpcTcp.0x89a_0",
+   "command": 2202,
+   "subCommand": 0,
+   "encode": "protobuf_encode_OidbBase__Oidb0x89a_0HistoryVisibility",
+   "字段": [
+    "groupUin",
+    "settings",
+    "groupFlagExt4",
+    "4",
+    "groupFlagExt4Mask"
+   ]
+  },
+  "SetMemberPermission": {
+   "cmd": "OidbSvcTrpcTcp.0x89a_0",
+   "command": 2202,
+   "subCommand": 0,
+   "encode": "protobuf_encode_OidbBase__Oidb0x89a_0MemberPermission",
+   "字段": [
+    "groupUin",
+    "settings",
+    "appPrivilegeFlag",
+    "appPrivilegeMask"
+   ]
+  },
+  "SetSearch": {
+   "cmd": "OidbSvcTrpcTcp.0x89a_0",
+   "command": 2202,
+   "subCommand": 0,
+   "encode": "protobuf_encode_OidbBase__Oidb0x89a_0Search",
+   "字段": []
+  },
+  "GetGroupCategoryTags": {
+   "cmd": "OidbSvcTrpcTcp.0x967c_0",
+   "command": 38524,
+   "subCommand": 0,
+   "encode": "protobuf_encode_OidbBase__OidbGetGroupCategoryTags",
+   "字段": [
+    "groupClass"
+   ]
+  },
+  "AddGroupCategoryTag": {
+   "cmd": "OidbSvcTrpcTcp.0x967d_0",
+   "command": 38525,
+   "subCommand": 0,
+   "encode": "protobuf_encode_OidbBase__OidbChangeGroupCategoryTag$1",
+   "字段": [
+    "groupClass",
+    "name"
+   ]
+  },
+  "DeleteGroupCategoryTag": {
+   "cmd": "OidbSvcTrpcTcp.0x967e_0",
+   "command": 38526,
+   "subCommand": 0,
+   "encode": "protobuf_encode_OidbBase__OidbChangeGroupCategoryTag",
+   "字段": [
+    "groupClass",
+    "name"
+   ]
+  },
+  "SetSpecialTitle": {
+   "cmd": "OidbSvcTrpcTcp.0x8fc_2",
+   "command": 2300,
+   "subCommand": 2,
+   "encode": "protobuf_encode_OidbBase__OidbSpecialTitle",
+   "字段": [
+    "groupUin",
+    "body",
+    "targetUid",
+    "specialTitle",
+    "expireTime",
+    "uinName"
+   ]
+  },
+  "ModifyGroupExtInfo": {
+   "cmd": "OidbSvcTrpcTcp.0xf00_3",
+   "command": 3840,
+   "subCommand": 3,
+   "encode": "protobuf_encode_OidbBase__OidbModifyGroupExtReq",
+   "字段": []
+  },
+  "CreateGroupFolder": {
+   "cmd": "OidbSvcTrpcTcp.0x6d7_0",
+   "command": 1751,
+   "subCommand": 0,
+   "encode": "protobuf_encode_OidbBase__OidbGroupFileFolderReq$2",
+   "字段": [
+    "create",
+    "groupUin",
+    "rootDirectory",
+    "folderName"
+   ]
+  },
+  "DeleteGroupFile": {
+   "cmd": "OidbSvcTrpcTcp.0x6d6_3",
+   "command": 1750,
+   "subCommand": 3,
+   "encode": "protobuf_encode_OidbBase__OidbGroupFileReq$4",
+   "字段": [
+    "delete",
+    "groupUin",
+    "busId",
+    "fileId"
+   ]
+  },
+  "DeleteGroupFolder": {
+   "cmd": "OidbSvcTrpcTcp.0x6d7_1",
+   "command": 1751,
+   "subCommand": 1,
+   "encode": "protobuf_encode_OidbBase__OidbGroupFileFolderReq$1",
+   "字段": [
+    "delete",
+    "groupUin",
+    "folderId"
+   ]
+  },
+  "GetGroupFileCount": {
+   "cmd": "OidbSvcTrpcTcp.0x6d8_2",
+   "command": 1752,
+   "subCommand": 2,
+   "encode": "protobuf_encode_OidbBase__OidbGroupFileCountViewReq$1",
+   "字段": [
+    "count",
+    "groupUin",
+    "appId",
+    "busId"
+   ]
+  },
+  "GetGroupFileSpace": {
+   "cmd": "OidbSvcTrpcTcp.0x6d8_3",
+   "command": 1752,
+   "subCommand": 3,
+   "encode": "protobuf_encode_OidbBase__OidbGroupFileCountViewReq",
+   "字段": [
+    "space",
+    "groupUin",
+    "appId"
+   ]
+  },
+  "GetGroupFileUrl": {
+   "cmd": "OidbSvcTrpcTcp.0x6d6_2",
+   "command": 1750,
+   "subCommand": 2,
+   "encode": "protobuf_encode_OidbBase__OidbGroupFileReq$3",
+   "字段": [
+    "download",
+    "groupUin",
+    "appId",
+    "busId",
+    "fileId"
+   ]
+  },
+  "GetGroupPttUrl": {
+   "cmd": "OidbSvcTrpcTcp.0x126e_200",
+   "command": 4718,
+   "subCommand": 200,
+   "encode": "protobuf_encode_OidbBase__NTV2RichMediaReq$3",
+   "字段": [
+    "reqHead",
+    "common",
+    "requestId",
+    "command"
+   ]
+  },
+  "GetGroupVideoUrl": {
+   "cmd": "OidbSvcTrpcTcp.0x11ea_200",
+   "command": 4586,
+   "subCommand": 200,
+   "encode": "protobuf_encode_OidbBase__NTV2RichMediaReq$2",
+   "字段": [
+    "reqHead",
+    "common",
+    "requestId",
+    "command"
+   ]
+  },
+  "GetPrivateFileUrl": {
+   "cmd": "OidbSvcTrpcTcp.0xe37_1200",
+   "command": 3639,
+   "subCommand": 1200,
+   "encode": "protobuf_encode_OidbBase__OidbPrivateFileDownloadReq",
+   "字段": [
+    "subCommand",
+    "field2",
+    "body",
+    "receiverUid",
+    "fileUuid",
+    "type",
+    "fileHash",
+    "t2"
+   ]
+  },
+  "GetPrivatePttUrl": {
+   "cmd": "OidbSvcTrpcTcp.0x126d_200",
+   "command": 4717,
+   "subCommand": 200,
+   "encode": "protobuf_encode_OidbBase__NTV2RichMediaReq$1",
+   "字段": [
+    "reqHead",
+    "common",
+    "requestId",
+    "command"
+   ]
+  },
+  "GetPrivateVideoUrl": {
+   "cmd": "OidbSvcTrpcTcp.0x11e9_200",
+   "command": 4585,
+   "subCommand": 200,
+   "encode": "protobuf_encode_OidbBase__NTV2RichMediaReq",
+   "字段": [
+    "reqHead",
+    "common",
+    "requestId",
+    "command"
+   ]
+  },
+  "ListGroupFilesPage": {
+   "cmd": "OidbSvcTrpcTcp.0x6d8_1",
+   "command": 1752,
+   "subCommand": 1,
+   "encode": "protobuf_encode_OidbBase__OidbGroupFileViewReq",
+   "字段": [
+    "list",
+    "groupUin",
+    "appId",
+    "targetDirectory",
+    "fileCount",
+    "sortBy",
+    "startIndex",
+    "field17",
+    "field18"
+   ]
+  },
+  "MoveGroupFile": {
+   "cmd": "OidbSvcTrpcTcp.0x6d6_5",
+   "command": 1750,
+   "subCommand": 5,
+   "encode": "protobuf_encode_OidbBase__OidbGroupFileReq$2",
+   "字段": [
+    "move",
+    "groupUin",
+    "appId",
+    "busId",
+    "fileId",
+    "parentDirectory",
+    "targetDirectory"
+   ]
+  },
+  "PublishGroupFile": {
+   "cmd": "OidbSvcTrpcTcp.0x6d9_4",
+   "command": 1753,
+   "subCommand": 4,
+   "encode": "protobuf_encode_OidbBase__OidbGroupSendFileReq$1",
+   "字段": [
+    "body",
+    "groupUin",
+    "type",
+    "info",
+    "busiType",
+    "fileId",
+    "field3",
+    "field5"
+   ]
+  },
+  "RenameGroupFile": {
+   "cmd": "OidbSvcTrpcTcp.0x6d6_4",
+   "command": 1750,
+   "subCommand": 4,
+   "encode": "protobuf_encode_OidbBase__OidbGroupFileReq$1",
+   "字段": [
+    "rename",
+    "groupUin",
+    "busId",
+    "fileId",
+    "parentFolder",
+    "newFileName"
+   ]
+  },
+  "RenameGroupFolder": {
+   "cmd": "OidbSvcTrpcTcp.0x6d7_2",
+   "command": 1751,
+   "subCommand": 2,
+   "encode": "protobuf_encode_OidbBase__OidbGroupFileFolderReq",
+   "字段": [
+    "rename",
+    "groupUin",
+    "folderId",
+    "newFolderName"
+   ]
+  },
+  "TransGroupFile": {
+   "cmd": "OidbSvcTrpcTcp.0x6d9_0",
+   "command": 1753,
+   "subCommand": 0,
+   "encode": "protobuf_encode_OidbBase__OidbGroupSendFileReq",
+   "字段": [
+    "transFile",
+    "groupUin",
+    "appId",
+    "busId",
+    "fileId"
+   ]
+  },
+  "UploadGroupFileRequest": {
+   "cmd": "OidbSvcTrpcTcp.0x6d6_0",
+   "command": 1750,
+   "subCommand": 0,
+   "encode": "protobuf_encode_OidbBase__OidbGroupFileReq",
+   "字段": [
+    "file",
+    "groupUin",
+    "appId",
+    "busId",
+    "entrance",
+    "targetDirectory",
+    "fileName",
+    "localDirectory"
+   ]
+  },
+  "UploadPrivateFileRequest": {
+   "cmd": "OidbSvcTrpcTcp.0xe37_1700",
+   "command": 3639,
+   "subCommand": 1700,
+   "encode": "protobuf_encode_OidbBase__OidbPrivateFileUploadReq",
+   "字段": [
+    "command",
+    "seq",
+    "upload",
+    "senderUid",
+    "receiverUid",
+    "fileSize",
+    "fileName",
+    "md510MCheckSum",
+    "sha1CheckSum",
+    "localPath",
+    "md5CheckSum",
+    "sha3CheckSum"
+   ]
+  },
+  "SendLike": {
+   "cmd": "OidbSvcTrpcTcp.0x7e5_104",
+   "command": 2021,
+   "subCommand": 104,
+   "encode": "protobuf_encode_OidbBase__OidbLike",
+   "字段": []
+  },
+  "SendPoke": {
+   "cmd": "OidbSvcTrpcTcp.0xed3_1",
+   "command": 3795,
+   "subCommand": 1,
+   "encode": "protobuf_encode_OidbBase__OidbPoke",
+   "字段": [
+    "uin",
+    "groupUin",
+    "peerUin",
+    "friendUin",
+    "0",
+    "ext"
+   ]
+  },
+  "FetchReactionSummary": {
+   "cmd": "OidbSvcTrpcTcp.0x9084_1",
+   "command": 36996,
+   "subCommand": 1,
+   "encode": "protobuf_encode_OidbBase__Oidb0x9084Req",
+   "字段": [
+    "groupId",
+    "sequence",
+    "emojiId",
+    "emojiType",
+    "cookie",
+    "count",
+    "field12"
+   ]
+  },
+  "GetEmojiLikes": {
+   "cmd": "OidbSvcTrpcTcp.0x9083_1",
+   "command": 36995,
+   "subCommand": 1,
+   "encode": "protobuf_encode_OidbBase__Oidb0x9083Req",
+   "字段": [
+    "groupId",
+    "sequence",
+    "emojiType",
+    "emojiId",
+    "cookie",
+    "count"
+   ]
+  },
+  "FinalizeOfflineFile": {
+   "cmd": "OidbSvcTrpcTcp.0xe37_800",
+   "command": 3639,
+   "subCommand": 800,
+   "encode": "protobuf_encode_OidbBase__OidbOfflineFileFinalizeReq",
+   "字段": [
+    "subCommand",
+    "field2",
+    "body",
+    "senderUid",
+    "receiverUid",
+    "fileUuid",
+    "fileHash"
+   ]
+  },
+  "ClickInlineKeyboardButton": {
+   "cmd": "OidbSvcTrpcTcp.0x112e_1",
+   "command": 4398,
+   "subCommand": 1,
+   "encode": "protobuf_encode_OidbBase__Oidb0x112eReq",
+   "字段": [
+    "botAppid",
+    "msgSeq",
+    "buttonId",
+    "callbackData",
+    "unknown7",
+    "groupId",
+    "unknown9"
+   ]
+  },
+  "SendGroupSign": {
+   "cmd": "OidbSvcTrpcTcp.0xeb7_1",
+   "command": 3767,
+   "subCommand": 1,
+   "encode": "protobuf_encode_OidbBase__Oidb0xeb7Req",
+   "字段": [
+    "signInInfo",
+    "uin",
+    "groupId",
+    "version"
+   ]
+  },
+  "TranslateEnToZh": {
+   "cmd": "OidbSvcTrpcTcp.0x990_2",
+   "command": 2448,
+   "subCommand": 2,
+   "encode": "protobuf_encode_OidbBase__Oidb0x990Req",
+   "字段": [
+    "translateReq",
+    "srcLang",
+    "dstLang",
+    "words"
+   ]
+  },
+  "RequestDbKey": {
+   "cmd": "OidbSvcTrpcTcp.0xcde_2",
+   "command": 3294,
+   "subCommand": 2,
+   "encode": "protobuf_encode_OidbBase__Oidb0xcdeReq",
+   "字段": [
+    "info",
+    "db_salt"
+   ]
+  },
+  "ImageOcr": {
+   "cmd": "OidbSvcTrpcTcp.0xe07_0",
+   "command": 3591,
+   "subCommand": 0,
+   "encode": "protobuf_encode_OidbBase__ImageOcrReq",
+   "字段": [
+    "version",
+    "client",
+    "entrance",
+    "ocrReqBody",
+    "imageUrl",
+    "originMd5",
+    "afterCompressMd5",
+    "afterCompressFileSize",
+    "afterCompressWeight",
+    "afterCompressHeight",
+    "isCut"
+   ]
+  },
+  "FetchCustomFaceDetail": {
+   "cmd": "OidbSvcTrpcTcp.0x902e_1",
+   "command": 36910,
+   "subCommand": 1,
+   "encode": "protobuf_encode_OidbBase__CustomFaceMoveBody$1",
+   "字段": [
+    "field1",
+    "osVersion",
+    "opType",
+    "emojis",
+    "emojiId",
+    "md5"
+   ]
+  },
+  "ModifyCustomFace": {
+   "cmd": "OidbSvcTrpcTcp.0x902e_1",
+   "command": 36910,
+   "subCommand": 1,
+   "encode": "protobuf_encode_OidbBase__CustomFaceModifyBody",
+   "字段": [
+    "field1",
+    "osVersion",
+    "opType",
+    "entry",
+    "emoji",
+    "emojiId",
+    "md5"
+   ]
+  },
+  "MoveCustomFace": {
+   "cmd": "OidbSvcTrpcTcp.0x902e_1",
+   "command": 36910,
+   "subCommand": 1,
+   "encode": "protobuf_encode_OidbBase__CustomFaceMoveBody",
+   "字段": [
+    "field1",
+    "osVersion",
+    "opType",
+    "emojis",
+    "emojiId",
+    "md5"
+   ]
+  },
+  "OrderCustomFace": {
+   "cmd": "OidbSvcTrpcTcp.0x902f_1",
+   "command": 36911,
+   "subCommand": 1,
+   "encode": "protobuf_encode_OidbBase__CustomFaceOrderBody",
+   "字段": [
+    "env",
+    "field1",
+    "osVersion",
+    "buildVersion"
+   ]
+  },
+  "SetInputStatus": {
+   "cmd": "OidbSvcTrpcTcp.0xcd4_1",
+   "command": 3284,
+   "subCommand": 1,
+   "encode": "protobuf_encode_OidbBase__Oidb0xcd4Req",
+   "字段": [
+    "reqBody",
+    "uid",
+    "chatType",
+    "eventType"
+   ]
+  },
+  "SetProfile": {
+   "cmd": "OidbSvcTrpcTcp.0x112a_2",
+   "command": 4394,
+   "subCommand": 2,
+   "encode": "protobuf_encode_OidbBase__OidbSetProfile",
+   "字段": [
+    "fieldId",
+    "value"
+   ]
+  },
+  "SetSelfLongNick": {
+   "cmd": "OidbSvcTrpcTcp.0x112a_2",
+   "command": 4394,
+   "subCommand": 2,
+   "encode": "protobuf_encode_OidbBase__Oidb0x112aReq",
+   "字段": [
+    "uin",
+    "profile",
+    "tag",
+    "value"
+   ]
+  },
+  "ForceFetchClientKey": {
+   "cmd": "OidbSvcTrpcTcp.0x102a_1",
+   "command": 4138,
+   "subCommand": 1,
+   "encode": "protobuf_encode_OidbBase__OidbClientKeyReq",
+   "字段": []
+  }
+ },
+ "结构字段": {
+  "OidbProperty$108": [
+   "key",
+   "value"
+  ],
+  "OidbFetchSysFacesExpInfo": [
+   "field1"
+  ],
+  "OidbProperty$107": [
+   "key",
+   "value"
+  ],
+  "RoutingC2C$1": [
+   "uin",
+   "uid"
+  ],
+  "RoutingGroup$1": [
+   "groupCode"
+  ],
+  "RoutingGrpTmp$1": [
+   "groupUin",
+   "toUid"
+  ],
+  "RoutingTrans0x211$1": [
+   "toUin",
+   "ccCmd",
+   "uid"
+  ],
+  "PicExtData$1": [
+   "subType",
+   "textSummary"
+  ],
+  "VideoExtBizInfo$1": [
+   "fromScene",
+   "toScene",
+   "bytesPbReserve"
+  ],
+  "NTV2UploadRichMediaReq": [
+   "reqHead",
+   "upload"
+  ],
+  "NTV2UploadReqHead": [
+   "common",
+   "scene",
+   "client"
+  ],
+  "NTV2CommonHead_w0lr9j": [
+   "requestId",
+   "command"
+  ],
+  "NTV2GroupInfo_ogs9xz": [
+   "groupUin"
+  ],
+  "NTV2ClientMeta_1afrf79": [
+   "agentType"
+  ],
+  "NTV2UploadInfo": [
+   "fileInfo",
+   "subFileType"
+  ],
+  "HashSum$1": [
+   "bytesPbReserveC2c",
+   "troopSource"
+  ],
+  "C2cSource$1": [
+   "friendUid"
+  ],
+  "TroopSource$1": [
+   "groupUin"
+  ],
+  "HttpConn0x6FF501Request": [
+   "httpConn"
+  ],
+  "LoginSigHead": [
+   "loginSigType",
+   "appId"
+  ],
+  "HighwayNetwork": [
+   "ipv4s"
+  ],
+  "HighwayIPv4": [
+   "domain",
+   "port"
+  ],
+  "HighwayDomain": [
+   "isEnable",
+   "ip"
+  ],
+  "HighwayHash": [
+   "fileSha1"
+  ],
+  "EncodableMediaMsgInfo": [
+   "msgInfoBody",
+   "extBizInfo"
+  ],
+  "HashSum": [
+   "bytesPbReserveC2c",
+   "troopSource"
+  ],
+  "C2cSource": [
+   "friendUid"
+  ],
+  "TroopSource": [
+   "groupUin"
+  ],
+  "PicExtData": [
+   "subType",
+   "textSummary"
+  ],
+  "VideoExtBizInfo": [
+   "fromScene",
+   "toScene",
+   "bytesPbReserve"
+  ],
+  "OidbProperty$106": [
+   "key",
+   "value"
+  ],
+  "OidbGetPskeyReq": [
+   "domainList"
+  ],
+  "CollectionRequestBody": [
+   "operation"
+  ],
+  "CollectionRequestOperation": [
+   "getCollectionList"
+  ],
+  "OidbProperty$105": [
+   "key",
+   "value"
+  ],
+  "NTV2RichMediaReq$4": [
+   "reqHead",
+   "download",
+   "downloadRkey"
+  ],
+  "NTV2ReqHead$4": [
+   "common",
+   "scene",
+   "client"
+  ],
+  "NTV2CommonHead$4": [
+   "requestId",
+   "command"
+  ],
+  "NTV2C2CUserInfo$4": [
+   "accountType",
+   "targetUid"
+  ],
+  "NTV2GroupInfo$4": [
+   "groupUin"
+  ],
+  "NTV2ClientMeta$4": [
+   "agentType"
+  ],
+  "NTV2DownloadReq$4": [
+   "node",
+   "download"
+  ],
+  "NTV2DownloadExt$4": [
+   "video"
+  ],
+  "NTV2VideoDownloadExt$4": [
+   "busiType",
+   "sceneType",
+   "subBusiType"
+  ],
+  "NTV2DownloadRKeyReq$4": [
+   "types"
+  ],
+  "OidbProperty$104": [
+   "key",
+   "value"
+  ],
+  "OidbFriendListBodyItem": [
+   "type",
+   "number"
+  ],
+  "OidbFriendListNumber": [
+   "numbers"
+  ],
+  "OidbProperty$103": [
+   "key",
+   "value"
+  ],
+  "OidbGroupDetailRequest": [
+   "field1",
+   "config"
+  ],
+  "OidbGroupDetailConfig": [
+   "uin",
+   "flags"
+  ],
+  "OidbProperty$102": [
+   "key",
+   "value"
+  ],
+  "OidbGroupListRequest": [
+   "config"
+  ],
+  "OidbGroupListConfig": [
+   "config1",
+   "config2",
+   "config3"
+  ],
+  "OidbGroupListConfig2": [
+   "field1",
+   "field2",
+   "remark",
+   "field4",
+   "field5",
+   "field6",
+   "field7",
+   "field8"
+  ],
+  "OidbGroupListConfig3": [
+   "field5",
+   "field6"
+  ],
+  "OidbProperty$101": [
+   "key",
+   "value"
+  ],
+  "OidbGroupMemberListBody": [
+   "memberName",
+   "memberCard",
+   "level",
+   "field13",
+   "field16",
+   "specialTitle",
+   "field18",
+   "field20",
+   "field21",
+   "joinTimestamp",
+   "lastMsgTimestamp",
+   "shutUpTimestamp",
+   "field103",
+   "field104",
+   "field105",
+   "field106",
+   "permission",
+   "field200",
+   "field201"
+  ],
+  "OidbProperty$100": [
+   "key",
+   "value"
+  ],
+  "OidbGroupRequestList": [
+   "count",
+   "field2"
+  ],
+  "OidbProperty$99": [
+   "key",
+   "value"
+  ],
+  "OidbProperty$98": [
+   "key",
+   "value"
+  ],
+  "OidbStrangerStatusReq": [
+   "uin",
+   "key"
+  ],
+  "OidbStrangerStatusKey": [
+   "key"
+  ],
+  "OidbProperty$97": [
+   "key",
+   "value"
+  ],
+  "OidbUserInfoKey$1": [
+   "key"
+  ],
+  "OidbUserInfoRequest": [
+   "uin",
+   "keys"
+  ],
+  "OidbProperty$96": [
+   "key",
+   "value"
+  ],
+  "OidbUserInfoByUidRequest": [
+   "uid",
+   "keys"
+  ],
+  "OidbUserInfoKey": [
+   "key"
+  ],
+  "OidbProperty$95": [
+   "key",
+   "value"
+  ],
+  "OidbProperty$94": [
+   "key",
+   "value"
+  ],
+  "OidbGroupRecommendArkReq": [
+   "reqType",
+   "groupCode",
+   "flag"
+  ],
+  "OidbProperty$93": [
+   "key",
+   "value"
+  ],
+  "OidbGroupShareLinkRequest": [
+   "type",
+   "group"
+  ],
+  "GroupShareLinkRequest": [
+   "groupCode",
+   "additionalParam",
+   "needShortUrl"
+  ],
+  "OidbProperty$92": [
+   "key",
+   "value"
+  ],
+  "Oidb0xdc2_34Req": [
+   "appInfo",
+   "meta"
+  ],
+  "Oidb0xdc2CardField5": [
+   "field1"
+  ],
+  "Oidb0xdc2Meta": [
+   "peerType",
+   "targetId"
+  ],
+  "OidbProperty$91": [
+   "key",
+   "value"
+  ],
+  "OidbSetFriendCategoryRequest": [
+   "uid",
+   "categoryId"
+  ],
+  "OidbProperty$90": [
+   "key",
+   "value"
+  ],
+  "OidbAiVoiceSession": [
+   "sessionId"
+  ],
+  "OidbProperty$89": [
+   "key",
+   "value"
+  ],
+  "OidbAiVoiceListReq": [
+   "groupUin",
+   "chatType"
+  ],
+  "OidbProperty$88": [
+   "key",
+   "value"
+  ],
+  "OidbQueryGroupTopBannersReq": [
+   "groupId",
+   "bannerFlag"
+  ],
+  "OidbProperty$87": [
+   "key",
+   "value"
+  ],
+  "OidbGroupTodo": [
+   "groupUin",
+   "msgSeq"
+  ],
+  "PttTransReq": [
+   "type",
+   "groupItem",
+   "c2cItem"
+  ],
+  "OidbProperty$86": [
+   "key",
+   "value"
+  ],
+  "FlashGetDetailReq": [
+   "filesetUuid",
+   "field2"
+  ],
+  "OidbProperty$85": [
+   "key",
+   "value"
+  ],
+  "FlashListFilesetsReq": [
+   "field1",
+   "field2",
+   "field3"
+  ],
+  "OidbProperty$84": [
+   "key",
+   "value"
+  ],
+  "FlashGetDownloadUrlReqInner5": [
+   "field1"
+  ],
+  "FlashGetDownloadUrlReqInner6": [
+   "field1",
+   "field2"
+  ],
+  "OidbProperty$83": [
+   "key",
+   "value"
+  ],
+  "FlashGetDownloadReq": [
+   "head",
+   "payload"
+  ],
+  "FlashApplyHead$2": [
+   "sub",
+   "config",
+   "field3"
+  ],
+  "FlashApplyHeadSub$2": [
+   "seq",
+   "sub"
+  ],
+  "FlashApplyFlag2$2": [
+   "field1"
+  ],
+  "FlashGetDownloadPayload": [
+   "wrapper",
+   "field2",
+   "field3"
+  ],
+  "FlashGetDownloadPayload2": [
+   "field2",
+   "field4",
+   "filesetWrap"
+  ],
+  "FlashGetDownloadParam6": [
+   "field1"
+  ],
+  "FlashGetDownloadFlag4": [
+   "field1"
+  ],
+  "OidbProperty$82": [
+   "key",
+   "value"
+  ],
+  "OidbProperty$81": [
+   "key",
+   "value"
+  ],
+  "FlashRenameFileReqName": [
+   "newName",
+   "displayName"
+  ],
+  "FlashRenameFileReqFlag": [
+   "field1"
+  ],
+  "OidbProperty$80": [
+   "key",
+   "value"
+  ],
+  "OidbProperty$79": [
+   "key",
+   "value"
+  ],
+  "OidbProperty$78": [
+   "key",
+   "value"
+  ],
+  "FlashCompleteFilesetReq": [
+   "filesetUuid",
+   "field2"
+  ],
+  "OidbProperty$77": [
+   "key",
+   "value"
+  ],
+  "FlashSetStatusReq": [
+   "filesetUuid",
+   "status"
+  ],
+  "OidbProperty$76": [
+   "key",
+   "value"
+  ],
+  "FlashApplyHead$1": [
+   "sub",
+   "config",
+   "field3"
+  ],
+  "FlashApplyHeadSub$1": [
+   "seq",
+   "sub"
+  ],
+  "FlashApplyFlag2$1": [
+   "field1"
+  ],
+  "FlashApplyUploadReq": [
+   "head",
+   "payload"
+  ],
+  "OidbProperty$75": [
+   "key",
+   "value"
+  ],
+  "FlashApplyHead": [
+   "sub",
+   "config",
+   "field3"
+  ],
+  "FlashApplyHeadSub": [
+   "seq",
+   "sub"
+  ],
+  "FlashApplyFlag2": [
+   "field1"
+  ],
+  "FlashPrepareUploadReq": [
+   "head",
+   "payload"
+  ],
+  "FlashPrepareWrapper": [
+   "fileInfo",
+   "field2"
+  ],
+  "FlashPreparePayloadF6F1": [
+   "field1",
+   "field2"
+  ],
+  "FlashPreparePayloadF6F2": [
+   "field3"
+  ],
+  "FlashPreparePayloadF6F3": [
+   "field11",
+   "field12"
+  ],
+  "OidbProperty$74": [
+   "key",
+   "value"
+  ],
+  "FlashSendReq": [
+   "target",
+   "filesetUuid"
+  ],
+  "FlashSendTarget": [
+   "field1",
+   "targetUid",
+   "targetGroup"
+  ],
+  "FlashSendTargetUid": [
+   "targetUid"
+  ],
+  "FlashSendTargetGroupId": [
+   "groupId"
+  ],
+  "FlashSha1StateV": [
+   "state"
+  ],
+  "OidbFetchSysFaceReq": [
+   "qSid"
+  ],
+  "OidbProperty$73": [
+   "key",
+   "value"
+  ],
+  "SendRichText$1": [
+   "elems"
+  ],
+  "FaceElem$2": [
+   "index",
+   "oldData",
+   "buf"
+  ],
+  "OnlineImage$2": [
+   "guid",
+   "filePath",
+   "oldVerSendFile"
+  ],
+  "TransElem$2": [
+   "elemType",
+   "elemValue"
+  ],
+  "CustomFacePbReserve$2": [
+   "subType",
+   "summary"
+  ],
+  "LightAppElem$2": [
+   "data",
+   "msgResid"
+  ],
+  "CommonElem$2": [
+   "serviceType",
+   "pbElem",
+   "businessType"
+  ],
+  "MarkdownFlashTransferThumbUrl": [
+   "field1",
+   "downloadUrl"
+  ],
+  "GroupFileExtraInner": [
+   "info"
+  ],
+  "DatalineTextMsg": [
+   "items"
+  ],
+  "DatalineTextItem": [
+   "type",
+   "text"
+  ],
+  "SsoGetGroupMsg": [
+   "info",
+   "direction"
+  ],
+  "SsoGetGroupMsgInfo": [
+   "groupUin",
+   "startSequence",
+   "endSequence"
+  ],
+  "FaceElem$1": [
+   "index",
+   "oldData",
+   "buf"
+  ],
+  "OnlineImage$1": [
+   "guid",
+   "filePath",
+   "oldVerSendFile"
+  ],
+  "TransElem$1": [
+   "elemType",
+   "elemValue"
+  ],
+  "CustomFacePbReserve$1": [
+   "subType",
+   "summary"
+  ],
+  "LightAppElem$1": [
+   "data",
+   "msgResid"
+  ],
+  "CommonElem$1": [
+   "serviceType",
+   "pbElem",
+   "businessType"
+  ],
+  "FileExtra$1": [
+   "file",
+   "field6"
+  ],
+  "PrivateFileExtra$1": [
+   "field2"
+  ],
+  "LongMsgResult": [
+   "action"
+  ],
+  "LongMsgAction": [
+   "actionCommand",
+   "actionData"
+  ],
+  "LongMsgContent": [
+   "msgBody"
+  ],
+  "PushMsgBody": [
+   "responseHead",
+   "contentHead",
+   "body"
+  ],
+  "ResponseForward": [
+   "tempGroupUin",
+   "friendName"
+  ],
+  "GroupMessageKey": [
+   "joinExtra"
+  ],
+  "GroupJoinExtra": [
+   "origin"
+  ],
+  "GroupJoinOrigin": [
+   "type",
+   "uid"
+  ],
+  "MessageBody": [
+   "richText",
+   "msgContent"
+  ],
+  "RichText": [
+   "elems",
+   "notOnlineFile",
+   "ptt"
+  ],
+  "SendLongMsgReq": [
+   "info",
+   "settings"
+  ],
+  "LongMsgUid": [
+   "uid"
+  ],
+  "RecvLongMsgReq": [
+   "info",
+   "settings"
+  ],
+  "RecvLongMsgInfo": [
+   "uid",
+   "resId",
+   "acquire"
+  ],
+  "PushMsg": [
+   "message",
+   "status"
+  ],
+  "OidbProperty$72": [
+   "key",
+   "value"
+  ],
+  "OidbProperty$71": [
+   "key",
+   "value"
+  ],
+  "OidbFriendRemarkTarget$1": [
+   "targetUin",
+   "targetUid"
+  ],
+  "OidbClearFriendRemark": [
+   "target"
+  ],
+  "OidbProperty$70": [
+   "key",
+   "value"
+  ],
+  "OidbDeleteFriend": [
+   "field1"
+  ],
+  "OidbDeleteFriendField1": [
+   "targetUid",
+   "field2",
+   "block",
+   "field4"
+  ],
+  "OidbDeleteFriendField2": [
+   "field1",
+   "field2",
+   "field3"
+  ],
+  "OidbDeleteFriendField2Field3": [
+   "field1",
+   "field2",
+   "field3"
+  ],
+  "OidbProperty$69": [
+   "key",
+   "value"
+  ],
+  "OidbDoubtGetReq": [
+   "field1",
+   "inner"
+  ],
+  "OidbDoubtGetReqInner": [
+   "num",
+   "uk"
+  ],
+  "OidbProperty$68": [
+   "key",
+   "value"
+  ],
+  "OidbFriendRequestAction": [
+   "accept",
+   "targetUid"
+  ],
+  "OidbProperty$67": [
+   "key",
+   "value"
+  ],
+  "OidbDoubtDelReq": [
+   "field1",
+   "inner"
+  ],
+  "OidbDoubtDelReqInner": [
+   "uid"
+  ],
+  "OidbProperty$66": [
+   "key",
+   "value"
+  ],
+  "OidbSetFriendRemark": [
+   "change",
+   "scene"
+  ],
+  "OidbSetFriendRemarkChange": [
+   "target",
+   "remark"
+  ],
+  "OidbFriendRemarkTarget": [
+   "targetUin",
+   "targetUid"
+  ],
+  "OidbProperty$65": [
+   "key",
+   "value"
+  ],
+  "OidbProperty$64": [
+   "key",
+   "value"
+  ],
+  "OidbProperty$63": [
+   "key",
+   "value"
+  ],
+  "OidbProperty$62": [
+   "key",
+   "value"
+  ],
+  "OidbLeaveGroup": [
+   "groupUin"
+  ],
+  "OidbProperty$61": [
+   "key",
+   "value"
+  ],
+  "OidbMuteAll": [
+   "groupUin",
+   "muteState"
+  ],
+  "OidbMuteAllState": [
+   "state"
+  ],
+  "OidbProperty$60": [
+   "key",
+   "value"
+  ],
+  "OidbMuteMember": [
+   "groupUin",
+   "type",
+   "body"
+  ],
+  "OidbMuteMemberBody": [
+   "targetUid",
+   "duration"
+  ],
+  "OidbProperty$59": [
+   "key",
+   "value"
+  ],
+  "Oidb0x89a_0AddOption": [
+   "groupUin",
+   "settings",
+   "field12"
+  ],
+  "OidbProperty$58": [
+   "key",
+   "value"
+  ],
+  "OidbGroupRequestAction": [
+   "accept",
+   "body"
+  ],
+  "OidbProperty$57": [
+   "key",
+   "value"
+  ],
+  "OidbSetAdmin": [
+   "groupUin",
+   "uid",
+   "isAdmin"
+  ],
+  "OidbProperty$56": [
+   "key",
+   "value"
+  ],
+  "GetGroupAdminPermissionsRequest": [
+   "groupCode",
+   "memberUins",
+   "filter"
+  ],
+  "GroupAdminPermissionsFilter": [
+   "permissions"
+  ],
+  "OidbProperty$55": [
+   "key",
+   "value"
+  ],
+  "GroupAdminReceiveVerifyFilter": [
+   "memberFlagExt"
+  ],
+  "GroupAdminReceiveVerifyIdentity": [
+   "uid",
+   "uin"
+  ],
+  "OidbProperty$54": [
+   "key",
+   "value"
+  ],
+  "SetGroupAdminPermissionsRequest": [
+   "groupCode",
+   "memberUin",
+   "permissions"
+  ],
+  "GroupAdminPermissionItem": [
+   "item",
+   "value",
+   "extra"
+  ],
+  "OidbProperty$53": [
+   "key",
+   "value"
+  ],
+  "SetGroupAdminReceiveVerifyRequest": [
+   "groupCode",
+   "operation"
+  ],
+  "GroupAdminReceiveVerifyOperation": [
+   "adminUins",
+   "authority",
+   "operate"
+  ],
+  "OidbProperty$52": [
+   "key",
+   "value"
+  ],
+  "OidbRenameGroup": [
+   "groupUin",
+   "body"
+  ],
+  "OidbRenameGroupBody": [
+   "targetName"
+  ],
+  "OidbProperty$51": [
+   "key",
+   "value"
+  ],
+  "Oidb0xf16Req": [
+   "inner",
+   "field12"
+  ],
+  "Oidb0xf16Inner": [
+   "groupId",
+   "remark"
+  ],
+  "OidbProperty$50": [
+   "key",
+   "value"
+  ],
+  "OidbRenameMember": [
+   "groupUin",
+   "body"
+  ],
+  "OidbRenameMemberBody": [
+   "targetUid",
+   "targetName"
+  ],
+  "OidbProperty$49": [
+   "key",
+   "value"
+  ],
+  "OidbGetGroupExtReq": [
+   "groupCodes",
+   "filter"
+  ],
+  "OidbGroupExtFilter": [
+   "inviteRobotMemberSwitch",
+   "inviteRobotMemberExamine"
+  ],
+  "OidbProperty$48": [
+   "key",
+   "value"
+  ],
+  "Oidb0x89a_0InvitePolicy": [
+   "groupUin",
+   "settings",
+   "field12"
+  ],
+  "Oidb0x89a_0InvitePolicySettings": [
+   "appPrivilegeFlag",
+   "appPrivilegeMask",
+   "allowMemberInvite"
+  ],
+  "OidbProperty$47": [
+   "key",
+   "value"
+  ],
+  "Oidb0x89a_0HistoryVisibility": [
+   "groupUin",
+   "settings",
+   "field12"
+  ],
+  "Oidb0x89a_0HistoryVisibilitySettings": [
+   "groupFlagExt4",
+   "groupFlagExt4Mask"
+  ],
+  "OidbProperty$46": [
+   "key",
+   "value"
+  ],
+  "Oidb0x89a_0MemberPermission": [
+   "groupUin",
+   "settings",
+   "field12"
+  ],
+  "Oidb0x89a_0MemberPermissionSettings": [
+   "appPrivilegeFlag",
+   "appPrivilegeMask"
+  ],
+  "OidbProperty$45": [
+   "key",
+   "value"
+  ],
+  "Oidb0x89a_0Search": [
+   "groupUin",
+   "settings",
+   "field12"
+  ],
+  "Oidb0x89a_0SearchSettings": [
+   "noFingerOpen",
+   "noCodeFingerOpen"
+  ],
+  "OidbProperty$44": [
+   "key",
+   "value"
+  ],
+  "OidbGetGroupCategoryTags": [
+   "groupClass"
+  ],
+  "OidbProperty$43": [
+   "key",
+   "value"
+  ],
+  "OidbChangeGroupCategoryTag$1": [
+   "groupClass",
+   "name"
+  ],
+  "OidbProperty$42": [
+   "key",
+   "value"
+  ],
+  "OidbChangeGroupCategoryTag": [
+   "groupClass",
+   "name"
+  ],
+  "OidbProperty$41": [
+   "key",
+   "value"
+  ],
+  "OidbSpecialTitle": [
+   "groupUin",
+   "body"
+  ],
+  "OidbProperty$40": [
+   "key",
+   "value"
+  ],
+  "OidbModifyGroupExtReq": [
+   "groupCode",
+   "info"
+  ],
+  "OidbGroupExtInfo": [
+   "groupCode",
+   "ext"
+  ],
+  "OidbGroupExtBody": [
+   "inviteRobotMemberSwitch",
+   "inviteRobotMemberExamine"
+  ],
+  "GetAlbumListReqData": [
+   "groupId",
+   "attachInfo"
+  ],
+  "ExtMapEntry": [
+   "key",
+   "value"
+  ],
+  "PhotoUrl": [
+   "spec",
+   "url"
+  ],
+  "UrlInfo": [
+   "url",
+   "width",
+   "height"
+  ],
+  "CommentReqBodyUserWrap": [
+   "field1"
+  ],
+  "CommentUser": [
+   "uin",
+   "uinNum"
+  ],
+  "CommentReqPhotoInfo": [
+   "medias",
+   "albumId",
+   "batchId"
+  ],
+  "CommentReqBody": [
+   "field1",
+   "field2",
+   "field5"
+  ],
+  "CommentContentItem": [
+   "type",
+   "content"
+  ],
+  "DoQunLikeReqLikeInfo": [
+   "id",
+   "status"
+  ],
+  "DoQunLikeReqCellCommon": [
+   "time",
+   "feedId"
+  ],
+  "DoQunLikeReqCellUserInfo": [
+   "user"
+  ],
+  "DoQunLikeReqCellUser": [
+   "uin"
+  ],
+  "DoQunLikeReqCellMedia": [
+   "albumId",
+   "batchId"
+  ],
+  "DoQunLikeReqCellQunInfo": [
+   "qunId"
+  ],
+  "OidbProperty$39": [
+   "key",
+   "value"
+  ],
+  "OidbGroupFileFolderReq$2": [
+   "create",
+   "delete",
+   "rename"
+  ],
+  "OidbGroupFileDeleteFolderReq$2": [
+   "groupUin",
+   "folderId"
+  ],
+  "OidbProperty$38": [
+   "key",
+   "value"
+  ],
+  "OidbGroupFileDeleteReq$4": [
+   "groupUin",
+   "busId",
+   "fileId"
+  ],
+  "OidbProperty$37": [
+   "key",
+   "value"
+  ],
+  "OidbGroupFileFolderReq$1": [
+   "create",
+   "delete",
+   "rename"
+  ],
+  "OidbGroupFileDeleteFolderReq$1": [
+   "groupUin",
+   "folderId"
+  ],
+  "OidbProperty$36": [
+   "key",
+   "value"
+  ],
+  "OidbGroupFileCountViewReq$1": [
+   "count",
+   "space"
+  ],
+  "OidbGroupFileCountReq$1": [
+   "groupUin",
+   "appId",
+   "busId"
+  ],
+  "OidbGroupFileSpaceReq$1": [
+   "groupUin",
+   "appId"
+  ],
+  "OidbProperty$35": [
+   "key",
+   "value"
+  ],
+  "OidbGroupFileCountViewReq": [
+   "count",
+   "space"
+  ],
+  "OidbGroupFileCountReq": [
+   "groupUin",
+   "appId",
+   "busId"
+  ],
+  "OidbGroupFileSpaceReq": [
+   "groupUin",
+   "appId"
+  ],
+  "OidbProperty$34": [
+   "key",
+   "value"
+  ],
+  "OidbGroupFileDeleteReq$3": [
+   "groupUin",
+   "busId",
+   "fileId"
+  ],
+  "OidbProperty$33": [
+   "key",
+   "value"
+  ],
+  "NTV2RichMediaReq$3": [
+   "reqHead",
+   "download",
+   "downloadRkey"
+  ],
+  "NTV2ReqHead$3": [
+   "common",
+   "scene",
+   "client"
+  ],
+  "NTV2CommonHead$3": [
+   "requestId",
+   "command"
+  ],
+  "NTV2C2CUserInfo$3": [
+   "accountType",
+   "targetUid"
+  ],
+  "NTV2GroupInfo$3": [
+   "groupUin"
+  ],
+  "NTV2ClientMeta$3": [
+   "agentType"
+  ],
+  "NTV2DownloadReq$3": [
+   "node",
+   "download"
+  ],
+  "NTV2DownloadExt$3": [
+   "video"
+  ],
+  "NTV2VideoDownloadExt$3": [
+   "busiType",
+   "sceneType",
+   "subBusiType"
+  ],
+  "NTV2DownloadRKeyReq$3": [
+   "types"
+  ],
+  "OidbProperty$32": [
+   "key",
+   "value"
+  ],
+  "NTV2RichMediaReq$2": [
+   "reqHead",
+   "download",
+   "downloadRkey"
+  ],
+  "NTV2ReqHead$2": [
+   "common",
+   "scene",
+   "client"
+  ],
+  "NTV2CommonHead$2": [
+   "requestId",
+   "command"
+  ],
+  "NTV2C2CUserInfo$2": [
+   "accountType",
+   "targetUid"
+  ],
+  "NTV2GroupInfo$2": [
+   "groupUin"
+  ],
+  "NTV2ClientMeta$2": [
+   "agentType"
+  ],
+  "NTV2DownloadReq$2": [
+   "node",
+   "download"
+  ],
+  "NTV2DownloadExt$2": [
+   "video"
+  ],
+  "NTV2VideoDownloadExt$2": [
+   "busiType",
+   "sceneType",
+   "subBusiType"
+  ],
+  "NTV2DownloadRKeyReq$2": [
+   "types"
+  ],
+  "OidbProperty$31": [
+   "key",
+   "value"
+  ],
+  "OidbProperty$30": [
+   "key",
+   "value"
+  ],
+  "NTV2RichMediaReq$1": [
+   "reqHead",
+   "download",
+   "downloadRkey"
+  ],
+  "NTV2ReqHead$1": [
+   "common",
+   "scene",
+   "client"
+  ],
+  "NTV2CommonHead$1": [
+   "requestId",
+   "command"
+  ],
+  "NTV2C2CUserInfo$1": [
+   "accountType",
+   "targetUid"
+  ],
+  "NTV2GroupInfo$1": [
+   "groupUin"
+  ],
+  "NTV2ClientMeta$1": [
+   "agentType"
+  ],
+  "NTV2DownloadReq$1": [
+   "node",
+   "download"
+  ],
+  "NTV2DownloadExt$1": [
+   "video"
+  ],
+  "NTV2VideoDownloadExt$1": [
+   "busiType",
+   "sceneType",
+   "subBusiType"
+  ],
+  "NTV2DownloadRKeyReq$1": [
+   "types"
+  ],
+  "OidbProperty$29": [
+   "key",
+   "value"
+  ],
+  "NTV2RichMediaReq": [
+   "reqHead",
+   "download",
+   "downloadRkey"
+  ],
+  "NTV2ReqHead": [
+   "common",
+   "scene",
+   "client"
+  ],
+  "NTV2CommonHead": [
+   "requestId",
+   "command"
+  ],
+  "NTV2C2CUserInfo": [
+   "accountType",
+   "targetUid"
+  ],
+  "NTV2GroupInfo": [
+   "groupUin"
+  ],
+  "NTV2ClientMeta": [
+   "agentType"
+  ],
+  "NTV2DownloadReq": [
+   "node",
+   "download"
+  ],
+  "NTV2DownloadExt": [
+   "video"
+  ],
+  "NTV2VideoDownloadExt": [
+   "busiType",
+   "sceneType",
+   "subBusiType"
+  ],
+  "NTV2DownloadRKeyReq": [
+   "types"
+  ],
+  "OidbProperty$28": [
+   "key",
+   "value"
+  ],
+  "OidbGroupFileViewReq": [
+   "list"
+  ],
+  "OidbProperty$27": [
+   "key",
+   "value"
+  ],
+  "OidbGroupFileDeleteReq$2": [
+   "groupUin",
+   "busId",
+   "fileId"
+  ],
+  "OidbProperty$26": [
+   "key",
+   "value"
+  ],
+  "OidbGroupSendFileReq$1": [
+   "transFile",
+   "body"
+  ],
+  "OidbGroupSendFileBody$1": [
+   "groupUin",
+   "type",
+   "info"
+  ],
+  "OidbProperty$25": [
+   "key",
+   "value"
+  ],
+  "OidbGroupFileDeleteReq$1": [
+   "groupUin",
+   "busId",
+   "fileId"
+  ],
+  "OidbProperty$24": [
+   "key",
+   "value"
+  ],
+  "OidbGroupFileFolderReq": [
+   "create",
+   "delete",
+   "rename"
+  ],
+  "OidbGroupFileDeleteFolderReq": [
+   "groupUin",
+   "folderId"
+  ],
+  "OidbProperty$23": [
+   "key",
+   "value"
+  ],
+  "OidbGroupSendFileReq": [
+   "transFile",
+   "body"
+  ],
+  "OidbGroupSendFileBody": [
+   "groupUin",
+   "type",
+   "info"
+  ],
+  "OidbProperty$22": [
+   "key",
+   "value"
+  ],
+  "OidbGroupFileDeleteReq": [
+   "groupUin",
+   "busId",
+   "fileId"
+  ],
+  "OidbProperty$21": [
+   "key",
+   "value"
+  ],
+  "FileUploadBusiInfo": [
+   "busId",
+   "senderUin",
+   "receiverUin",
+   "groupCode"
+  ],
+  "FileUploadNameInfo": [
+   "fileName"
+  ],
+  "FileUploadHostConfig": [
+   "hosts"
+  ],
+  "FileUploadHost": [
+   "url",
+   "port"
+  ],
+  "FileUploadUrl": [
+   "unknown",
+   "host"
+  ],
+  "OidbProperty$20": [
+   "key",
+   "value"
+  ],
+  "OidbLike": [
+   "targetUid",
+   "sourceId",
+   "count"
+  ],
+  "OidbProperty$19": [
+   "key",
+   "value"
+  ],
+  "OidbProperty$18": [
+   "key",
+   "value"
+  ],
+  "OidbEssence": [
+   "groupUin",
+   "sequence",
+   "random"
+  ],
+  "OidbProperty$17": [
+   "key",
+   "value"
+  ],
+  "OidbProperty$16": [
+   "key",
+   "value"
+  ],
+  "OidbProperty$15": [
+   "key",
+   "value"
+  ],
+  "OidbProperty$14": [
+   "key",
+   "value"
+  ],
+  "RoutingC2C": [
+   "uin",
+   "uid"
+  ],
+  "RoutingGroup": [
+   "groupCode"
+  ],
+  "RoutingGrpTmp": [
+   "groupUin",
+   "toUid"
+  ],
+  "RoutingTrans0x211": [
+   "toUin",
+   "ccCmd",
+   "uid"
+  ],
+  "SendContentHead": [
+   "type",
+   "subType",
+   "c2cCmd"
+  ],
+  "SendMessageBody__SendRichText": [
+   "richText",
+   "msgContent"
+  ],
+  "SendRichText": [
+   "elems"
+  ],
+  "FaceElem": [
+   "index",
+   "oldData",
+   "buf"
+  ],
+  "OnlineImage": [
+   "guid",
+   "filePath",
+   "oldVerSendFile"
+  ],
+  "TransElem": [
+   "elemType",
+   "elemValue"
+  ],
+  "CustomFacePbReserve": [
+   "subType",
+   "summary"
+  ],
+  "LightAppElem": [
+   "data",
+   "msgResid"
+  ],
+  "CommonElem": [
+   "serviceType",
+   "pbElem",
+   "businessType"
+  ],
+  "MessageControl": [
+   "msgFlag"
+  ],
+  "SendMessageBody__bytes": [
+   "richText",
+   "msgContent"
+  ],
+  "FileExtra": [
+   "file",
+   "field6"
+  ],
+  "PrivateFileExtra": [
+   "field2"
+  ],
+  "GroupRecallInfo": [
+   "sequence",
+   "random",
+   "field3"
+  ],
+  "GroupRecallSettings": [
+   "field1"
+  ],
+  "C2CRecallSettings": [
+   "field1",
+   "field2"
+  ],
+  "SsoReadedReportReq": [
+   "groupList",
+   "c2cList"
+  ],
+  "GroupReadedReportItem": [
+   "groupUin",
+   "lastReadSeq"
+  ],
+  "C2CReadedReportItem": [
+   "uid",
+   "lastReadTime",
+   "lastReadSeq"
+  ],
+  "OidbProperty$13": [
+   "key",
+   "value"
+  ],
+  "OidbProperty$12": [
+   "key",
+   "value"
+  ],
+  "Oidb0xeb7Req": [
+   "signInInfo"
+  ],
+  "OidbProperty$11": [
+   "key",
+   "value"
+  ],
+  "Oidb0x990Req": [
+   "translateReq",
+   "tag10",
+   "tag12"
+  ],
+  "OidbProperty$10": [
+   "key",
+   "value"
+  ],
+  "Oidb0xcdeReq": [
+   "info",
+   "sessionData"
+  ],
+  "Oidb0xcdeReqBodyInfo": [
+   "db_salt"
+  ],
+  "OidbProperty$9": [
+   "key",
+   "value"
+  ],
+  "MiniAppShareReq": [
+   "sdkVersion",
+   "body"
+  ],
+  "BDHExpressionRoamTail": [
+   "inner",
+   "field2"
+  ],
+  "BDHExpressionRoamTailInner": [
+   "field1",
+   "field2",
+   "field3"
+  ],
+  "FavEmojiIdWrap": [
+   "emojiId"
+  ],
+  "FaceroamOpBody$1": [
+   "emojiId"
+  ],
+  "OidbProperty$8": [
+   "key",
+   "value"
+  ],
+  "CustomFaceMoveEntry$1": [
+   "emojiId",
+   "md5"
+  ],
+  "FaceroamOpBody": [
+   "emojiId"
+  ],
+  "OidbProperty$7": [
+   "key",
+   "value"
+  ],
+  "CustomFaceOpEmojiEntry": [
+   "emojiId",
+   "md5"
+  ],
+  "CustomFaceModifyEntry": [
+   "emoji",
+   "desc"
+  ],
+  "OidbProperty$6": [
+   "key",
+   "value"
+  ],
+  "CustomFaceMoveEntry": [
+   "emojiId",
+   "md5"
+  ],
+  "OidbProperty$5": [
+   "key",
+   "value"
+  ],
+  "OidbProperty$4": [
+   "key",
+   "value"
+  ],
+  "OidbProperty$3": [
+   "key",
+   "value"
+  ],
+  "Oidb0xcd4Req": [
+   "reqBody"
+  ],
+  "Oidb0xcd4ReqBody": [
+   "uid",
+   "chatType",
+   "eventType"
+  ],
+  "OidbProperty$2": [
+   "key",
+   "value"
+  ],
+  "OidbSetProfile": [
+   "uin",
+   "stringProfiles",
+   "intProfiles"
+  ],
+  "OidbProfileStringItem": [
+   "fieldId",
+   "value"
+  ],
+  "OidbProfileIntItem": [
+   "fieldId",
+   "value"
+  ],
+  "OidbProperty$1": [
+   "key",
+   "value"
+  ],
+  "Oidb0x112aReq": [
+   "uin",
+   "profile"
+  ],
+  "Oidb0x112aProfileInfo": [
+   "tag",
+   "value"
+  ],
+  "SetStatusCustomExt": [
+   "faceId",
+   "text",
+   "faceType"
+  ],
+  "GroupAvatarExtraField3": [
+   "field1"
+  ],
+  "OidbProperty": [
+   "key",
+   "value"
+  ]
+ }
+}
