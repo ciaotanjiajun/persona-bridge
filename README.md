@@ -184,8 +184,6 @@ token 写在 `账号/QQ/<uin>/账号信息.yaml` 与机器人侧 `网络配置.y
 - **SnowNative** —— Rust 重写的载荷层，GPL-3.0。挂钩与注入那段思路参考了它。
 - **NotRainMeow** —— SnowLuma 的 fork。`请求表.json` 里的 Oidb 接口名与字段顺序是从它的 `index.mjs` 提取的。
 - **PiliPlus** —— 它整个仓库没有 IM WebSocket，据此判断 B 站私信就是纯 HTTP 拉取，所以这边写成轮询而不是长连接。
-- **AstrBot、qq-bridge** —— 当成第三方 OneBot 客户端做互操作验证，动作别名与能力探测按它们的用法对齐。
-- **NeroNet** —— 同类项目的代表。README 的组织方式参考它，功能面也照着它的清单逐条自查，看我们缺哪一块。
 - **OneBot 11 与 12 规范** —— 动作名、事件字段、`retcode` 约定都按规范来。
 
 ## 用了什么
