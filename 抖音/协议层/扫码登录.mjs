@@ -33,6 +33,8 @@
 
 import { createRequire } from 'node:module'
 
+import { 找浏览器, 启动选项 } from './找浏览器.mjs'
+
 const argv = process.argv.slice(2)
 const 取 = (k, d = '') => {
   const i = argv.indexOf(k)
@@ -85,6 +87,46 @@ const 收尾 = async () => {
   try { if (浏览器) await 浏览器.close() } catch { /* 关不掉就算了 */ }
 }
 
+/** 把登录弹层点开。返回 true = 「扫码登录」那几颗字出现了。
+ *
+ *  为什么要重试 + 为什么用真鼠标：
+ *    · 全新 profile 打开抖音是信息流，弹层不会自己出来（实测）；
+ *    · 那颗「登录」挂在 React 的 onClick 上，`el.click()` 那种合成事件**有时不触发**
+ *      —— 表现就是「点了但什么都没发生」，而代码以为点过了；
+ *    · 页面刚导航完元素还没落位，第一下点空也是常有的事。
+ *  所以：找元素 → 真鼠标点它的中心 → 看弹层开没开 → 没开就再来，最多 3 轮。
+ *  仍然不猜 class / 不猜坐标：每一轮都是现场按「文字正好是『登录』且面积最小」找的。
+ */
+async function 点登录(页) {
+  for (let 轮 = 0; 轮 < 3; 轮++) {
+    const 位 = await 页.evaluate(() => {
+      const 字 = (el) => (el.innerText || el.textContent || '').trim()
+      const 可见 = (el) => {
+        if (!el || el.offsetParent === null) return false
+        const r = el.getBoundingClientRect()
+        return r.width > 0 && r.height > 0
+      }
+      const 候选 = Array.from(document.querySelectorAll('button, [role="button"], a, div, span'))
+        .filter((el) => 可见(el) && 字(el) === '登录')
+      if (!候选.length) return null
+      // 文字完全等于「登录」的元素里挑**面积最小**的那个：整块 header 也含这两个字
+      候选.sort((a, b) => {
+        const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect()
+        return ra.width * ra.height - rb.width * rb.height
+      })
+      const r = 候选[0].getBoundingClientRect()
+      return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }
+    })
+    if (!位) return false
+    await 页.mouse.click(位.x, 位.y)
+    await new Promise((r) => setTimeout(r, 1500))
+    const 开了 = await 页.evaluate(
+      () => ((document.body && document.body.innerText) || '').includes('扫码登录'))
+    if (开了) return true
+  }
+  return false
+}
+
 async function 读cookie() {
   const 页们 = await 浏览器.pages()
   const 域 = 页们.length ? 页们[0] : null
@@ -99,15 +141,16 @@ async function 读cookie() {
 }
 
 try {
-  浏览器 = await puppeteer.launch({
+  // **先用系统浏览器**（deepin 自带那份），没有才退回 puppeteer 自带的 Chromium ——
+  // 用户原话：「有系统浏览器不用用谷歌浏览器」。挑法与理由见 找浏览器.mjs。
+  const { 参: 起动参, 挑了 } = 启动选项({
     // 扫码那一次必须能看见（人要扫、要过滑块）；`--只读` 只是从 profile 里捞一份
     // 现有 cookie，不给窗口添乱，走无头。
-    headless: 只读 ? 'new' : false,
-    defaultViewport: null,
-    userDataDir: 资料目录,                  // 固定 profile = 设备指纹稳定
-    args: ['--start-maximized', '--no-first-run', '--no-default-browser-check',
-      '--disable-blink-features=AutomationControlled'],
+    headless: 只读, 资料目录,                // 固定 profile = 设备指纹稳定
   })
+  console.error('[登录] 用哪个浏览器：' + (挑了.路径 || '（puppeteer 自带那份）')
+    + '｜' + 挑了.说明)
+  浏览器 = await puppeteer.launch(起动参)
   const 页 = (await 浏览器.pages())[0] || await 浏览器.newPage()
   await 页.setUserAgent?.('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
     '(KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36')
@@ -117,7 +160,9 @@ try {
     // 只读模式：只从 profile 里捞现有登录态，不开页面、不等人
     if (只读) {
       await 收尾()
-      说({ ok: false, 已登录: false, cookie, 说明: 'profile 里没有 sessionid（这个资料目录还没登录过）' })
+      说({ ok: false, 已登录: false, cookie,
+        浏览器: 找浏览器().路径 || '（puppeteer 自带）',
+        说明: 'profile 里没有 sessionid（这个资料目录还没登录过）' })
       process.exit()
     }
     await 页.goto('https://www.douyin.com/', { waitUntil: 'domcontentloaded', timeout: 60000 })
@@ -125,24 +170,16 @@ try {
     // 登录弹层不一定自己弹出来（实测：全新 profile 打开是信息流，看不到二维码）。
     // 所以点一下那颗「登录」。**只点一次、按文字找、点不到就算了** ——
     // 不去猜按钮的 class 或位置：页面改版比按钮名快，猜错了反而把人带沟里。
-    const 已开弹层 = await 页.evaluate(() => (document.body.innerText || '').includes('扫码登录'))
+    // ⚠️ document.body 有可能还是 null（导航刚到、DOM 还没建好）——
+    //    直接 .innerText 会抛 TypeError，而外面那个 catch 会把它说成「浏览器没起来」，
+    //    看起来像环境问题，实际只是抢了一步。
+    const 已开弹层 = await 页.evaluate(
+      () => ((document.body && document.body.innerText) || '').includes('扫码登录'))
     if (!已开弹层) {
-      const 点到了 = await 页.evaluate(() => {
-        const 字 = (el) => (el.innerText || el.textContent || '').trim()
-        const 可见 = (el) => el && el.offsetParent !== null
-        const 候选 = [...document.querySelectorAll('button, [role="button"], a, div, span')]
-          .filter((el) => 可见(el) && 字(el) === '登录')
-        // 文字完全等于「登录」的元素里挑**面积最小**的那个：整块 header 也含这两个字
-        候选.sort((a, b) => {
-          const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect()
-          return ra.width * ra.height - rb.width * rb.height
-        })
-        if (!候选.length) return false
-        候选[0].click()
-        return true
-      })
-      await new Promise((r) => setTimeout(r, 2000))
-      if (!点到了) console.error('[登录] 页面上没找到「登录」那颗按钮（页面可能改版了，人自己点一下）')
+      const 开了 = await 点登录(页)
+      if (!开了) {
+        console.error('[登录] 点了 3 次都没把登录弹层打开（页面可能改版了，人自己在窗口里点一下）')
+      }
     }
     if (截图路径) {
       await 页.bringToFront?.()
@@ -169,13 +206,16 @@ try {
     } catch { /* 只为了多带一个昵称，拿不到不影响登录 */ }
     await 收尾()
     说({ ok: true, 已登录: true, 昵称, cookie, 截图: 截图路径 || '',
+      浏览器: 找浏览器().路径 || '（puppeteer 自带）',
       说明: '拿到登录态（sessionid 在）' })
   } else {
     await 收尾()
     说({ ok: false, 已登录: false, cookie, 截图: 截图路径 || '',
+      浏览器: 找浏览器().路径 || '（puppeteer 自带）',
       说明: 等秒 ? `等了 ${等秒} 秒还没扫上（或卡在验证码）` : '没扫（没给 --等 秒数）' })
   }
 } catch (e) {
   await 收尾()
-  说({ ok: false, 已登录: false, 说明: '浏览器没起来：' + String(e && e.message || e).slice(0, 200) })
+  说({ ok: false, 已登录: false,
+    说明: '浏览器那一步出错：' + String(e && e.message || e).slice(0, 200) })
 }

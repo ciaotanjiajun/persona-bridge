@@ -22,6 +22,37 @@ import urllib.parse
 import 私信
 
 
+def 拆cookie串(串):
+    """`a=1; b=2`（或整条从浏览器里复制出来的一串）→ dict。
+
+    跟哔哩哔哩那份同名同用：面板的「粘 Cookie」那一格不关心平台，它只调这个名字。
+    认不出来就回空 dict，由调用方说清「没有 sessionid」。
+    """
+    出 = {}
+    for 段 in str(串 or "").replace("\n", ";").split(";"):
+        if "=" in 段:
+            k, v = 段.split("=", 1)
+            if k.strip():
+                出[k.strip()] = v.strip().strip('"')
+    return 出
+
+
+def 验登录态(cookie):
+    """面板「验一下」那一格要的形状：{登录, uin, 昵称, 错误}。
+
+    cookie 既收 dict 也收整串：面板那条路给的是 dict，人从命令行试的时候多半是整串。
+    """
+    if not isinstance(cookie, dict):
+        cookie = 拆cookie串(cookie)
+    串 = "; ".join("%s=%s" % (k, v) for k, v in (cookie or {}).items() if v)
+    if not 串:
+        return {"登录": False, "uin": "", "昵称": "", "错误": "空 cookie"}
+    我 = 自己(串)
+    return {"登录": bool(我.get("登录")), "uin": str(我.get("uid") or ""),
+            "昵称": 我.get("昵称") or "",
+            "错误": "" if 我.get("登录") else "profile/self 说没登录（status_code=8）"}
+
+
 def 自己(cookie, 超时=12):
     """{uid, 昵称, 登录, 原样} —— 没登录时 uid 为空、登录=False，不抛。"""
     if not cookie:

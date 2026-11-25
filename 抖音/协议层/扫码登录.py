@@ -31,8 +31,12 @@
 
 · node —— 优先 PATH，其次 `~/.local/share/nodejs/bin/node`
   （本机没有系统 node，这份是从便携包落到家目录的，重启不会丢）
-· puppeteer + 它自带的 Chromium —— 默认用 `~/.local/share/布局自检/node_modules/puppeteer`，
-  可用环境变量 `DOUYIN_PUPPETEER` 指到别处
+· puppeteer —— 它是**驱动**（走 CDP 的那只手），不是浏览器本体：默认用
+  `~/.local/share/布局自检/node_modules/puppeteer`，可用 `DOUYIN_PUPPETEER` 指到别处
+· 浏览器 —— 用**系统浏览器**（这台机器上是 deepin 自带那份，玲珑装的，
+  Chromium 147），不用 puppeteer 自带那份「谷歌浏览器」：
+  用户原话「有系统浏览器不用用谷歌浏览器」。挑法见 找浏览器.mjs，
+  想指定别的就设 `DOUYIN_BROWSER=/path/to/browser`
 · 显示 —— 要能看见窗口（人要扫码、要过滑块）。没有显示时它会如实说，不会假装登上了
 
 为什么这一段是 node 而不是 Python：读浏览器 cookie 要走 CDP 的 WebSocket，
@@ -136,15 +140,126 @@ def 写cookie段(路, cookie们):
         pass
 
 
+def 找显示():
+    """这次要在能看见的窗口里扫码，所以得有显示。
+
+    先看环境变量；面板那个进程是 systemd 用户单元起的，偶尔只给了 DISPLAY 没给
+    WAYLAND_DISPLAY（或者反过来），所以再拿 X11 socket 兜一手 —— 别因为少一个环境变量
+    就回一句「在没有桌面的会话里跑不起来」，那会让人白折腾。
+    """
+    if os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
+        return True
+    x11 = "/tmp/.X11-unix"
+    try:
+        屏们 = sorted(n for n in os.listdir(x11) if n.startswith("X"))
+    except OSError:
+        屏们 = []
+    if 屏们:
+        os.environ["DISPLAY"] = ":" + 屏们[0][1:]
+        return True
+    return False
+
+
+def 扫(资料, 等秒=300, 截图="", 只读=False, 超时加=120):
+    """跑一次浏览器那一段，把它的 JSON 原样拿回来（不含任何落盘动作）。
+
+    返回 (答, 原始输出, stderr)。答 是 {} 表示对面一句话都没说 —— 调用方据此说清原因。
+    """
+    node = 找node()
+    if not node:
+        raise RuntimeError("没找到 node（抖音登录要靠 puppeteer 读浏览器 cookie）")
+    puppeteer = 找puppeteer()
+    if not puppeteer:
+        raise RuntimeError("没找到 puppeteer（设 DOUYIN_PUPPETEER 指到它的目录）")
+    if not 只读 and not 找显示():
+        raise RuntimeError("没有显示（DISPLAY / WAYLAND_DISPLAY 空、X11 socket 也没有）—— "
+                           "扫码这一步要在能看见的窗口里做")
+    os.makedirs(资料, exist_ok=True)
+    命令 = [node, 脚本, "--profile", 资料, "--等", "0" if 只读 else str(max(0, int(等秒)))]
+    if 只读:
+        命令.append("--只读")
+    if 截图:
+        命令 += ["--截图", 截图]
+    环境 = dict(os.environ, DOUYIN_PUPPETEER=puppeteer)
+    结果 = subprocess.run(命令, capture_output=True,
+                        timeout=max(60, int(等秒) + int(超时加)), env=环境)
+    原 = 结果.stdout.decode("utf-8", "replace")
+    try:
+        答 = json.loads(原[原.find("{"):]) if "{" in 原 else {}
+    except Exception:                                        # noqa: BLE001
+        答 = {}
+    return 答, 原, 结果.stderr.decode("utf-8", "replace")
+
+
+def 拼cookie(格子):
+    return "; ".join("%s=%s" % (k, v) for k, v in (格子 or {}).items() if v)
+
+
+def 登录资料():
+    """`--试扫` 用的那份资料目录：**先登录、后建号**时它必须先有个落脚处。
+
+    为什么放在 共享/ 而不是 账号/ 下：账号/ 是按「平台/号」摆的，这里还没有号 ——
+    它是「还没认出来的登录态」。拿到 uid 建号之后，面板会把整个目录搬进
+    `连接/账号/抖音/<uid>/浏览器资料/`，从此那儿才是它该待的地方
+    （设备指纹跟着走，所以搬过去不用重扫）。
+    """
+    return os.path.join(连接根, "共享", "抖音登录资料")
+
+
 def main():
     a = argparse.ArgumentParser(description="抖音扫码登录：拿登录态写进 账号信息.yaml")
-    a.add_argument("--账号", required=True, help="连接/账号/抖音/ 下的目录名")
+    # --试扫 的时候**还没有号**（uid 要登录之后才知道），所以这一格只在正常模式下必填
+    a.add_argument("--账号", required=False, default="",
+                   help="连接/账号/抖音/ 下的目录名（--试扫 时不用给）")
     a.add_argument("--等", type=int, default=300, help="等扫码多少秒（默认 300）")
     a.add_argument("--只读", action="store_true",
                    help="不开页面，直接从 浏览器资料/ 里再抓一份 cookie（刷新用）")
     a.add_argument("--截图", default="", help="把登录页截成 PNG 存这儿（看不到窗口时用）")
+    a.add_argument("--试扫", action="store_true",
+                   help="只登录、不碰任何账号文件：把 uid/昵称/cookie 打成一行 JSON"
+                        "（面板先扫码、拿到 uid 再建号，走的就是这条）")
     o = a.parse_args()
 
+    if o.试扫:
+        # 面板那条路：**这个号还不存在**，所以不能要 --账号、也不能往任何 yaml 里写。
+        # 登录态先落在 共享/抖音登录资料/，面板拿到 uid 建完号再把目录搬过去。
+        资料 = 登录资料()
+        print("起浏览器…（资料目录 %s）" % 资料, file=sys.stderr, flush=True)
+        try:
+            答, 原, 错 = 扫(资料, 等秒=o.等, 截图=o.截图)
+        except RuntimeError as e:
+            print(json.dumps({"ok": False, "说明": str(e)}, ensure_ascii=False))
+            return 2
+        cookie = {k: v for k, v in (答.get("cookie") or {}).items() if k in 要的键 and v}
+        if not 答 or not cookie.get("sessionid"):
+            print(json.dumps({"ok": False, "已登录": False,
+                              "说明": (答.get("说明") if 答 else
+                                     ("浏览器那一步没回话：%s" % 错[-300:]) or "没拿到 sessionid"),
+                              "资料": 资料, "截图": 答.get("截图") or "",
+                              "浏览器": 答.get("浏览器") or ""},
+                             ensure_ascii=False))
+            return 1
+        串 = 拼cookie(cookie)
+        我 = {"uid": "", "昵称": "", "登录": False}
+        try:
+            我 = 登录.自己(串)
+        except 私信.失败 as e:
+            print(json.dumps({"ok": False, "已登录": False, "说明": "验活没通：%s" % e,
+                              "资料": 资料}, ensure_ascii=False))
+            return 1
+        print(json.dumps({"ok": bool(我.get("登录")), "已登录": bool(我.get("登录")),
+                          "uid": str(我.get("uid") or ""),
+                          "昵称": 我.get("昵称") or "",
+                          "cookie": cookie, "资料": 资料,
+                          "截图": 答.get("截图") or "",
+                          "浏览器": 答.get("浏览器") or "",
+                          "说明": "扫码成功" if 我.get("登录") else "profile/self 说没登录"},
+                         ensure_ascii=False))
+        return 0 if 我.get("登录") else 1
+
+    if not o.试扫 and not str(o.账号 or "").strip():
+        print("缺 --账号（连接/账号/抖音/ 下的目录名）；只想先把登录态拿到、之后由面板建号的话用 --试扫")
+        return 2
     目录 = 层路径.账号目录(o.账号)
     if not 目录:
         print("找不到账号目录：连接/账号/抖音/%s/账号信息.yaml\n"
@@ -154,39 +269,34 @@ def main():
     资料 = os.path.join(目录, "浏览器资料")
     os.makedirs(资料, exist_ok=True)
 
-    node = 找node()
-    if not node:
+    if not 找node():
         print("没找到 node。抖音登录这一步要靠 puppeteer 读浏览器 cookie，需要 node：\n"
               "  · 装一个（发行版的 nodejs 包），或\n"
               "  · 把便携版放到 ~/.local/share/nodejs/bin/node，或\n"
               "  · 设 DOUYIN_NODE=/path/to/node 再跑一次\n"
               "顺手记一句：浏览器资料目录是 %s —— 它就是登录态正本，别删。" % 资料)
         return 2
-    puppeteer = 找puppeteer()
-    if not puppeteer:
-        print("没找到 puppeteer。设 DOUYIN_PUPPETEER=/path/to/node_modules/puppeteer 再跑一次。")
+    if not 找puppeteer():
+        print("没找到 puppeteer（它只是驱动；浏览器本身用的是系统那份）。"
+              "设 DOUYIN_PUPPETEER=/path/to/node_modules/puppeteer 再跑一次。")
         return 2
-    if not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"):
+    if not o.只读 and not 找显示():
         print("没有显示（DISPLAY / WAYLAND_DISPLAY 都是空的）—— 这次要在窗口里扫码，"
               "在没有桌面的会话里跑不起来。")
         return 2
 
-    命令 = [node, 脚本, "--profile", 资料, "--等", "0" if o.只读 else str(max(0, o.等))]
-    if o.只读:
-        命令.append("--只读")
-    if o.截图:
-        命令 += ["--截图", o.截图]
-    环境 = dict(os.environ, DOUYIN_PUPPETEER=puppeteer)
     print(("从 %s 里捞登录态…" if o.只读 else "起浏览器…（资料目录 %s）")
           % 资料, flush=True)
-    结果 = subprocess.run(命令, capture_output=True, timeout=max(60, o.等 + 120), env=环境)
-    原 = 结果.stdout.decode("utf-8", "replace")
     try:
-        答 = json.loads(原[原.find("{"):]) if "{" in 原 else {}
-    except Exception:                                        # noqa: BLE001
-        答 = {}
+        答, 原, 错 = 扫(资料, 等秒=0 if o.只读 else o.等, 截图=o.截图, 只读=o.只读)
+    except RuntimeError as e:
+        print(str(e))
+        return 2
+    except subprocess.TimeoutExpired:
+        print("浏览器那一步超时了（等了 %d 秒没回话）" % max(60, o.等 + 120))
+        return 2
     if not 答:
-        print("浏览器那一步没回话。stderr：\n%s" % 结果.stderr.decode("utf-8", "replace")[-800:])
+        print("浏览器那一步没回话。stderr：\n%s" % 错[-800:])
         return 2
 
     cookie = 答.get("cookie") or {}

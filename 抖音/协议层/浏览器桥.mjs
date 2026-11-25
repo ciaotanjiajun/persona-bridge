@@ -42,6 +42,8 @@
 
 import { createRequire } from 'node:module'
 
+import { 找浏览器, 启动选项 } from './找浏览器.mjs'
+
 const argv = process.argv.slice(2)
 const 取 = (k, d = '') => {
   const i = argv.indexOf(k)
@@ -88,6 +90,7 @@ if (!puppeteer) {
 }
 
 const 睡 = (ms) => new Promise((r) => setTimeout(r, ms))
+let 用哪个浏览器 = ''
 let 浏览器 = null
 const 收尾 = async () => { try { if (浏览器) await 浏览器.close() } catch { /* 关不掉就算了 */ } }
 
@@ -247,14 +250,11 @@ const 右栏标题 = (页) => 页.evaluate(() => {
 const 基名 = (s) => String(s || '').replace(/\s*\(\d+\)\s*$/, '').trim()
 
 async function 起浏览器() {
-  const 参数 = {
-    headless: true,                  // 无窗口：这一层不给人看，只干三件事
-    defaultViewport: { width: 1440, height: 900 },
-    userDataDir: 资料目录,            // 固定 profile = 设备指纹不变，登录态就在里面
-    args: ['--no-first-run', '--no-default-browser-check',
-      '--disable-blink-features=AutomationControlled',
-      '--disable-dev-shm-usage'],
-  }
+  // 用**系统浏览器**那份（跟扫码登录同一个挑选规则，见 找浏览器.mjs）：
+  // 一份 profile 只该有一种指纹，扫码用哪个、发私信就该用哪个。
+  const { 参: 参数, 挑了 } = 启动选项({ headless: true, 资料目录 })
+  用哪个浏览器 = 挑了.路径 || '（puppeteer 自带）'
+  console.error('[桥] 用哪个浏览器：' + 用哪个浏览器 + '｜' + 挑了.说明)
   try {
     浏览器 = await puppeteer.launch(参数)
   } catch (e) {
@@ -332,14 +332,14 @@ try {
     // 没有会话列表：最常见就是没登录（页面停在登录墙）或被风控。如实说，不编。
     const 有登录 = await 页.evaluate(() => !!(document.cookie || '').includes('sessionid='))
     await 收尾()
-    说({ ok: false, 说明: 没列表(), 已登录: 有登录, 个数: 0 })
+    说({ ok: false, 说明: 没列表(), 已登录: 有登录, 个数: 0, 浏览器: 用哪个浏览器 })
     process.exit()
   }
 
   if (模式 === '列') {
     const 表 = await 列会话(页)
     await 收尾()
-    说({ ok: true, 模式: '列', 个数: 表.length,
+    说({ ok: true, 模式: '列', 个数: 表.length, 浏览器: 用哪个浏览器,
       会话们: 表.map((c) => ({ 昵称: c.昵称, sec_uid: c.sec_uid, 未读: c.未读, 在视图: c.在视图, 归属: c.归属 })) })
     process.exit()
   }
@@ -356,6 +356,7 @@ try {
     const 消息们 = await 读消息(页)
     await 收尾()
     说({ ok: true, 模式: '读', 到: 开.人.昵称, sec_uid: 开.人.sec_uid, 靠: 开.靠,
+      浏览器: 用哪个浏览器,
       右栏: await Promise.resolve(开.人.昵称), 条数: 消息们.length,
       我发的: 消息们.filter((m) => m.谁 === 'me').length,
       消息们 })
@@ -423,6 +424,7 @@ try {
   const 成了 = 回了 && Number(箱里还剩) === 0
   await 收尾()
   说({ ok: 成了, 模式: '发', 发出: 成了, 到: 开.人.昵称, sec_uid: 开.人.sec_uid, 靠: 开.靠,
+    浏览器: 用哪个浏览器,
     长度: String(文字).length, 回读: 回了, 我发的之前: 前数, 我发的之后: 后数,
     输入框剩余: Number(箱里还剩),
     最新: 后[0] ? { 谁: 后[0].谁, 文字: String(后[0].文字 || '').slice(0, 40) } : null,
