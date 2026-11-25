@@ -3997,9 +3997,12 @@ function 号表单组(a, 平台) {
 function 登录条(平台) {
   const 能登 = 可登录.indexOf(平台) >= 0;
   if (!能登) return '';
+  // 括号里那几样必须跟这个平台**真有**的方式一致：抖音没有短信/密码口，
+  // 摆上去就是让人点一个假按钮（点了只会回「不认识的方式」）。
+  const 字样 = 平台 === '抖音' ? '扫码 / Cookie' : '扫码 / 短信 / 密码 / Cookie';
   return '<div class="loginbar wide"><md-outlined-button onclick="开登录(\'' + 转义(平台)
     + '\')"><span class="msr" slot="icon">login</span>用 ' + 转义(平台)
-    + ' 登录「扫码 / 短信 / 密码 / Cookie」</md-outlined-button>'
+    + ' 登录「' + 字样 + '」</md-outlined-button>'
     + '<span class="hint">登录完只拿到 cookie；按「写入这个号」才落到 账号信息.yaml</span></div>';
 }
 
@@ -4270,6 +4273,9 @@ const 登录方式们 = [
   {值: '扫码', 字: '扫码'}, {值: '短信', 字: '短信'},
   {值: '密码', 字: '密码'}, {值: 'cookie', 字: 'Cookie'},
 ];
+/* 抖音只有两条：扫码（在桌面上开窗口，人拿手机扫）和粘 Cookie。
+   短信/密码是 B 站 passport 的东西，抖音这边没有对应口 —— 摆上去就是假按钮。 */
+const 抖音方式们 = [{值: '扫码', 字: '扫码'}, {值: 'cookie', 字: 'Cookie'}];
 const 登录说明 = {
   '扫码': '手机 App 扫一下就行，最省事，也不容易碰风控；扫完自动建号「没这个号就建在当前人格下」，'
         + 'cookie 和 App 身份一起写入',
@@ -4277,8 +4283,22 @@ const 登录说明 = {
   '密码': '点登录后会过 B 站的极验：弹层先收一下、页面中间出验证框，做完自动开回来再登',
   'cookie': '从浏览器抄一份：登录 b站 → F12 ▸ Application ▸ Cookies ▸ .bilibili.com',
 };
+/* 抖音的扫码跟 B 站不是一回事：B 站是「取一张码画在这儿」，抖音是「开一个真窗口」——
+   它的登录态正本是一份浏览器资料目录，二维码在抖音自己的页面里，我们只负责把窗口打开。
+   所以抖音那一段的说明、按钮、轮询参数都跟 B 站那套分开写。 */
+const 抖音说明 = {
+  '扫码': '点下面那颗按钮，会在系统浏览器（deepin 自带那份，不是谷歌浏览器）里弹出一个抖音窗口：'
+        + '用抖音 App 扫它，扫完窗口自己关。'
+        + '这一步同时会把这个号的浏览器资料（登录态正本）存下来 —— 以后发私信、认人都用它。',
+  'cookie': '抖音一次要用 sessionid / ttwid / msToken 好几格，抄容易掉一半（掉了不报错，'
+          + '只表现为「拉不到会话」）。所以能扫码就扫码，粘 Cookie 只当兜底。',
+};
+function 方式们(平台) { return 平台 === '抖音' ? 抖音方式们 : 登录方式们; }
+function 说明们(平台) { return 平台 === '抖音' ? 抖音说明 : 登录说明; }
 
 function 停轮询() { if (登录表) { clearInterval(登录表); 登录表 = null; } }
+/* 关掉弹层不算取消：那个浏览器窗口是后端进程开的，人还可以继续扫。
+   下次点「扫码」会**复用**还在等的那一个（后端按平台去重），不会开出第二个。 */
 
 function 登录说(文, 坏) {
   const 出 = $('l-out');
@@ -4290,13 +4310,14 @@ function 登录说(文, 坏) {
 function 开登录(平台) {
   登录平台 = 平台 || '哔哩哔哩';
   登录方式 = '扫码'; 登录得 = null; 登录键 = ''; 登录图 = '';
+  抖音任务 = '';
   停轮询();
   $('logintitle').textContent = '登录「' + 登录平台 + '」';
   $('logintip').textContent = '登录换来的是 cookie；按「写入这个号」才落到 账号信息.yaml。'
     + '这个 uid 连接这边还没建号的话，会顺手建一个（在 连接/账号/' + 登录平台 + '/ 下）。';
   const 框 = $('l-way');
   if (框) {
-    框.innerHTML = 段们(登录方式们, 登录方式);
+    框.innerHTML = 段们(方式们(登录平台), 登录方式);
     选段(框, 登录方式);
     if (!框.__听了) {
       框.__听了 = 1;
@@ -4318,7 +4339,17 @@ function 画登录格(方式) {
   if (方式) 登录方式 = 方式;        // 自测脚本要能指定某一段来画（段组的点击在假 DOM 里点不到）
   const 盘 = $('l-pane');
   if (!盘) return;
-  const 说 = '<div class="hint wide">' + 转义(登录说明[登录方式] || '') + '</div>';
+  const 说 = '<div class="hint wide">' + 转义(说明们(登录平台)[登录方式] || '') + '</div>';
+  if (登录方式 === '扫码' && 登录平台 === '抖音') {
+    // 抖音：不开「生成码」那一套，直接开窗口（人要在窗口里扫，也要能过滑块）
+    盘.innerHTML = '<div class="qrwrap">'
+      + '<div class="hint" id="l-qrsay" style="min-height:2.4em">还没开窗口</div>'
+      + '<div class="wide"><md-filled-tonal-button onclick="抖音开扫()">'
+      + '<span class="msr" slot="icon">open_in_new</span>开窗口扫码</md-filled-tonal-button></div>'
+      + '</div>' + 说;
+    抖音开扫();                      // 打开这一段就顺手把窗口开出来（B 站那格也是自动出码）
+    return;
+  }
   if (登录方式 === '扫码') {
     盘.innerHTML = '<div class="qrwrap">'
       + '<img id="l-qr" alt="登录二维码" src="' + 转义(登录图) + '">'
@@ -4330,8 +4361,10 @@ function 画登录格(方式) {
     return;
   }
   if (登录方式 === 'cookie') {
-    盘.innerHTML = '<label class="field wide"><span>整串 cookie「SESSDATA=…; bili_jct=…，'
-      + '或整条回调 URL，或只要 SESSDATA 那一段」</span>'
+    const 提示 = 登录平台 === '抖音'
+      ? '整串 cookie「sessionid=…; ttwid=…」（抖音要好几格，能扫就扫）'
+      : '整串 cookie「SESSDATA=…; bili_jct=…，或整条回调 URL，或只要 SESSDATA 那一段」';
+    盘.innerHTML = '<label class="field wide"><span>' + 提示 + '</span>'
       + '<textarea id="l-ck" rows="4" spellcheck="false"></textarea></label>'
       + '<div class="wide"><md-filled-tonal-button onclick="登录验cookie()">验一下</md-filled-tonal-button></div>'
       + 说;
@@ -4531,6 +4564,32 @@ async function 登录提交(方式, 体) {
   return r.json();
 }
 
+/* 抖音那条路：**开一个真窗口**，不是取一张码回来画。
+   后端会起一个子进程（扫码登录.py --试扫），窗口在桌面上，人自己扫；
+   这个页面只做两件事：把任务号记住、隔两秒问一次「扫到哪一步了」。 */
+let 抖音任务 = '';
+
+async function 抖音开扫() {
+  if (登录平台 !== '抖音') return;
+  const 状态 = $('l-qrsay');
+  if (状态) 状态.textContent = '正在开窗口…（第一次起浏览器要几秒）';
+  try {
+    const d = await 登录提交('扫码', {});
+    if (!d.ok) {
+      if (状态) 状态.textContent = d.输出 || d.message || '开不了窗口';
+      登录说(d.输出 || d.message || '开不了窗口', true);
+      return;
+    }
+    抖音任务 = d.任务 || '';
+    if (状态) 状态.textContent = d.输出 || '窗口已经打开了：用抖音 App 扫一下';
+    登录说(d.提示 || '');
+    停轮询();
+    登录表 = setInterval(登录轮询一次, 2000);
+  } catch (e) {
+    登录说('连不上面板服务 | ' + e, true);
+  }
+}
+
 async function 登录二维码() {
   停轮询();
   登录说('正在向 B 站要一张平板扫码的码…');
@@ -4549,6 +4608,27 @@ async function 登录二维码() {
 }
 
 async function 登录轮询一次() {
+  if (登录平台 === '抖音') {
+    if (!抖音任务) return;
+    let 抖;
+    try {
+      抖 = await (await fetch('/api/login/qr?任务=' + encodeURIComponent(抖音任务)
+        + '&平台=抖音&方式=扫码')).json();
+    } catch (e) { return; }
+    const 位 = $('l-qrsay');
+    if (!抖.ok) { 停轮询(); if (位) 位.textContent = 抖.message || '查状态失败'; return; }
+    if (抖.状态 === '成功') {
+      停轮询();
+      if (位) 位.textContent = 抖.提示 || '扫上了';
+      // cookie 已经在回包里；建号和「浏览器资料搬进那个号」后端已经做了，
+      // 这里只把「写入这个号」那颗按钮点亮（跟 B 站平板码那条路同一个收尾）。
+      定登录得(抖);
+      return;
+    }
+    if (位) 位.textContent = (抖.状态 || '等待') + (抖.提示 ? '｜' + 抖.提示 : '');
+    if (抖.状态 === '失败') { 停轮询(); 登录说(抖.提示 || '没扫上', true); }
+    return;
+  }
   if (!登录键) return;
   let d;
   try {

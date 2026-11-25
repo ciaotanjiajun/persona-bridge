@@ -102,7 +102,8 @@ def 桥(账号目录, 模式, 到="", 文字="", 超时=180, 等列表秒=25, �
         raise 桥失败("没找到 node（抖音的发和认人要走 puppeteer）", 类别=桥失败.起不来)
     puppeteer = 扫码登录.找puppeteer()
     if not puppeteer:
-        raise 桥失败("没找到 puppeteer", 类别=桥失败.起不来)
+        raise 桥失败("没找到 puppeteer（它只是驱动；浏览器用的是系统那份）",
+                   类别=桥失败.起不来)
 
     命令 = [node, 脚本, "--profile", 资料, "--等列表", str(int(等列表秒))]
     命令.append({"--列": "--列", "--读": "--读", "--发": "--发"}[模式])

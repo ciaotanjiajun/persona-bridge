@@ -241,7 +241,9 @@ def 测登录():
     说(os.path.isfile(os.path.join(本层, "扫码登录.py"))
        and os.path.isfile(os.path.join(本层, "扫码登录.mjs")),
        "扫码登录两件套餐在（.py 管配置与验活，.mjs 管浏览器那一段）")
-    说("userDataDir" in open(os.path.join(本层, "扫码登录.mjs"), encoding="utf-8").read(),
+    # 起浏览器那几格现在统一在 找浏览器.mjs 里拼（扫码 / 发私信 / 认人共用一份），
+    # 所以 userDataDir 在那里 —— 判据还是「固定 profile」，不是「写在哪个文件」。
+    说("userDataDir" in open(os.path.join(本层, "找浏览器.mjs"), encoding="utf-8").read(),
        "浏览器资料目录固定（固定 profile = 设备指纹稳定，登录态正本就是它）")
 
     # 写回 cookie：只换 cookie: 段，手写注释一个字节不动
@@ -359,6 +361,42 @@ def 测发送路():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+# ---------------------------------------------------------------- ⑦ 用哪个浏览器
+def 测浏览器():
+    """用户原话：「你有病啊，一直开谷歌浏览器，有系统浏览器不用用谷歌浏览器」。
+
+    这条钉住两件事：① 挑浏览器的那份小模块真能在这台机器上挑到**系统**那份；
+    ② 两份脚本都走它，不许偷偷回到 `puppeteer.launch()` 直接开自带 Chromium。
+    """
+    print("\n== ⑦ 用哪个浏览器")
+    import subprocess as sp
+    本 = os.path.dirname(os.path.abspath(__file__))
+    说(os.path.isfile(os.path.join(本, "找浏览器.mjs")),
+       "找浏览器.mjs 在（系统浏览器优先，找不到才退 puppeteer 自带那份）")
+    for 名 in ("扫码登录.mjs", "浏览器桥.mjs"):
+        文 = open(os.path.join(本, 名), encoding="utf-8").read()
+        说("找浏览器.mjs" in 文 and "启动选项(" in 文,
+           "%s 走 启动选项()（不自己 puppeteer.launch 裸开）" % 名)
+    node = 扫码登录.找node()
+    if not node:
+        说(False, "这台机器上没有 node，跳不过去就只能说清（下面两条不算数）")
+        return
+    脚本 = "import('./找浏览器.mjs').then(m=>{const r=m.找浏览器();" \
+           "console.log(JSON.stringify(r))})"
+    try:
+        出 = sp.run([node, "-e", 脚本], cwd=本, capture_output=True, timeout=20)
+        挑 = json.loads(出.stdout.decode("utf-8", "replace")
+                       [出.stdout.decode("utf-8", "replace").find("{"):] or "{}")
+    except Exception as e:                                   # noqa: BLE001
+        挑 = {}
+        说(False, "挑浏览器那一步跑不起来：%s" % e)
+    路 = str(挑.get("路径") or "")
+    说(路 and "puppeteer" not in 路,
+       "这台机器上挑到的是**系统**浏览器，不是 puppeteer 自带那份：%s" % (路 or "（空）"))
+    说(os.path.isfile(os.path.join(本, "找浏览器.mjs")),
+       "挑不到系统浏览器时会退回 puppeteer 那份（而不是直接报错不干活）")
+
+
 def main():
     测协议()
     测没登录()
@@ -366,6 +404,7 @@ def main():
     测注册()
     测登录()
     测发送路()
+    测浏览器()
     print("\n结果：%s" % ("全过" if not 坏 else "有 %d 项没过" % 坏))
     return 0 if not 坏 else 1
 

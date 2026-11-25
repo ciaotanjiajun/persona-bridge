@@ -18,6 +18,8 @@
 import importlib.util
 import json
 import os
+import secrets
+import shutil
 import subprocess
 import threading
 import time
@@ -187,6 +189,101 @@ def _写app凭据(平台, uin, 结):
         json.dump(值, f, ensure_ascii=False, indent=1)
     os.replace(临时, 路)
     return 路
+
+
+# ---------------------------------------------------------------- 浏览器扫码（抖音）
+# 抖音的登录态正本是**一份浏览器资料目录**（见 连接/抖音/协议层/扫码登录.py 的文件头），
+# 所以面板这边没有「取一张码回来画」这回事：要真开一个窗口，人拿手机扫。
+# 于是这里是个**任务**：点一下 → 起进程（窗口弹出来）→ 前端轮询任务状态。
+#
+# 为什么不把 抖音/协议层/扫码登录.py import 进来：它 `import 私信`、`import 登录`，
+# 而哔哩哔哩/抖音两个平台各有一份同名的 私信.py —— 谁先被 import 进 sys.modules，
+# 后一个就静悄悄拿到错的那份（B 站那份没有 网页请求/COMMON）。这种错不报错、只出错数，
+# 排查起来要命。所以走**子进程**：各自一个解释器，互不污染。
+_扫码任务 = {}
+_扫码锁 = threading.Lock()
+_扫码等秒 = 300
+
+
+def _扫码脚本(平台="抖音"):
+    return os.path.join(层路径.连接(平台), "协议层", "扫码登录.py")
+
+
+def _扫码记(任务, **改):
+    with _扫码锁:
+        条 = _扫码任务.setdefault(任务, {})
+        条.update(改)
+    return 条
+
+
+def _扫码读(任务):
+    with _扫码锁:
+        return dict(_扫码任务.get(任务) or {})
+
+
+def _抖音开扫(等秒=None):
+    """开一个扫码任务，返回 (任务号, 那一条)。**已经在等的那个直接复用** ——
+
+    复用不是省事：一份浏览器资料同时只能被一个浏览器打开，开第二个会回
+    「被占用」，人看到的就是「点了没反应」。所以宁可把已经开着的那个窗口指给他看。
+    """
+    等秒 = int(等秒 or _扫码等秒)
+    脚本 = _扫码脚本()
+    if not os.path.isfile(脚本):
+        raise RuntimeError("找不到 连接/抖音/协议层/扫码登录.py")
+    with _扫码锁:
+        for 旧号, 旧 in _扫码任务.items():
+            if 旧.get("状态") == "等待":
+                return 旧号, dict(旧)
+        任务 = "dy" + secrets.token_urlsafe(6).replace("-", "").replace("_", "")[:8]
+        _扫码任务[任务] = {"状态": "等待", "平台": "抖音",
+                         "说明": "系统浏览器窗口已经打开：用抖音 App 扫码（最长 %d 秒）" % 等秒,
+                         "开": time.time(), "资料": ""}
+
+    def 跑():
+        截图 = "/tmp/抖音登录页.png"
+        try:
+            结果 = subprocess.run(
+                [sys.executable, 脚本, "--试扫", "--等", str(等秒), "--截图", 截图],
+                capture_output=True, timeout=等秒 + 200)
+            文 = 结果.stdout.decode("utf-8", "replace")
+            答 = json.loads(文[文.find("{"):]) if "{" in 文 else {}
+        except subprocess.TimeoutExpired:
+            答 = {"ok": False, "说明": "浏览器那一步超时（%d 秒没回话）" % (等秒 + 200)}
+        except Exception as e:                             # noqa: BLE001
+            答 = {"ok": False, "说明": "起不来：%s: %s" % (type(e).__name__, e)}
+        if 答.get("ok") and 答.get("uid"):
+            _扫码记(任务, 状态="成功", 说明=答.get("说明") or "扫码成功",
+                   uid=str(答.get("uid") or ""), 昵称=答.get("昵称") or "",
+                   cookie=答.get("cookie") or {}, 资料=答.get("资料") or "")
+        else:
+            _扫码记(任务, 状态="失败", 说明=答.get("说明") or "没拿到登录态",
+                   截图=截图)
+
+    threading.Thread(target=跑, daemon=True, name="抖音扫码").start()
+    return 任务, _扫码读(任务)
+
+
+def _搬资料到号(资料, 账号目录):
+    """把「先登录、后建号」时那份临时资料目录搬到这个号名下。
+
+    为什么要搬：设备指纹就在这份目录里，搬过去**不用重扫**；留在 共享/ 下的话，
+    下一个人来扫会把上一个人的指纹覆盖掉（而且发私信/名片都要用这份 profile）。
+    目标里已经有一份就不动它 —— 那说明这个号以前登录过，别拿新的盖旧的。
+    """
+    目标 = os.path.join(账号目录, "浏览器资料")
+    if not 资料 or not os.path.isdir(资料):
+        return ""
+    if os.path.isdir(目标) and os.listdir(目标):
+        return 目标
+    os.makedirs(os.path.dirname(目标), exist_ok=True)
+    try:
+        shutil.move(资料, 目标)
+    except Exception:                                      # noqa: BLE001
+        # 跨设备时 shutil.move 会退化成拷贝+删除，也可能中途失败：
+        # 那就不搬，让调用方把「资料还在 共享/」照实说出来。
+        return ""
+    return 目标
 
 
 def _登录模块(平台):
@@ -621,6 +718,41 @@ def 网页(端口=0, 地址="", 开浏览器=True):
                 参 = _up.parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "")
                 key = (参.get("key") or [""])[0]
                 平台 = (参.get("平台") or ["哔哩哔哩"])[0]
+                if 平台 == "抖音":
+                    # 抖音那条路是「任务」不是「码」：查的是那个扫码进程现在到哪一步了。
+                    # 成功了就地建号并把这批登录态收进号里（窗口是我开的，我知道它是哪个号的）。
+                    任务 = (参.get("任务") or [""])[0]
+                    条 = _扫码读(任务)
+                    if not 条:
+                        return self._回(json.dumps({"ok": True, "状态": "已过期",
+                                                    "提示": "这个扫码任务不在了（面板重启过？）再点一次"},
+                                                   ensure_ascii=False))
+                    态 = 条.get("状态") or "等待"
+                    if 态 != "成功":
+                        return self._回(json.dumps(
+                            {"ok": True, "状态": 态, "提示": 条.get("说明") or ""},
+                            ensure_ascii=False, default=str))
+                    uin = str(条.get("uid") or "").strip()
+                    if not uin.isdigit():
+                        return self._回(json.dumps(
+                            {"ok": False, "message": "扫上了，但回来的 uid 不是数字：%r" % uin},
+                            ensure_ascii=False))
+                    新建 = ""
+                    if not 层路径.账号目录(uin):
+                        完 = 建账号(uin, "抖音", "off")
+                        新建 = "｜顺手建了号：抖音/%s（端口 %s）" % (uin, 完["端口"])
+                    目录 = 层路径.账号目录(uin)
+                    搬 = _搬资料到号(条.get("资料") or "", 目录)
+                    return self._回(json.dumps(
+                        {"ok": True, "状态": "成功", "uin": uin,
+                         "昵称": 条.get("昵称") or "",
+                         "cookie": 条.get("cookie") or {},
+                         "资料": 搬 or (条.get("资料") or ""),
+                         "提示": ("扫上了：「%s」（uid %s）%s｜浏览器资料已在 %s"
+                                  % (条.get("昵称") or "没名字", uin, 新建,
+                                     搬 or (条.get("资料") or "共享/抖音登录资料"))
+                                  + "｜按「写入这个号」把 cookie 落盘并起协议端")},
+                        ensure_ascii=False, default=str))
                 # 扫码只有一种：平板码（android_hd）。
                 # 2026-11-23 用户定「每种登录方式只留一种」：网页扫码只给 cookie，
                 # 平板码一次给 cookie **加** access_token（发分享卡要的那个），
@@ -783,6 +915,16 @@ def 网页(端口=0, 地址="", 开浏览器=True):
                 方式 = str(参.get("方式") or "").strip()
                 平台 = str(参.get("平台") or "哔哩哔哩").strip() or "哔哩哔哩"
                 try:
+                    # 抖音的登录态是一份**浏览器资料目录**，没有「取张码回来画」这回事：
+                    # 点一下就在桌面上开一个窗口，人自己扫。前端拿 任务 去 /api/login/qr 轮询。
+                    if 平台 == "抖音" and 方式 in ("扫码", "qr", "浏览器"):
+                        任务, 条 = _抖音开扫(参.get("等") or None)
+                        复用 = bool(条.get("开")) and (time.time() - float(条.get("开") or 0)) > 2
+                        return self._回(json.dumps(
+                            {"ok": True, "任务": 任务, "复用": 复用,
+                             "输出": ("桌面上那个抖音窗口还开着（系统浏览器），直接扫它"
+                                      if 复用 else "抖音窗口已经在系统浏览器里打开了：用抖音 App 扫一下"),
+                             "提示": 条.get("说明") or ""}, ensure_ascii=False))
                     模 = _登录模块(平台)
                     if 方式 == "tv":
                         # 平板扫码：产出 App 身份（access_token），不是 cookie。
@@ -795,10 +937,18 @@ def 网页(端口=0, 地址="", 开浏览器=True):
                              "图片": 模.二维码图(码["url"])}
                     elif 方式 == "cookie":
                         串 = 参.get("文本") or 参.get("cookie") or ""
+                        # 认哪一格是**这个平台自己的知识**：B 站要 SESSDATA，抖音要 sessionid。
+                        # 以前这里写死 SESSDATA，抖音粘一坨 sessionid 过来会被说成「没认出 SESSDATA」。
+                        要的 = {"哔哩哔哩": ("SESSDATA", "粘「SESSDATA=…; bili_jct=…」"
+                                            "或整条回调 URL 或只要 SESSDATA 那一段"),
+                                "抖音": ("sessionid", "粘「sessionid=…; ttwid=…」整串"
+                                        "（不过抖音建议直接扫码：它一次要用好几格，抄容易掉）")}
+                        if not (hasattr(模, "拆cookie串") and hasattr(模, "验登录态")):
+                            raise RuntimeError("%s 没有「粘一串 cookie」这条路，用扫码" % 平台)
+                        键, 提示 = 要的.get(平台, ("", ""))
                         cookie = 模.拆cookie串(串)
-                        if not cookie.get("SESSDATA"):
-                            raise RuntimeError("没认出 SESSDATA｜粘「SESSDATA=…; bili_jct=…」"
-                                               "或整条回调 URL 或只要 SESSDATA 那一段")
+                        if 键 and not cookie.get(键):
+                            raise RuntimeError("没认出 %s｜%s" % (键, 提示))
                         我 = 模.验登录态(cookie)
                         出 = {"ok": bool(我.get("登录")), "cookie": cookie,
                              "uin": str(我.get("uin") or cookie.get("DedeUserID") or ""),
