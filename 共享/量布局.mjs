@@ -139,7 +139,7 @@ const 页清单 = [
     页: ['page-ov', 'page-acc', 'page-dbg', 'page-log', 'page-ev', 'page-out', 'page-cfg'] },
   { 址: 'http://127.0.0.1:8100/', 名: '机器人', 标: 'B',
     页: ['page-ov', 'page-plat', 'page-chat', 'page-log', 'page-folk', 'page-ext',
-      'page-mem', 'page-mood', 'page-model', 'page-cfg'] },
+      'page-model', 'page-cfg'] },
 ];
 
 const 浏览器 = await puppeteer.launch({ headless: true, args: ['--no-sandbox'] });
