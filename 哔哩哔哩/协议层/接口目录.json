@@ -1,0 +1,349 @@
+{
+  "平台": "哔哩哔哩",
+  "协议": "私信（bili IM）→ OneBot 11",
+  "层": "协议层（纯 HTTP + cookie，无载荷层/宿主层）",
+  "参考实现": "~/Downloads/参考/PiliPlus-2.2.1 —— lib/http/msg.dart（读写拆开：读有、写整段注释掉了）、lib/utils/wbi_sign.dart（wbi 签名）；msg_type 枚举取自 lib/grpc/bilibili/im/type.pbenum.dart 的 MsgType",
+  "实测日期": "2026-11-23（前 8 条真打过；其余标「未实测」的是照参考实现 PiliPlus 的参数补的，等有机会再真打）",
+  "域名": {
+    "web": "api.bilibili.com",
+    "vc": "api.vc.bilibili.com",
+    "签名说明": "vc 那组接口全要 wts + w_rid；w_rid 的混音键从 nav 的 wbi_img 取，每天换一次"
+  },
+  "接口": [
+    {
+      "名": "nav",
+      "路径": "/x/web-interface/nav",
+      "方法": "GET",
+      "要": "cookie（SESSDATA）",
+      "给": "mid / uname / isLogin / wbi_img",
+      "实测": "code=0，isLogin=true，mid=200000001，uname=喵呜在b站",
+      "用途": "get_login_info；顺带拿 wbi 混音键"
+    },
+    {
+      "名": "finger/spi",
+      "路径": "/x/frontend/finger/spi",
+      "方法": "GET",
+      "要": "无",
+      "给": "buvid3 / buvid4",
+      "实测": "code=0；缺这两个时 acc/info 回 -352",
+      "用途": "补 cookie，降风控"
+    },
+    {
+      "名": "get_sessions",
+      "路径": "/session_svr/v1/session_svr/get_sessions",
+      "方法": "GET",
+      "要": "cookie + wbi 签名；参数 session_type(1 私聊/2 粉丝群) group_fold unfollow_fold sort_rule build mobi_app",
+      "给": "session_list[]：talker_id / session_type / unread_count / timestamp",
+      "实测": "code=0；不带 cookie 回 -101（说明签名被接受；签名错是 -352）",
+      "用途": "轮询扫描，判断哪个会话有新消息"
+    },
+    {
+      "名": "fetch_session_msgs",
+      "路径": "/svr_sync/v1/svr_sync/fetch_session_msgs",
+      "方法": "GET",
+      "要": "cookie + wbi 签名；参数 talker_id session_type size sender_device_id build mobi_app web_location",
+      "给": "messages[] / has_more / min_seqno / max_seqno；每条含 sender_uid receiver_type receiver_id msg_type content msg_seqno timestamp msg_key msg_status",
+      "实测": "code=0；msg_type=10 是系统通知，content={\"title\",\"text\",\"jump_url\"}",
+      "用途": "收消息（拉式）"
+    },
+    {
+      "名": "update_ack",
+      "路径": "/session_svr/v1/session_svr/update_ack",
+      "方法": "GET（参数在 query，带 wbi）",
+      "要": "cookie；csrf 给空串也过（实测 code=0）",
+      "给": "空",
+      "实测": "code=0",
+      "用途": "标已读（不标的话手机端一直红点）"
+    },
+    {
+      "名": "send_msg",
+      "路径": "/web_im/v1/web_im/send_msg",
+      "方法": "POST 表单（msg[...] 前缀）+ 路径上挂 w_sender_uid/w_receiver_id/w_dev_id/w_rid/wts",
+      "要": "cookie + csrf（bili_jct）+ wbi",
+      "给": "msg_key",
+      "实测": "csrf 空 → -111 CSRF 校验失败；补上 bili_jct 后 code=0，拿到 msg_key=7711079138522107781",
+      "用途": "发私信 / 发群消息（receiver_type=2）"
+    },
+    {
+      "名": "user/cards",
+      "路径": "/account/v1/user/cards",
+      "方法": "GET",
+      "要": "cookie；参数 uids（逗号分隔）",
+      "给": "现在返回的是**数组** [{\"uid\",\"name\",\"face\"}]（老版是 {uid: card}，两种都做了兼容）",
+      "实测": "code=0；uid 1 = bishi",
+      "用途": "会话里不带昵称，靠它现查"
+    },
+    {
+      "名": "relation/followings",
+      "路径": "/x/relation/followings",
+      "方法": "GET",
+      "要": "cookie；参数 vmid pn ps order order_type",
+      "给": "list[]：mid / uname / face",
+      "实测": "该号关注为 0，返回空列表（接口本身 code=0）",
+      "用途": "get_friend_list（B 站没有好友，互关最接近）"
+    },
+    {
+      "名": "single_unread",
+      "路径": "/session_svr/v1/session_svr/single_unread",
+      "方法": "GET",
+      "要": "cookie；参数 unread_type=0 show_unfollow_list show_folder_list build mobi_app web_location=333.1365（不用 wbi）",
+      "给": "follow_unread / unfollow_unread / dustbin_unread …",
+      "实测": "未实测（参数照 PiliPlus MsgHttp.msgUnread）",
+      "用途": "get_unread_count（机器人想知道有没有人找它）"
+    },
+    {
+      "名": "im/user_infos",
+      "路径": "/x/im/user_infos",
+      "方法": "GET",
+      "要": "cookie；参数 uids（逗号分隔）build mobi_app csrf_token csrf",
+      "给": "[{mid,name,face,sign,vip,pendant,official}]",
+      "实测": "未实测（参数照 PiliPlus MsgHttp.imUserInfos）",
+      "用途": "get_stranger_info：比 user/cards 多签名/会员/认证"
+    },
+    {
+      "名": "get_session_ss",
+      "路径": "/link_setting/v1/link_setting/get_session_ss",
+      "方法": "GET",
+      "要": "cookie；talker_uid build mobi_app csrf_token csrf",
+      "给": "follow_status（0 未关注 / 2 已关注 / 6 互关）/ push_setting / show_push_setting",
+      "实测": "未实测",
+      "用途": "这个会话的关注与推送设置"
+    },
+    {
+      "名": "set_push_ss",
+      "路径": "/link_setting/v1/link_setting/set_push_ss",
+      "方法": "POST 表单 + csrf",
+      "要": "setting 1/0 talker_uid",
+      "给": "空",
+      "实测": "未实测",
+      "用途": "bili_set_push"
+    },
+    {
+      "名": "set_msg_dnd",
+      "路径": "/link_setting/v1/link_setting/set_msg_dnd",
+      "方法": "POST 表单 + csrf",
+      "要": "uid dnd_uid setting 1/0",
+      "给": "空",
+      "实测": "未实测",
+      "用途": "bili_set_dnd（消息免打扰）"
+    },
+    {
+      "名": "set_top",
+      "路径": "/session_svr/v1/session_svr/set_top",
+      "方法": "POST 表单 + wbi + csrf",
+      "要": "talker_id session_type=1 op_type 1 置顶 / 0 取消",
+      "给": "空",
+      "实测": "未实测（参数照 PiliPlus MsgHttp.setTop）",
+      "用途": "bili_set_top"
+    },
+    {
+      "名": "remove_session",
+      "路径": "/session_svr/v1/session_svr/remove_session",
+      "方法": "POST 表单 + wbi + csrf",
+      "要": "talker_id session_type=1",
+      "给": "空",
+      "实测": "未实测（参数照 PiliPlus MsgHttp.removeMsg）",
+      "用途": "bili_remove_session（只清自己这边的列表）"
+    },
+    {
+      "名": "upload_bfs",
+      "路径": "api.bilibili.com/x/dynamic/feed/draw/upload_bfs",
+      "方法": "POST multipart",
+      "要": "file_up（文件）+ biz=im + category + csrf",
+      "给": "image_url / image_width / image_height / img_size",
+      "实测": "未实测（参数照 PiliPlus MsgHttp.uploadBfs，私信页面传 biz='im'）",
+      "用途": "发图第一步：图必须先在 B 站自己域名下"
+    },
+    {
+      "名": "send_msg(图片)",
+      "路径": "/web_im/v1/web_im/send_msg",
+      "方法": "同发文本",
+      "要": "msg[msg_type]=2；msg[content]={\"url\",\"width\",\"height\",\"imageType\",\"original\":1,\"size\"}",
+      "给": "msg_key",
+      "实测": "未实测",
+      "用途": "发图第二步"
+    },
+    {
+      "名": "send_msg(撤回)",
+      "路径": "/web_im/v1/web_im/send_msg",
+      "方法": "同发文本",
+      "要": "msg[msg_type]=5（DRAW_BACK）；msg[content] **就是 msg_key 本身**，不是 JSON",
+      "给": "msg_key",
+      "实测": "未实测（形状照 PiliPlus whisper_detail：message=msgKey + msgType=DRAW_BACK）",
+      "用途": "delete_msg 撤回；B 站只让撤自己的"
+    }
+  ],
+  "错误码": {
+    "0": "成功",
+    "-101": "账号未登录 —— cookie 过期（签名是对的）",
+    "-111": "CSRF 校验失败 —— 缺 bili_jct",
+    "-352": "风控校验失败 —— 签名错 / 缺 buvid3 / 参数不全",
+    "-412": "请求被拦截 —— 频率或指纹异常，退避",
+    "-509": "请求过于频繁",
+    "21041": "消息已超期，不能撤回 —— 撤回只有 2 分钟窗口"
+  },
+  "msg_type": {
+    "1": "文本 content={\"content\"}",
+    "2": "图片 content={\"url\",\"width\",\"height\"}",
+    "3": "语音（只给链接，不转码）",
+    "4": "分享",
+    "5": "撤回 DRAW_BACK（content=msg_key）",
+    "6": "自定表情（表情包）",
+    "7": "分享 v2",
+    "8": "系统撤回提示（不投递）",
+    "9": "小程序（不投递）",
+    "10": "系统通知（不投递）",
+    "11": "视频卡",
+    "12": "专栏卡",
+    "13": "图文卡",
+    "14": "通用分享卡",
+    "15": "文本分享",
+    "18": "提示条（不投递）",
+    "19": "GPT 消息（当普通文本）",
+    "50": "业务消息（不投递）",
+    "51": "修改消息（不投递）",
+    "101-107": "群成员/状态/动态/列表/资料/角色变动（不投递）",
+    "118": "免打扰提醒（不投递）",
+    "来源": "PiliPlus lib/grpc/bilibili/im/type.pbenum.dart 的 MsgType —— 网页里散着的数字表是错的（旧表把 5 当分享卡、7 当表情、12 当语音）",
+    "备注": "没见过的值一律丢掉并记日志，不瞎猜"
+  },
+  "轮询建议": {
+    "get_sessions": "8 秒一次（默认）；3 秒以下不建议，api.vc 对频率敏感",
+    "fetch_session_msgs": "只对有未读的会话拉，size=20~50",
+    "退避": "撞 -352/-412/-509 时按 1.6 倍退避，上限 120 秒"
+  },
+  "做不到": {
+    "粉丝群成员表": "网页端没有开放接口；app 走 gRPC bilibili.app.im，要 app 签名（access_key+appkey+sign）",
+    "发语音": "要 B 站认可的音频存储与转码，本版不做（can_send_record 回 false）",
+    "get_cookies": "等于把 SESSDATA 明文进回包和日志；只提供 get_csrf_token",
+    "历史翻页": "fetch_session_msgs 的 end_seqno 未验，现在只拉最近一批（≤50）",
+    "播放视频": "要 player/wbi/playurl + 解析 DASH 流；机器人不看画面，纯播放没意义，「刷」到 推荐/搜索/详情 为止"
+  },
+  "视频接口": [
+    {
+      "名": "view",
+      "路径": "/x/web-interface/view?bvid=",
+      "方法": "GET，cookie（**不用 wbi**）",
+      "给": "aid bvid title desc pic owner{dmid,name} duration pages tname pubdate stat{view,danmaku,reply,favorite,coin,share,like}",
+      "实测": "✅ code=0",
+      "用途": "bili_video_info；也是 取号() 把 BV 换 aid 的地方"
+    },
+    {
+      "名": "archive/relation",
+      "路径": "/x/web-interface/archive/relation",
+      "方法": "GET，cookie；aid（+bvid）",
+      "给": "{attention, like, coin, favorite, dislike}",
+      "实测": "✅ code=0",
+      "用途": "「我赞过/币过/藏过没」"
+    },
+    {
+      "名": "fav/folder created/list-all",
+      "路径": "/x/v3/fav/folder/created/list-all",
+      "方法": "GET，cookie；up_mid",
+      "给": "list[{id,title,media_count}]",
+      "实测": "✅ code=0",
+      "用途": "收藏要指名放哪个夹子"
+    },
+    {
+      "名": "ranking/v2",
+      "路径": "/x/web-interface/ranking/v2",
+      "方法": "GET，cookie；rid type=all",
+      "给": "list[{bvid,aid,title,owner,stat}]",
+      "实测": "✅ code=0（100 条）",
+      "用途": "bili_popular"
+    },
+    {
+      "名": "rcmd",
+      "路径": "/x/web-interface/wbi/index/top/feed/rcmd",
+      "方法": "GET，cookie + **wbi**；version feed_version=V8 homepage_ver ps fresh_idx brush fresh_type=4",
+      "给": "item[]（goto=av 才是视频，广告/直播要滤）",
+      "实测": "✅ code=0",
+      "用途": "bili_recommend（刷首页）"
+    },
+    {
+      "名": "search/type",
+      "路径": "/x/web-interface/wbi/search/type",
+      "方法": "GET，cookie + **wbi**；search_type=video keyword page",
+      "给": "result[{bvid,aid,title,author,duration,play}]（title 里有 <em> 高亮要剥）",
+      "实测": "✅ code=0",
+      "用途": "bili_search"
+    },
+    {
+      "名": "archive/like",
+      "路径": "/x/web-interface/archive/like",
+      "方法": "POST 表单 + csrf；aid like=1 点 / 2 取消",
+      "给": "空",
+      "实测": "✅ 实测（点→true，取消→false）",
+      "用途": "bili_like（web 端；PiliPlus 用的是 app 端，cookie 登录用不了）"
+    },
+    {
+      "名": "coin/add",
+      "路径": "/x/web-interface/coin/add",
+      "方法": "POST 表单 + csrf；aid multiply(1~2) select_like",
+      "给": "空",
+      "实测": "✅ 实测 1 枚（coin:1，不退）",
+      "用途": "bili_coin"
+    },
+    {
+      "名": "archive/like/triple",
+      "路径": "/x/web-interface/archive/like/triple",
+      "方法": "POST 表单 + csrf；aid eab_x=2 ramval=0 source=web_normal ga=1 spmid statistics",
+      "给": "data（B 站回的各子动作结果）",
+      "实测": "⏳ 没点（会再花币）；四个子动作已各自验过",
+      "用途": "bili_triple 一键三连（赞+币+藏+分享）"
+    },
+    {
+      "名": "fav/resource/deal",
+      "路径": "/x/v3/fav/resource/deal",
+      "方法": "POST 表单 + csrf；rid=aid type=2 add_media_ids / del_media_ids",
+      "给": "空",
+      "实测": "✅ 实测（藏→true，取消→false；取消也要夹子 id）",
+      "用途": "bili_fav 收藏/取消"
+    },
+    {
+      "名": "share/add",
+      "路径": "/x/web-interface/share/add",
+      "方法": "POST 表单 + csrf；aid",
+      "给": "空",
+      "实测": "⏳ 没点（分享数 +1 撤不回）",
+      "用途": "bili_share（只把分享数 +1，不发给任何人）"
+    },
+    {
+      "名": "reply/add",
+      "路径": "/x/v2/reply/add",
+      "方法": "POST 表单 + csrf；oid=aid type=1 message plat=1（root/parent 回楼中楼）",
+      "给": "data.reply{rpid,like,…}",
+      "实测": "✅ 实测，rpid=324852985232",
+      "用途": "bili_comment"
+    },
+    {
+      "名": "send_msg(视频卡)",
+      "路径": "/web_im/v1/web_im/send_msg",
+      "方法": "同发文本；msg[msg_type]=7（SHARE_V2）",
+      "给": "（卡片此路不通）退路返回文案那条的 msg_key",
+      "实测": "⛔ web 端 -400（试过 6 种 msg_type × 多种参数组合），卡片只能 app 端 gRPC。退路：先试卡片，-400 就发「封面图 + 文案」，回包 data.方式 写清走哪条",
+      "用途": "bili_send_video —— 「把视频分享给她」就是这条"
+    },
+    {
+      "名": "reply/del",
+      "路径": "/x/v2/reply/del",
+      "方法": "POST 表单 + csrf；oid=aid type=1 rpid",
+      "给": "空",
+      "实测": "✅ 实测（删完再拉评论区确实没了）",
+      "用途": "bili_comment_del（删自己发的评论 —— 测评论时不怕留痕）"
+    }
+  ],
+  "视频卡content": {
+    "形状": "{\"id\": aid, \"title\", \"headline\", \"source\": 5, \"thumb\", \"author\", \"author_id\"}",
+    "source": "1 小视频 / 2 相簿 / 3 纯文字 / 4 直播 / 5 视频 / 6 专栏 / 7 番剧 / 11 动态",
+    "msg_type": "source 是数字 → 7（SHARE_V2）；source 是字符串 → 14（通用分享卡）",
+    "来源": "PiliPlus lib/pages/video/introduction/ugc/controller.dart 的「分享至消息」"
+  },
+  "app端vs web端": "PiliPlus 登录页那句「使用 app 端 api 的功能将不可用」说的是：app 端接口要 access_key + appkey + sign，cookie 登录凑不出来。它把点赞/投币换到了 app.bilibili.com，所以那条路 cookie 走不通。本项目一律走 web 端（api.bilibili.com），cookie + csrf 就够 —— 视频这套全部可用。唯一只能 app 的是 IM 的 gRPC（群成员表那类）。",
+  "验证工具": {
+    "实验/自测_动作.py": "离线跑全部动作分派 + URL/表单拼法 + msg_type 映射 + 轮询游标 + 视频那一组；不发一个包（2026-11-23：70 条全过）",
+    "实验/验接口.py": "用协议层真打新接口；只读默认全跑，写操作要 --发/--发图/--撤回/--置顶/--删会话 点名",
+    "实验/探针.py": "自带第二份 wbi 实现，专门交叉验证签名算法（只读为主）"
+  },
+  "msg_type_发送限制": "web 的 web_im/v1/web_im/send_msg 只放行 msg_type=1（文本）/2（图）/5（撤回）。4/6/7/8/9/11/14（分享卡、表情、小程序、视频卡…）一律 -400 —— 卡片是 app 端专有（gRPC + app 签名）。实测矩阵见 接口实测.md 的「分享是一张卡片」那一节。"
+}

@@ -1,0 +1,1603 @@
+{
+ "版本": 1,
+ "说明": [
+  "通用接口目录 —— 随通用包走，不随机器变。",
+  "理由：QQ 的 NT 接口面（NodeIKernel*Service 的方法名、trpc serviceCmd 名、protobuf 字段号）",
+  "来自同一份 C++ 源码，Windows / Linux、x64 / arm64 都是同一套名字。变的只是「这台机器上",
+  "这个符号在哪个地址、这个版本有没有」。所以：名字进通用包，地址与可用性现场生成。",
+  "确认度只有「实证」的才会被协议端真正执行；其余一律如实返回 1404，不假装成功。",
+  "发包 = 向 QQ 发消息（sendRequest），是机器人说话的前提，必须做；此前误记为「不做」是沟通误会，已撤销。"
+ ],
+ "通路": {
+  "local": "协议端自己就能答，不碰 QQ",
+  "jsapi": "QQ 进程内 N-API：NodeIKernel*Service 的方法，由我们的 JS 桥调用（方法名跨平台一致）",
+  "trpc": "QQ 进程内 trpc serviceCmd 字符串请求（本机 wrapper.node .rodata 实测 185 条）",
+  "qzone": "Qzone 网页侧 HTTP（cookie + gtk），不经过注入，与协议载荷层无关"
+ },
+ "动作": {
+  "get_version": {
+   "类别": "状态",
+   "通路": "local",
+   "确认度": "实证",
+   "说明": "协议端自身版本"
+  },
+  "get_login_info": {
+   "类别": "状态",
+   "通路": "local",
+   "确认度": "实证",
+   "说明": "从载荷上报的 loginState 读，不查 QQ"
+  },
+  "get_status": {
+   "类别": "状态",
+   "通路": "local",
+   "确认度": "实证"
+  },
+  "get_account_list": {
+   "类别": "账号",
+   "通路": "local",
+   "确认度": "实证",
+   "说明": "列 协议原生/账号/<标签>/ 下所有号：端口/运行时/QQ配置/投递，带实时「在跑」「在线」——在跑＝/proc 里真有这个配置根的 QQ 主进程，在线＝载荷上报的登录态"
+  },
+  "logout": {
+   "类别": "账号",
+   "通路": "local",
+   "确认度": "实证",
+   "参数": [
+    "account",
+    "forget"
+   ],
+   "说明": "把这个号的 QQ 退干净后回 ok：resetLoginInfo 清记住的密码 → SIGTERM 主进程（QQ 自己向服务端注销）→ 等不到才 SIGKILL → 复核进程真没了才回 ok。单实例 QQ 下「旧的不退新的登不上同一个号」，恢复登录前先走这个，别直接 kill"
+  },
+  "send_private_msg": {
+   "类别": "发送",
+   "通路": "trpc",
+   "参数": [
+    "user_id",
+    "message"
+   ],
+   "确认度": "实证",
+   "说明": "走我们自己的请求构造器 编解码/消息构造.py（字段号取自 SnowLuma 编码函数）；群/私聊靠 routingHead 区分",
+   "证据": "NT API 面里存在 NodeIKernelMsgService（303 个方法），sendMsg 为其中主力方法，方法名待本机绑定确认",
+   "命令": "MessageSvc.PbSendMsg",
+   "免绑定": true
+  },
+  "send_group_msg": {
+   "类别": "发送",
+   "通路": "trpc",
+   "参数": [
+    "group_id",
+    "message"
+   ],
+   "确认度": "实证",
+   "命令": "MessageSvc.PbSendMsg",
+   "免绑定": true,
+   "说明": "走我们自己的请求构造器 编解码/消息构造.py（字段号取自 SnowLuma 编码函数）；群/私聊靠 routingHead 区分"
+  },
+  "send_msg": {
+   "类别": "发送",
+   "通路": "trpc",
+   "参数": [
+    "message_type",
+    "user_id",
+    "group_id",
+    "message"
+   ],
+   "确认度": "实证",
+   "命令": "MessageSvc.PbSendMsg",
+   "免绑定": true,
+   "说明": "走我们自己的请求构造器 编解码/消息构造.py（字段号取自 SnowLuma 编码函数）；群/私聊靠 routingHead 区分"
+  },
+  "get_msg": {
+   "类别": "查询",
+   "通路": "trpc",
+   "确认度": "待验证",
+   "命令": "SsoGetGroupMsg（群）/ SsoGetC2cMsg（私聊）",
+   "免绑定": true,
+   "参数": [
+    "message_id"
+   ],
+   "说明": "按 message_id 取单条：先用本地索引翻成 (群号/对方, 序号)，再拉那一小段；索引里没有就回 1404（重启会清索引）"
+  },
+  "delete_msg": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "trpc.msg.msg_svc.MsgService.SsoGroupRecallMsg",
+   "参数": [
+    "message_id"
+   ],
+   "确认度": "实证",
+   "免绑定": true,
+   "说明": "群撤回：群号+序号；私聊撤回：C2CRecallRequest{1 type=1, 3 targetUid, 4 info{1 clientSequence,2 random,3 msgId=0x1000000<<32|random,4 timestamp,5=0,6 会话序号}, 5 settings{1:0,2:0}, 6=0}。成败看回包体（#1 result / #2 说明），别只看 MSF error_code —— 它永远 0。2026-11-21 实测通过"
+  },
+  "get_group_msg_history": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "trpc.msg.register_proxy.RegisterProxy.SsoGetGroupMsg",
+   "参数": [
+    "group_id",
+    "message_seq",
+    "count"
+   ],
+   "确认度": "实证",
+   "免绑定": true,
+   "说明": "拉群历史 SsoGetGroupMsg，应答外层 #3{3:群号,4:起,5:止,6:消息(重复)}；已实测取回真实消息"
+  },
+  "get_friend_list": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0xfd4_1",
+   "确认度": "实证",
+   "免绑定": true,
+   "说明": "0xfd4_1；0xfd4_1 传 #2 friendCount 即回明文（repeated 必须非 packed）（此前误记为「响应加密」）"
+  },
+  "get_group_list": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0xfe5_2",
+   "确认度": "实证",
+   "免绑定": true,
+   "说明": "0xfe5_2 要带 config1/config2/config3 那张开关表（33+8+2 个 bool 置 1），空体只回 120261000；回包 #2 是群条目（#3 群号、#4 群资料、#5 备注）（2026-11-19 复验）"
+  },
+  "get_group_member_list": {
+   "类别": "查询",
+   "通路": "jsapi",
+   "服务": "NodeIKernelGroupService",
+   "方法": "getAllMemberList",
+   "参数": [
+    "group_id"
+   ],
+   "确认度": "实证",
+   "说明": "0xfe7_3 实测 304 条成员，含 uid/名片/等级/入群时间（2026-11-19 复验）"
+  },
+  "get_group_member_info": {
+   "类别": "查询",
+   "通路": "jsapi",
+   "服务": "NodeIKernelGroupService",
+   "方法": "getAllMemberList",
+   "参数": [
+    "group_id",
+    "user_id"
+   ],
+   "确认度": "待确认",
+   "说明": "同上；本机另有 getAllMemberListV2"
+  },
+  "get_stranger_info": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0xfe1_2",
+   "确认度": "实证",
+   "免绑定": true,
+   "说明": "0xfe1_2 用 **uid 形态**（#1 写字节串）才回数据；uin 形态回 316。属性码：20002 昵称/103 备注/102 签名/101 头像/20009 性别/20037 年龄/105 等级/20031 生日/27394 QID（2026-11-19 复验）"
+  },
+  "get_like_list": {
+   "类别": "查询",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0xfd5_13",
+   "免绑定": true,
+   "确认度": "待验证",
+   "参数": [
+    "user_id",
+    "start",
+    "count"
+   ],
+   "说明": "名片点赞列表：谁给我点过赞。体同 get_profile_like，回包按天分桶，这里摊平成 [{user_id, uid, times, time, date, nickname}]"
+  },
+  "post_qzone_feed": {
+   "类别": "社交",
+   "通路": "qzone",
+   "确认度": "实证",
+   "说明": "发说说（动态）走 Qzone 网页接口，不经过 NT 注入，也不需要 JS 桥（2026-11-20 实证：0x102a_1 clientKey → 0x102a_0 p_skey → bkn → emotion_cgi_publish_v6）",
+   "证据": "本机 185 条 trpc 命令里没有 feed/zone 发帖项，但数据段里有 GetFeedLikeUserList 等 feed 点赞相关名字；发说说本身仍走 Qzone HTTP，未确认"
+  },
+  "set_group_ban": {
+   "类别": "群管",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x1253_1",
+   "参数": [
+    "group_id",
+    "user_id",
+    "duration"
+   ],
+   "确认度": "实证",
+   "说明": "0x1253_1 实测：禁言 120s → 回读 shut_up_timestamp=now+119；解禁 → 0（2026-11-20 群主身份复测）",
+   "免绑定": true
+  },
+  "set_group_kick": {
+   "类别": "群管",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x8a0_1",
+   "参数": [
+    "group_id",
+    "user_id",
+    "reject_add_request"
+   ],
+   "确认度": "实证",
+   "说明": "0x8a0_1 实测：踢第三方机器人 3889045760 → 成员 39→38，回读确认目标已不在。注意：①目标要 uid，兜底链是 缓存→群成员表→0xfe1_2 profile；②踢群主服务端也回 #3=0 但不生效，必须回读",
+   "免绑定": true
+  },
+  "set_group_card": {
+   "类别": "群管",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x8fc_3",
+   "参数": [
+    "group_id",
+    "user_id",
+    "card"
+   ],
+   "确认度": "实证",
+   "说明": "0x8fc_3 实测：设成「伊蕾娜」→ 回读确认；**清空名片要显式发空串**（用 _字节 会被吞掉，回 1007）→ 回读 card=\"\"",
+   "免绑定": true
+  },
+  "set_group_name": {
+   "类别": "群管",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x89a_15",
+   "参数": [
+    "group_id",
+    "group_name"
+   ],
+   "确认度": "实证",
+   "说明": "0x89a_15 实测：改成「78物业·测试」→ 回读确认已变 → 改回「78物业」（之前 1328 是没管理员）（2026-11-20 复测）",
+   "免绑定": true
+  },
+  "set_group_admin": {
+   "类别": "群管",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x1096_1",
+   "参数": [
+    "group_id",
+    "user_id",
+    "enable"
+   ],
+   "确认度": "实证",
+   "免绑定": true,
+   "说明": "0x1096_1 实测：设管理员 → 回读 role=admin → 再取消 → role=member（净变化为零）（2026-11-20 群主身份复测）"
+  },
+  "send_poke": {
+   "类别": "社交",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0xed3_1",
+   "参数": [
+    "user_id",
+    "group_id"
+   ],
+   "确认度": "实证",
+   "免绑定": true,
+   "说明": "戳一戳 0xed3_1，body{1:uin, 2:groupUin, 5:friendUin, 6:ext}；群戳/私聊戳都 errorCode=0"
+  },
+  "send_like": {
+   "类别": "社交",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x7e5_104",
+   "参数": [
+    "user_id",
+    "times"
+   ],
+   "确认度": "实证",
+   "免绑定": true,
+   "说明": "点赞，SendLike command=2021 subCommand=104，需要 uid（不是 uin）"
+  },
+  "set_self_longnick": {
+   "类别": "资料",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x112a_2",
+   "参数": [
+    "longNick"
+   ],
+   "确认度": "实证",
+   "免绑定": true,
+   "说明": "改个性签名/资料，Oidb 0x112a_2，tag=102 是签名（取自 NotRainMeow 的 SetSelfLongNick）"
+  },
+  "set_signature": {
+   "类别": "资料",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x112a_2",
+   "参数": [
+    "signature"
+   ],
+   "确认度": "实证",
+   "免绑定": true,
+   "说明": "兼容名：机器人代码里用的是 set_signature，实际同一接口"
+  },
+  "set_group_whole_ban": {
+   "类别": "群管",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x89a_0",
+   "参数": [
+    "group_id",
+    "enable"
+   ],
+   "确认度": "实证",
+   "说明": "0x89a_0 实测可开可关；**关必须显式写 state=0**（用 _变长 会整条不发，回 ok 但没生效）。状态可从群列表「信息 #10」(开=0xFFFFFFFF) 回读（2026-11-20 群主复测）",
+   "免绑定": true
+  },
+  "set_input_status": {
+   "类别": "群管",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0xcd4_1",
+   "参数": [
+    "user_id",
+    "event_type"
+   ],
+   "确认度": "实证",
+   "说明": "发「正在输入」，SetInputStatus 0xcd4_1，body={1:{1:uid,2:chatType,3:eventType}}（外层那层 reqBody 不能省）",
+   "免绑定": true
+  },
+  "group_poke": {
+   "类别": "社交",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0xed3_1",
+   "参数": [
+    "group_id",
+    "user_id"
+   ],
+   "确认度": "实证",
+   "免绑定": true,
+   "说明": "群戳一戳，和 send_poke 同一个 Oidb（0xed3_1），只是名字不同（字段号 5/6，实测 errorCode=0）"
+  },
+  "friend_poke": {
+   "类别": "社交",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0xed3_1",
+   "参数": [
+    "user_id"
+   ],
+   "确认度": "实证",
+   "免绑定": true,
+   "说明": "私聊戳一戳，同上（字段号 5/6，实测 errorCode=0）"
+  },
+  "set_friend_add_request": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0xb5d_44",
+   "参数": [
+    "user_id",
+    "approve",
+    "flag"
+   ],
+   "确认度": "待验证",
+   "免绑定": true,
+   "说明": "同意/拒绝好友申请，HandleFriendRequest{1:accept(3同意/5拒绝),2:targetUid}；需要 uid"
+  },
+  "get_doubt_friends_add_request": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0xd69_0",
+   "参数": [
+    "count"
+   ],
+   "确认度": "待验证",
+   "免绑定": true,
+   "说明": "0xd69_0 空体回业务码 0（服务端拒绝，**不是加密**：应答的 #4 本来就是空的，那 700 多字节全是 trpc-sso 安全信封 + 附件，每个回包都有）；按接口语义补对请求体后再验"
+  },
+  "set_doubt_friends_add_request": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0xd72_0",
+   "参数": [
+    "flag",
+    "approve"
+   ],
+   "确认度": "待确认",
+   "免绑定": true,
+   "说明": "0xd72_0/0xd69_0 组包完成；同族的应答是加密的，先不保证"
+  },
+  "get_group_member_list_raw": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0xfe7_3",
+   "参数": [
+    "group_id"
+   ],
+   "确认度": "实证",
+   "免绑定": true,
+   "说明": "0xfe7_3 同上游（2026-11-19 复验）"
+  },
+  "set_group_add_request": {
+   "类别": "群管",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x10c8_1",
+   "参数": [
+    "group_id",
+    "sequence",
+    "approve",
+    "type",
+    "reason"
+   ],
+   "确认度": "待验证",
+   "免绑定": true,
+   "说明": "处理入群/邀请申请，SetGroupNotification{1:operate(1接受/2拒绝),2:{1:seq,2:type,3:群号,4:理由}}；cmd 待确认"
+  },
+  "get_image": {
+   "类别": "操作",
+   "通路": "local",
+   "参数": [
+    "file"
+   ],
+   "确认度": "实证",
+   "说明": "按文件名/md5 查本地图片缓存，返回 file:// 路径（参照物也是查缓存，不下载）"
+  },
+  "get_file": {
+   "类别": "操作",
+   "通路": "local",
+   "参数": [
+    "file"
+   ],
+   "确认度": "实证",
+   "说明": "同上，图片/语音都从缓存索引里找"
+  },
+  "qzone_cookie_debug": {
+   "类别": "操作",
+   "通路": "local",
+   "参数": [],
+   "确认度": "实证",
+   "说明": "调试：看能不能拿到 qzone cookie"
+  },
+  "get_qzone_feeds": {
+   "类别": "操作",
+   "通路": "local",
+   "参数": [
+    "count",
+    "page_num"
+   ],
+   "确认度": "待验证",
+   "说明": "好友动态：h5.qzone.qq.com feeds3_html_more，cookie 用 p_skey（0x102a_0），g_tk=djb2(p_skey)"
+  },
+  "get_qzone_msg_list": {
+   "类别": "查询",
+   "通路": "qzone",
+   "参数": [
+    "user_id",
+    "pos",
+    "count"
+   ],
+   "确认度": "实证",
+   "说明": "emotion_cgi_msglist_v6；主路由 h5→taotao.qzone.qq.com 会撞 -10000 限流，失败自动换 user→taotao.qq.com"
+  },
+  "like_qzone": {
+   "类别": "操作",
+   "通路": "local",
+   "参数": [
+    "tid",
+    "target_uin",
+    "abstime"
+   ],
+   "确认度": "待验证",
+   "说明": "qzone HTTP：pskey + g_tk，宽解析啃 JS 字面量"
+  },
+  "unlike_qzone": {
+   "类别": "操作",
+   "通路": "local",
+   "参数": [
+    "tid",
+    "target_uin",
+    "abstime"
+   ],
+   "确认度": "待验证",
+   "说明": "qzone HTTP：pskey + g_tk，宽解析啃 JS 字面量"
+  },
+  "comment_qzone": {
+   "类别": "操作",
+   "通路": "local",
+   "参数": [
+    "tid",
+    "target_uin",
+    "content"
+   ],
+   "确认度": "待验证",
+   "说明": "qzone HTTP：p_skey + g_tk，宽解析"
+  },
+  "delete_qzone_msg": {
+   "类别": "社交",
+   "通路": "qzone",
+   "参数": [
+    "tid"
+   ],
+   "确认度": "实证",
+   "说明": "emotion_cgi_delete_v6；只能删本号自己发的"
+  },
+  "set_group_leave": {
+   "类别": "群管",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x1097_1",
+   "参数": [
+    "group_id"
+   ],
+   "确认度": "实证",
+   "免绑定": true,
+   "说明": "0x1097_1 实测：在 AAA拼多多互助(1108659330) 退群 → #3=0 → 回读群列表 6→5，该群消失（2026-11-20）"
+  },
+  "set_group_special_title": {
+   "类别": "群管",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x8fc_2",
+   "参数": [
+    "group_id",
+    "user_id",
+    "special_title"
+   ],
+   "确认度": "实证",
+   "免绑定": true,
+   "说明": "0x8fc_2 群主身份下实测通过（管理员时是 1013 → 头衔只有群主能设）（2026-11-20 群主身份复测）"
+  },
+  "set_group_remark": {
+   "类别": "群管",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0xf16_1",
+   "参数": [
+    "group_id",
+    "remark"
+   ],
+   "确认度": "实证",
+   "免绑定": true,
+   "说明": "0xf16_1 在 78物业(764364674) 实测通过（bot 是管理员）：#3=0（2026-11-20 实测）"
+  },
+  "delete_friend": {
+   "类别": "群管",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x126b_0",
+   "参数": [
+    "user_id"
+   ],
+   "确认度": "待验证",
+   "免绑定": true,
+   "说明": "删好友"
+  },
+  "clear_friend_remark": {
+   "类别": "群管",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x912f_0",
+   "参数": [
+    "user_id"
+   ],
+   "确认度": "待验证",
+   "免绑定": true,
+   "说明": "清好友备注"
+  },
+  "q_raw_share_link": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x9060_3",
+   "参数": [
+    "group_id"
+   ],
+   "确认度": "待验证",
+   "免绑定": true,
+   "说明": "调试：看应答结构"
+  },
+  "q_raw_tags": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x967c_0",
+   "参数": [
+    "group_id"
+   ],
+   "确认度": "请求已通/明文",
+   "免绑定": true,
+   "说明": "0x967c_0 实测 #3=0，空体回空结构（2026-11-19 复验）"
+  },
+  "q_raw_todo": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x9474_0",
+   "参数": [
+    "group_id"
+   ],
+   "确认度": "实证",
+   "免绑定": true,
+   "说明": "0x9474_0 实测 #3=0 有正文（2026-11-19 复验）"
+  },
+  "get_group_share_link": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x9060_3",
+   "参数": [
+    "group_id"
+   ],
+   "确认度": "结构已验证，待权限",
+   "免绑定": true,
+   "说明": "0x9060_3 回 40001 no privilege（机器人不是群主/管理员，结构是对的）（2026-11-19 复验）"
+  },
+  "get_group_tags": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x967c_0",
+   "参数": [
+    "group_class"
+   ],
+   "确认度": "请求已通/明文",
+   "免绑定": true,
+   "说明": "0x967c_0 实测 #3=0，但空体回空结构；要带标签参数才有内容（2026-11-19 复验）"
+  },
+  "get_group_todo_list": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x9474_0",
+   "参数": [
+    "group_id"
+   ],
+   "确认度": "实证",
+   "免绑定": true,
+   "说明": "0x9474_0 实测 #3=0 有正文（2026-11-19 复验）"
+  },
+  "get_group_file_system_info": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x6d8_3",
+   "参数": [
+    "group_id"
+   ],
+   "确认度": "实证",
+   "免绑定": true,
+   "说明": "0x6d8_3 实测：#4 是 {4:{4 总空间, 5 已用, 6 ?}}（2026-11-19 复验）"
+  },
+  "get_group_file_count": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x6d8_2",
+   "参数": [
+    "group_id"
+   ],
+   "确认度": "实证",
+   "免绑定": true,
+   "说明": "0x6d8_2 实测 #3=0，正文 {3:{4:文件数,6:上限}} 直接可读（2026-11-19 复验）"
+  },
+  "get_group_files_by_folder": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x6d8_1",
+   "参数": [
+    "group_id",
+    "count"
+   ],
+   "确认度": "实证",
+   "免绑定": true,
+   "说明": "0x6d8_1 实测 628 条全量翻页（根目录要传 \"/\"，游标用回包 #13）；条目含 file_id/名字/大小/sha1/md5/上传者/时间（2026-11-20 复验）"
+  },
+  "get_group_file_url": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x6d6_2",
+   "参数": [
+    "group_id",
+    "file_id"
+   ],
+   "确认度": "实证",
+   "免绑定": true,
+   "说明": "0x6d6_2 拼出的链接实测可下：74863 字节、sha1 与条目一致。**#6 urlType 必须不是 1**（给 1 会回 32 字节废令牌 → HTTP 400）（2026-11-20 复验）"
+  },
+  "delete_group_file": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x6d6_3",
+   "参数": [
+    "group_id",
+    "file_id"
+   ],
+   "确认度": "待验证",
+   "免绑定": true,
+   "说明": "群文件：删群文件 #4"
+  },
+  "rename_group_file": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x6d6_4",
+   "参数": [
+    "group_id",
+    "file_id",
+    "name"
+   ],
+   "确认度": "待验证",
+   "免绑定": true,
+   "说明": "群文件：群文件改名 #5"
+  },
+  "move_group_file": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x6d6_5",
+   "参数": [
+    "group_id",
+    "file_id",
+    "folder_id"
+   ],
+   "确认度": "待验证",
+   "免绑定": true,
+   "说明": "群文件：移动群文件 #6"
+  },
+  "create_group_file_folder": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x6d7_0",
+   "参数": [
+    "group_id",
+    "name"
+   ],
+   "确认度": "待验证",
+   "免绑定": true,
+   "说明": "群文件：建群文件夹 #1"
+  },
+  "delete_group_file_folder": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x6d7_1",
+   "参数": [
+    "group_id",
+    "folder_id"
+   ],
+   "确认度": "待验证",
+   "免绑定": true,
+   "说明": "群文件：删群文件夹 #2"
+  },
+  "rename_group_file_folder": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x6d7_2",
+   "参数": [
+    "group_id",
+    "folder_id",
+    "name"
+   ],
+   "确认度": "待验证",
+   "免绑定": true,
+   "说明": "群文件：群文件夹改名 #3"
+  },
+  "set_friends_category": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x1255_0",
+   "参数": [
+    "user_id",
+    "category_id"
+   ],
+   "确认度": "待验证",
+   "免绑定": true,
+   "说明": "设好友分组 {1:uid,2:categoryId}"
+  },
+  "get_group_info": {
+   "类别": "操作",
+   "通路": "桥接",
+   "参数": [
+    "group_id"
+   ],
+   "确认度": "实证",
+   "说明": "群详情走桥接：getGroupList 那份数据本来就带群名/人数/上限/群主/创建时间/置顶，没必要逆 0x88d 的 config 必填位（那个一直回 69）"
+  },
+  "get_forward_msg": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "trpc.group.long_msg_interface.MsgService.SsoRecvLongMsg",
+   "参数": [
+    "id"
+   ],
+   "确认度": "实证",
+   "免绑定": true,
+   "说明": "合并转发正文：resId 来自桥接的 multiForwardMsgElement，发 SsoRecvLongMsg{1:info{1:{1:uid},2:resId,3:acquire},15:settings}，应答 #4 是 gzip(LongMsgResult{2:[{1:\"MultiMsg\",2:[{1:[消息…]}]}]})，解压后用现成的 解消息包 转事件"
+  },
+  "q_raw_forward": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "trpc.group.long_msg_interface.MsgService.SsoRecvLongMsg",
+   "参数": [
+    "res_id"
+   ],
+   "确认度": "待验证",
+   "免绑定": true,
+   "说明": "调试：合并转发原始返回"
+  },
+  "get_profile_like": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x7ed_13",
+   "参数": [
+    "user_id",
+    "start",
+    "count"
+   ],
+   "确认度": "实证",
+   "免绑定": true,
+   "说明": "名片赞：GetLike 2029，查自己 subCommand=13 / 查别人 12；body{1:uid,2:basic,3:vote,4:favorite,21:userProfile,22:start,23:limit}"
+  },
+  "get_group_system_msg": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x10c0_1",
+   "参数": [
+    "count",
+    "cursor"
+   ],
+   "确认度": "实证",
+   "免绑定": true,
+   "说明": "群申请/邀请列表 {1:count,2:cursor}；配 set_group_add_request 用"
+  },
+  "set_friend_remark": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x912e_0",
+   "参数": [
+    "user_id",
+    "remark"
+   ],
+   "确认度": "实证",
+   "免绑定": true,
+   "说明": "设好友备注 {1:change{1:target{1:uin,2:uid},2:备注},2:scene}"
+  },
+  "get_at_all_remain": {
+   "类别": "操作",
+   "通路": "接口注册",
+   "命令": "OidbSvcTrpcTcp.0x8a7_0",
+   "参数": [
+    "group_id"
+   ],
+   "确认度": "实证",
+   "说明": "0x8a7_0 实测 can_at_all=true、群剩 10、号剩 20（2026-11-20 迁移复验）"
+  },
+  "probe_readonly": {
+   "类别": "操作",
+   "通路": "local",
+   "参数": [],
+   "确认度": "实证",
+   "说明": "调试：批量探测只读接口"
+  },
+  "get_msg_emoji_likes": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x9083_1",
+   "确认度": "实证",
+   "免绑定": true,
+   "说明": "0x9083_1：#2 群号 #3 消息序号 #4 类型 #5 表情id #8 条数；回包 #1 users、#2 cookie、#3 isLast（2026-11-19 复验）"
+  },
+  "get_fileset_info": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x93d3_1",
+   "确认度": "结构已验证，待权限",
+   "免绑定": true,
+   "说明": "同 0x93d3_1（2026-11-20 复验）"
+  },
+  "get_unidirectional_friend_list": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0xe17_0",
+   "确认度": "实证",
+   "免绑定": true,
+   "说明": "wireName 是 MQUpdateSvc_com_qq_ti.web.OidbSvc.0xe17_0（不是 OidbSvcTrpcTcp.0xe17_0）；请求体 {#2 sub, #3 JSON}，回包 JSON 在 #4（2026-11-19 复验）"
+  },
+  "list_filesets": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x93d2_1",
+   "确认度": "实证",
+   "免绑定": true,
+   "说明": "0x93d2_1 实测 #3=0；本机没有文件集时回 {#3:1,#6:\"\"}（2026-11-20 复验）"
+  },
+  "q_raw_dbkey": {
+   "类别": "操作",
+   "通路": "local",
+   "参数": [],
+   "确认度": "实证",
+   "说明": "调试：取数据库密钥"
+  },
+  "oidb_add_group_category_tag": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x967d_0",
+   "确认度": "未探测",
+   "免绑定": true,
+   "说明": "参照物服务 AddGroupCategoryTag；还没试过，需要先探一次"
+  },
+  "oidb_apply_fileset": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x93cf_1",
+   "确认度": "未探测",
+   "免绑定": true,
+   "说明": "参照物服务 ApplyFileset；还没试过，需要先探一次"
+  },
+  "oidb_apply_upload": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x12a9_103",
+   "确认度": "未探测",
+   "免绑定": true,
+   "说明": "参照物服务 ApplyUpload；还没试过，需要先探一次"
+  },
+  "oidb_click_inline_keyboard_button": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x112e_1",
+   "确认度": "未探测",
+   "免绑定": true,
+   "说明": "参照物服务 ClickInlineKeyboardButton；还没试过，需要先探一次"
+  },
+  "oidb_commit_file": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x93d0_1",
+   "确认度": "未探测",
+   "免绑定": true,
+   "说明": "参照物服务 CommitFile；还没试过，需要先探一次"
+  },
+  "oidb_complete_fileset": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x93db_1",
+   "确认度": "未探测",
+   "免绑定": true,
+   "说明": "参照物服务 CompleteFileset；还没试过，需要先探一次"
+  },
+  "oidb_delete_flash_file": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x9407_1",
+   "确认度": "未探测",
+   "免绑定": true,
+   "说明": "参照物服务 DeleteFlashFile；还没试过，需要先探一次"
+  },
+  "oidb_delete_group_category_tag": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x967e_0",
+   "确认度": "未探测",
+   "免绑定": true,
+   "说明": "参照物服务 DeleteGroupCategoryTag；还没试过，需要先探一次"
+  },
+  "oidb_fetch_ai_voice": {
+   "类别": "查询",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x929b_0",
+   "免绑定": true,
+   "确认度": "实证",
+   "参数": [
+    "text",
+    "voice_id",
+    "group_id",
+    "chat_type"
+   ],
+   "说明": "QQ 自己的 AI 语音合成：req{1 群号,2 voiceId,3 文本,4 chatType,5{1 sessionId}}；回包里是服务器生成的 amr 媒体索引（字节数/md5/sha1/文件名/fileUuid/ttl）"
+  },
+  "oidb_fetch_ai_voice_list": {
+   "类别": "查询",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x929d_0",
+   "免绑定": true,
+   "确认度": "实证",
+   "参数": [
+    "chat_type"
+   ],
+   "说明": "群 AI 语音包列表：体 {2: chatType=1} + 保留位；回 1[]{2[]{1 voiceId,3 试听 wav 直链}}"
+  },
+  "oidb_fetch_custom_face_detail": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x902e_1",
+   "确认度": "请求已通/明文",
+   "免绑定": true,
+   "说明": "参照物服务 FetchCustomFaceDetail；响应可解，能直接用"
+  },
+  "oidb_fetch_download_rkeys": {
+   "类别": "查询",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x9067_202",
+   "免绑定": true,
+   "确认度": "待验证",
+   "参数": [],
+   "说明": "换图片/语音/视频的下载 rkey：req{1 head{1 common{1 reqId,2 cmd=202},2 scene{101:2,102:1,200:0},3 client{1:2}},4 downloadRkey{1 types=[10,20,2]}}；rsp 4{1 rkeys[]{1 rkey,2 ttl,5 type}}"
+  },
+  "oidb_fetch_friend_list_page": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0xfd4_1",
+   "确认度": "实证",
+   "免绑定": true,
+   "说明": "0xfd4_1；0xfd4_1 传 #2 friendCount 即回明文（repeated 必须非 packed）（此前误记为「响应加密」）"
+  },
+  "oidb_fetch_group_ext_info": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0xef0_1",
+   "确认度": "实证",
+   "免绑定": true,
+   "说明": "0xef0_1 需带 #12 保留位；实测 #3=0，回条目 {#1 群号,#2 resultCode,#3 ext{#1 开关,#2 审核}}（2026-11-20 复验）"
+  },
+  "oidb_fetch_group_list": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0xfe5_2",
+   "确认度": "实证",
+   "免绑定": true,
+   "说明": "同 0xfe5_2 开关表（2026-11-19 复验）"
+  },
+  "oidb_fetch_reaction_summary": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x9084_1",
+   "确认度": "实证",
+   "免绑定": true,
+   "说明": "0x9084_1 结构已通（#3=0）；但换不同消息序号回来的是同一批 10 个 emoji，语义待确认，先当\"表情汇总条目列表\"用（2026-11-20 复验）"
+  },
+  "oidb_fetch_robot_uin_ranges": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x496_0",
+   "确认度": "实证",
+   "免绑定": true,
+   "说明": "0x496_0 实测 #3=0，288 字节号段表（#4 配置 #5 关键字段）（2026-11-20 复验）"
+  },
+  "oidb_fetch_user_profile": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0xfe1_2",
+   "确认度": "实证",
+   "免绑定": true,
+   "说明": "0xfe1_2 uin 形态（#12 保留位）；查自己会 316，自动退回 uid 形态（2026-11-20 复验）"
+  },
+  "oidb_fetch_user_profile_by_uid": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0xfe1_2",
+   "确认度": "实证",
+   "免绑定": true,
+   "说明": "0xfe1_2 uid 形态直发，#1 是 uid 字节串、#3 是 {#1 属性码} 列表（2026-11-19 复验）"
+  },
+  "oidb_finalize_offline_file": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0xe37_800",
+   "确认度": "未探测",
+   "免绑定": true,
+   "说明": "参照物服务 FinalizeOfflineFile；还没试过，需要先探一次"
+  },
+  "oidb_get_admin_permissions": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x9164_2",
+   "确认度": "实证",
+   "免绑定": true,
+   "说明": "0x9164_2 需 #12 保留位；实测 #3=0，回权限位（本机自己 395），语义字段待细化（2026-11-20 迁移复验）"
+  },
+  "oidb_get_admin_receive_verify": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0xfe7_4",
+   "确认度": "待验证",
+   "免绑定": true,
+   "说明": "0xfe7_4 空体回业务码 120271000（服务端拒绝，**不是加密**：应答的 #4 本来就是空的，那 700 多字节全是 trpc-sso 安全信封 + 附件，每个回包都有）；按接口语义补对请求体后再验"
+  },
+  "oidb_get_at_all_remain": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x8a7_0",
+   "确认度": "实证",
+   "免绑定": true,
+   "说明": "同 0x8a7_0（2026-11-20 迁移复验）"
+  },
+  "oidb_get_buddy_recommend_ark": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x12b6_0",
+   "确认度": "待验证",
+   "免绑定": true,
+   "说明": "0x12b6_0 空体回业务码 160080301（服务端拒绝，**不是加密**：应答的 #4 本来就是空的，那 700 多字节全是 trpc-sso 安全信封 + 附件，每个回包都有）；按接口语义补对请求体后再验"
+  },
+  "oidb_get_download_url": {
+   "类别": "查询",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x93d4_1",
+   "免绑定": true,
+   "确认度": "实证",
+   "参数": [
+    "fileset_uuid"
+   ],
+   "说明": "文件集每个文件的元信息：req{1 filesetUuid,2 inner{1 '',2:1,3:18,4 '',5{1:0},6{1:0,2:0}},3:7,4:1}；inner 不能省，只发 uuid 服务端回空（2026-11-22 实测）"
+  },
+  "oidb_get_emoji_likes": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x9083_1",
+   "确认度": "实证",
+   "免绑定": true,
+   "说明": "同 0x9083_1（2026-11-19 复验）"
+  },
+  "oidb_get_fileset_detail": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x93d3_1",
+   "确认度": "待验证",
+   "免绑定": true,
+   "说明": "0x93d3_1 空体回业务码 51（服务端拒绝，**不是加密**：应答的 #4 本来就是空的，那 700 多字节全是 trpc-sso 安全信封 + 附件，每个回包都有）；按接口语义补对请求体后再验"
+  },
+  "oidb_get_flash_download": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x12a9_200",
+   "确认度": "待验证",
+   "免绑定": true,
+   "说明": "0x12a9_200 空体回业务码 170019002（服务端拒绝，**不是加密**：应答的 #4 本来就是空的，那 700 多字节全是 trpc-sso 安全信封 + 附件，每个回包都有）；按接口语义补对请求体后再验"
+  },
+  "oidb_get_group_ptt_url": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x126e_200",
+   "确认度": "待验证",
+   "免绑定": true,
+   "说明": "0x126e_200 空体回业务码 170019002（服务端拒绝，**不是加密**：应答的 #4 本来就是空的，那 700 多字节全是 trpc-sso 安全信封 + 附件，每个回包都有）；按接口语义补对请求体后再验"
+  },
+  "oidb_get_group_recommend_ark": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x8b7_5",
+   "确认度": "待验证",
+   "免绑定": true,
+   "说明": "0x8b7_5 空体回业务码 1000（服务端拒绝，**不是加密**：应答的 #4 本来就是空的，那 700 多字节全是 trpc-sso 安全信封 + 附件，每个回包都有）；按接口语义补对请求体后再验"
+  },
+  "oidb_get_group_video_url": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x11ea_200",
+   "确认度": "待验证",
+   "免绑定": true,
+   "说明": "0x11ea_200 空体回业务码 170019002（服务端拒绝，**不是加密**：应答的 #4 本来就是空的，那 700 多字节全是 trpc-sso 安全信封 + 附件，每个回包都有）；按接口语义补对请求体后再验"
+  },
+  "oidb_get_private_file_url": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0xe37_1200",
+   "确认度": "请求无应答",
+   "免绑定": true,
+   "说明": "参照物服务 GetPrivateFileUrl；发出去没有应答"
+  },
+  "oidb_get_private_ptt_url": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x126d_200",
+   "确认度": "待验证",
+   "免绑定": true,
+   "说明": "0x126d_200 空体回业务码 170019002（服务端拒绝，**不是加密**：应答的 #4 本来就是空的，那 700 多字节全是 trpc-sso 安全信封 + 附件，每个回包都有）；按接口语义补对请求体后再验"
+  },
+  "oidb_get_private_video_url": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x11e9_200",
+   "确认度": "待验证",
+   "免绑定": true,
+   "说明": "0x11e9_200 空体回业务码 170019002（服务端拒绝，**不是加密**：应答的 #4 本来就是空的，那 700 多字节全是 trpc-sso 安全信封 + 附件，每个回包都有）；按接口语义补对请求体后再验"
+  },
+  "oidb_get_stranger_status": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0xfe1_2",
+   "确认度": "实证",
+   "免绑定": true,
+   "说明": "0xfe1_2 **uin 形态 + #12 保留位**；属性码 27372，v<=10 时 status=v*10。查自己回 316（2026-11-20 复验）"
+  },
+  "oidb_get_unidirectional_friend_list": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0xe17_0",
+   "确认度": "实证",
+   "免绑定": true,
+   "说明": "同 0xe17_0：老式 serviceCmd + JSON 请求体（2026-11-19 复验）"
+  },
+  "oidb_image_ocr": {
+   "类别": "查询",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0xe07_0",
+   "免绑定": true,
+   "确认度": "待验证",
+   "参数": [
+    "url"
+   ],
+   "说明": "服务端图片 OCR：req{1 version=1,2 client=0,3 entrance=1,10 {1 imageUrl,...}}；rsp{1 retCode,2 errMsg,10 {1 textDetections[]{1 文本,2 置信度,3 多边形},2 语言}}。服务端自己去拉 URL，所以给群里收到的图片 url 就行；uinForm=false"
+  },
+  "oidb_list_filesets": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x93d2_1",
+   "确认度": "实证",
+   "免绑定": true,
+   "说明": "同 0x93d2_1（2026-11-20 复验）"
+  },
+  "oidb_modify_custom_face": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x902e_1",
+   "确认度": "未探测",
+   "免绑定": true,
+   "说明": "参照物服务 ModifyCustomFace；还没试过，需要先探一次"
+  },
+  "oidb_modify_group_ext_info": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0xf00_3",
+   "确认度": "未探测",
+   "免绑定": true,
+   "说明": "参照物服务 ModifyGroupExtInfo；还没试过，需要先探一次"
+  },
+  "oidb_move_custom_face": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x902e_1",
+   "确认度": "未探测",
+   "免绑定": true,
+   "说明": "参照物服务 MoveCustomFace；还没试过，需要先探一次"
+  },
+  "oidb_order_custom_face": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x902f_1",
+   "确认度": "未探测",
+   "免绑定": true,
+   "说明": "参照物服务 OrderCustomFace；还没试过，需要先探一次"
+  },
+  "oidb_prepare_upload": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x12a9_100",
+   "确认度": "未探测",
+   "免绑定": true,
+   "说明": "参照物服务 PrepareUpload；还没试过，需要先探一次"
+  },
+  "oidb_publish_group_file": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x6d9_4",
+   "确认度": "未探测",
+   "免绑定": true,
+   "说明": "参照物服务 PublishGroupFile；还没试过，需要先探一次"
+  },
+  "oidb_rename_flash_file": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x9427_0",
+   "确认度": "未探测",
+   "免绑定": true,
+   "说明": "参照物服务 RenameFlashFile；还没试过，需要先探一次"
+  },
+  "oidb_send_flash_msg": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x93d7_1",
+   "确认度": "未探测",
+   "免绑定": true,
+   "说明": "参照物服务 SendFlashMsg；还没试过，需要先探一次"
+  },
+  "oidb_send_group_sign": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0xeb7_1",
+   "确认度": "未探测",
+   "免绑定": true,
+   "说明": "参照物服务 SendGroupSign；还没试过，需要先探一次"
+  },
+  "oidb_send_tuwen_ark": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0xdc2_34",
+   "确认度": "未探测",
+   "免绑定": true,
+   "说明": "参照物服务 SendTuwenArk；还没试过，需要先探一次"
+  },
+  "oidb_set_admin_permissions": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x9c1c_2",
+   "确认度": "未探测",
+   "免绑定": true,
+   "说明": "参照物服务 SetAdminPermissions；还没试过，需要先探一次"
+  },
+  "oidb_set_admin_receive_verify": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x904_1",
+   "确认度": "未探测",
+   "免绑定": true,
+   "说明": "参照物服务 SetAdminReceiveVerify；还没试过，需要先探一次"
+  },
+  "oidb_set_fileset_status": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x93d1_1",
+   "确认度": "未探测",
+   "免绑定": true,
+   "说明": "参照物服务 SetFilesetStatus；还没试过，需要先探一次"
+  },
+  "oidb_trans_group_file": {
+   "类别": "群文件",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x6d9_0",
+   "免绑定": true,
+   "确认度": "待验证",
+   "参数": [
+    "group_id",
+    "file_id",
+    "app_id",
+    "bus_id"
+   ],
+   "说明": "把临时群文件转存到群文件：体 {1 transFile{1 群号,2 appId=7,3 busId=102,4 fileId}}；2026-11-22 实测非管理员回 `only admin can upload`，命令号/参数都对"
+  },
+  "oidb_translate_en_to_zh": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x990_2",
+   "确认度": "未探测",
+   "免绑定": true,
+   "说明": "参照物服务 TranslateEnToZh；还没试过，需要先探一次"
+  },
+  "oidb_upload_group_file_request": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0x6d6_0",
+   "确认度": "未探测",
+   "免绑定": true,
+   "说明": "参照物服务 UploadGroupFileRequest；还没试过，需要先探一次"
+  },
+  "oidb_upload_private_file_request": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0xe37_1700",
+   "确认度": "未探测",
+   "免绑定": true,
+   "说明": "参照物服务 UploadPrivateFileRequest；还没试过，需要先探一次"
+  },
+  "oidb_raw": {
+   "类别": "操作",
+   "通路": "local",
+   "参数": [
+    "cmd",
+    "body(hex)"
+   ],
+   "确认度": "实证",
+   "说明": "通用 Oidb 发放口：cmd 形如 OidbSvcTrpcTcp.0x6d8_1，body 为 hex；回包自动剥壳转字典"
+  },
+  "send_qzone_msg": {
+   "类别": "社交",
+   "通路": "qzone",
+   "参数": [
+    "content",
+    "images",
+    "ugc_right",
+    "target_uins"
+   ],
+   "确认度": "实证",
+   "说明": "h5.qzone 的 emotion_cgi_publish_v6，g_tk 来自身份 0x102a_0 拿到的 p_skey；必须回 tid 才算成功（2026-11-20 实证）"
+  },
+  "get_record": {
+   "类别": "查询",
+   "通路": "local",
+   "参数": [
+    "file"
+   ],
+   "确认度": "实证",
+   "说明": "语音：查本地缓存给路径，不下载（参照物也是 getRecordCache）"
+  },
+  "get_voice": {
+   "类别": "查询",
+   "通路": "local",
+   "参数": [
+    "file"
+   ],
+   "确认度": "实证",
+   "说明": "语音别名，同 get_record"
+  },
+  "set_msg_emoji_like": {
+   "类别": "操作",
+   "通路": "trpc",
+   "确认度": "请求结构已通（业务码 65018 = 消息侧拒绝，待真消息实证）",
+   "说明": "给群消息贴/撤表情回应 · SetReaction 0x9082 · subCommand 1 贴 / 2 撤 · 体 #2 群号 #3 序号 #4 表情码 #5 类型（数字码 1 / 多字节 2）"
+  },
+  "get_group_notice": {
+   "类别": "群管",
+   "通路": "qzone",
+   "确认度": "结构已通 · 依赖 qun.qq.com 凭据",
+   "说明": "列群公告 · web.qun.qq.com/cgi-bin/announce/list_announce（表单 qid/bkn/ft=23/s/n/i/ni）"
+  },
+  "send_group_notice": {
+   "类别": "群管",
+   "通路": "qzone",
+   "确认度": "结构已通 · 依赖 qun.qq.com 凭据",
+   "说明": "发群公告 · add_qun_notice（新成员指引走 add_qun_instruction）· 要管理员权限"
+  },
+  "delete_group_notice": {
+   "类别": "群管",
+   "通路": "qzone",
+   "确认度": "结构已通 · 依赖 qun.qq.com 凭据",
+   "说明": "删群公告 · del_feed · 表单 qid/fid/bkn"
+  },
+  "get_cookies": {
+   "类别": "账号",
+   "通路": "local",
+   "确认度": "待验证",
+   "参数": [
+    "domain"
+   ],
+   "说明": "网页 cookie —— clientKey → ssl.ptlogin2.qq.com/jump → Set-Cookie（uin/skey/p_skey 三件套），缺 p_skey 时退回 OIDB 0x102a_0。qzone/群网页那一整片 CGI 的前置条件"
+  },
+  "get_csrf_token": {
+   "类别": "账号",
+   "通路": "local",
+   "确认度": "待验证",
+   "参数": [
+    "domain"
+   ],
+   "说明": "bkn = djb2(skey) & 0x7fffffff，另附 p_skey 算的那份（群公告 URL 上要用它）"
+  },
+  "get_credentials": {
+   "类别": "账号",
+   "通路": "local",
+   "确认度": "待验证",
+   "参数": [
+    "domain"
+   ],
+   "说明": "一次给全：cookie 串 + cookies 字典 + csrf_token + uin（OneBot v11 的 get_credentials）"
+  },
+  "get_friend_msg_history": {
+   "类别": "查询",
+   "通路": "trpc",
+   "命令": "trpc.msg.register_proxy.RegisterProxy.SsoGetRoamMsg",
+   "免绑定": true,
+   "确认度": "待验证",
+   "参数": [
+    "user_id",
+    "count",
+    "time",
+    "random",
+    "direction"
+   ],
+   "说明": "私聊漫游历史：req{1 friendUid,2 time,3 random,4 count,5 direction}；rsp{1 result,2 说明,3 friendUid,4 isComplete,5 timestamp,6 random,7 messages}。私聊没有本地序号可用，所以用漫游接口按时间游标翻页（群历史那条要序号）"
+  },
+  "send_forward_msg": {
+   "类别": "发送",
+   "通路": "trpc",
+   "命令": "trpc.group.long_msg_interface.MsgService.SsoSendLongMsg + MessageSvc.PbSendMsg",
+   "免绑定": true,
+   "确认度": "待验证",
+   "参数": [
+    "group_id",
+    "user_id",
+    "messages"
+   ],
+   "说明": "发合并转发：先把节点编成 PushMsgBody、gzip 后 SsoSendLongMsg 上传拿 resId，再发一条带 LightApp(com.tencent.multimsg) 元素的消息做卡片。节点内容目前只支持文本段"
+  },
+  "set_essence_msg": {
+   "类别": "群管",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0xeac_1",
+   "免绑定": true,
+   "确认度": "待验证",
+   "参数": [
+    "group_id",
+    "message_id",
+    "sequence",
+    "random"
+   ],
+   "说明": "设群精华：体 {1 群号, 2 序号, 3 random}，subCommand 1"
+  },
+  "delete_essence_msg": {
+   "类别": "群管",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0xeac_2",
+   "免绑定": true,
+   "确认度": "待验证",
+   "参数": [
+    "group_id",
+    "message_id",
+    "sequence",
+    "random"
+   ],
+   "说明": "撤群精华：同 set，subCommand 2"
+  },
+  "get_essence_msg_list": {
+   "类别": "群管",
+   "通路": "qzone",
+   "确认度": "待验证",
+   "参数": [
+    "group_id",
+    "page_start",
+    "page_limit"
+   ],
+   "说明": "列群精华：GET https://qun.qq.com/cgi-bin/group_digest/digest_list?bkn=<djb2(p_skey)>&page_start&page_limit&group_code。参考实现 0.10.0 新增；用现有 qun 域 p_skey 即可，0xeac_0 不是列表接口（一直回 150）"
+  },
+  "send_group_sign": {
+   "类别": "群管",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0xeb7_1",
+   "免绑定": true,
+   "确认度": "待验证",
+   "参数": [
+    "group_id"
+   ],
+   "说明": "群签到：体 {2 signInInfo{1 uin(字符串), 2 groupId(字符串), 3 版本}}；set_group_sign 是它的别名"
+  },
+  "set_group_sign": {
+   "类别": "群管",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0xeb7_1",
+   "免绑定": true,
+   "确认度": "待验证",
+   "参数": [
+    "group_id"
+   ],
+   "说明": "= send_group_sign（OneBot 两个名字指同一件事）"
+  },
+  "get_version_info": {
+   "类别": "别名",
+   "通路": "接口注册",
+   "确认度": "实证",
+   "说明": "= get_version"
+  },
+  "get_group_at_all_remain": {
+   "类别": "别名",
+   "通路": "接口注册",
+   "确认度": "实证",
+   "说明": "= get_at_all_remain"
+  },
+  "get_group_root_files": {
+   "类别": "别名",
+   "通路": "接口注册",
+   "确认度": "实证",
+   "说明": "= get_group_files_by_folder（folder 固定 /）"
+  },
+  "upload_private_file": {
+   "类别": "别名",
+   "通路": "接口注册",
+   "确认度": "实证",
+   "说明": "= send_private_msg 带 file 段"
+  },
+  "can_send_image": {
+   "类别": "别名",
+   "通路": "接口注册",
+   "确认度": "实证",
+   "说明": "恒 true（发图已实测）"
+  },
+  "can_send_record": {
+   "类别": "别名",
+   "通路": "接口注册",
+   "确认度": "实证",
+   "说明": "恒 true（语音已实测）"
+  },
+  "mark_msg_as_read": {
+   "类别": "操作",
+   "通路": "trpc",
+   "命令": "trpc.msg.msg_svc.MsgService.SsoReadedReport",
+   "免绑定": true,
+   "确认度": "待验证",
+   "参数": [
+    "group_id",
+    "user_id",
+    "message_id"
+   ],
+   "说明": "标会话已读：req{1 群[]{1 群号,2 lastReadSeq},2 私聊[]{2 uid,3 lastReadTime,4 lastReadSeq}}，应答 #3/#4 才是回执（与请求字段不同）。两步：先探 latestSeq 再确认"
+  },
+  "get_private_file_url": {
+   "类别": "查询",
+   "通路": "trpc",
+   "命令": "OidbSvcTrpcTcp.0xe37_1200",
+   "免绑定": true,
+   "确认度": "待验证",
+   "参数": [
+    "file_id",
+    "file_hash"
+   ],
+   "说明": "私聊文件下载直链：体 {1 subCommand=1200, 2:1, 14 body{10 receiverUid, 20 fileUuid, 30 type=2, 60 fileHash, 601 t2}, 101:3, 102:103, 200:1, 99999 魔数 c0852c01}；应答 14{30{20 server,40 port,50 url}}。file_id/file_hash 从 CQ:file 段里取"
+  },
+  "get_online_clients": {
+   "类别": "查询",
+   "通路": "local",
+   "确认度": "实证",
+   "参数": [],
+   "说明": "在线设备：读协议端缓存的 Event 0x210/349 推送快照（QQ 不给查询接口）；clientType 取低字节分电脑/手机/平板，同类只留一台"
+  },
+  "set_group_portrait": {
+   "类别": "群管",
+   "通路": "trpc",
+   "命令": "highway 命令号 3000",
+   "免绑定": true,
+   "确认度": "待验证",
+   "参数": [
+    "group_id",
+    "file"
+   ],
+   "说明": "改群头像：纯 highway 上传，扩展 GroupAvatarExtra{1:101, 2:群号, 3:{1:1}, 5:3, 6:1}，传完即生效"
+  }
+ }
+}
