@@ -1,32 +1,51 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""协议端.py —— 抖音「私信」→ OneBot 11（轮询、只读）
+"""协议端.py —— 抖音「私信」→ OneBot 11（收 + 发）
 
     python3 协议端.py --账号 <账号目录名>        # 连接/账号/抖音/<账号>/账号信息.yaml
     python3 协议端.py --账号 <号> --补历史       # 首轮把会话里的历史也投一遍（调试用）
 
 ## 这一版能干什么、不能干什么（先说清楚，别让人以为接上了）
 
-**能**：把这个号的**抖音私信收进来**，按 OneBot 11 的消息事件投给机器人。
+**收**：把这个号的**抖音私信收进来**，按 OneBot 11 的消息事件投给机器人。
 一次请求拿全部会话 + 每个会话最近 20 条，只认 cookie，不签名、不起浏览器
 （见 私信.py 的文件头、接口实测.md）。
 
-**不能**：替这个号**发**私信。抖音网页版没有可用的 HTTP 发送口 —— 参考项目
-（dsh-douyin-scroll，MIT）自己也只用无头 Chrome 点抖音前端去发，判「谁发的」
-还得靠头像落在左半边还是右半边。没有可信实现，就不假装能发：
-`send_private_msg` 一律回一条明确的失败，机器人那边看得见「这条平台发不出去」。
+**发**：能发了，走的是**浏览器那条路**（`发送.py` + `浏览器桥.mjs`，无头 Chrome 跑
+抖音自己的前端：点开会话 → 粘正文 → 回车 → 回读确认）。之前这一格写的是「不做」，
+理由是「没有 HTTP 发送口」—— 那仍然成立（参考实现 dsh-douyin-scroll 也这么结论），
+但「没有 HTTP 口」不等于「发不出去」，只等于**不能用 HTTP 发**。2026-11-26 补上这条
+浏览器路之后，`send_private_msg` 是真发的，成功的判据是**回读**（我发的条数 +1
+且输入框空了），不是「点了一下就报成功」。
 
-## 为什么是轮询
+代价写在明处：发一条要起一次无头 Chrome（几秒），坏得也脆（抖音改版就坏）。
+所以它跟收的那条路**完全分开**：浏览器起不来 / 没登录 / 页面改版，只影响发，不影响收。
+
+**群发不做**：网页端发的群里人可能收不到（参考实现在一个号上实测回执 7523，
+自己重新登录能看到、群里别人没收到）。手机端正常。这种事没有第二个号验过，
+就不假装能发 —— `send_group_msg` 回明确的失败并说明原因。
+
+## 为什么收是轮询
 
 抖音私信没有推送（没有可用的 WebSocket）。跟哔哩哔哩那边一个形状：
 `get_message_by_init` 定期扫，延迟 = 轮询秒。区别是抖音一次就把所有会话都给了，
 所以一轮只要一个请求，比 B 站那套（先列会话再逐会话拉消息）轻得多。
 
-## 游标
+## 游标与本地索引
 
 每条带毫秒时间戳，没有消息 id。所以游标就是「每个会话已经投到哪一刻」：
 `运行时/私信游标.json = {conv_id: 毫秒}`。首轮只种游标、不投递 ——
 不然第一次启动会把二十条历史当成刚说的话灌给机器人。
+
+顺手记一份 `运行时/私信消息.json`（最近 300 条，`message_id → {conv, uid, 文字, at}`）：
+`get_msg`（按 id 查一条）在抖音这边本来无路可走，有了这份索引，**本进程投出去过的**
+就查得到；没投过的如实回 1404，不假装。
+
+## 认人（昵称 / sec_uid）
+
+会话包里只有数字 uid。昵称与 sec_uid 由 `名片.py` 刷出来（浏览器会话列表 +
+profile/other 反查），落在 `运行时/私信名片.json`。这一层每轮读一次那份文件，
+所以人跑一遍 `名片.py`，这里不用重启就认得人了。
 """
 
 import argparse
@@ -47,6 +66,8 @@ import 层路径          # noqa: E402
 import 日志控制        # noqa: E402
 import 私信            # noqa: E402
 import 登录            # noqa: E402
+import 发送            # noqa: E402   ← 发私信 / 读会话（无头浏览器那条路）
+import 名片            # noqa: E402   ← uid → 昵称 + sec_uid
 from 服务端 import OneBot端, 动作服务   # noqa: E402
 
 
@@ -94,8 +115,13 @@ class 协议端(OneBot端):
         self._运行目录 = os.path.join(账号目录, "运行时")
         self._游标路径 = os.path.join(self._运行目录, "私信游标.json")
         self._昵称路径 = os.path.join(self._运行目录, "私信昵称.json")
+        self._消息路径 = os.path.join(self._运行目录, "私信消息.json")
         self._游标 = _读json(self._游标路径, {})       # conv_id → 已投到的毫秒
         self._昵称 = _读json(self._昵称路径, {})
+        self._消息 = _读json(self._消息路径, {})       # message_id → {conv, uid, 文字, at}
+        self._名片 = 名片.读名片(账号目录)             # uid → {昵称, sec_uid}（名片.py 刷的）
+        self._名片时刻 = 0.0
+        self._发送超时 = max(30.0, float(配置.get("发送超时秒") or 120))
         self.cookie = self._拼cookie()
         self.自己 = {"uin": self.uin, "昵称": ""}
         self._种子 = False                             # 首轮只种游标，不投递
@@ -144,14 +170,90 @@ class 协议端(OneBot端):
         return self.自己
 
     def _昵称查(self, uid):
-        """会话包里没有昵称，只有数字 uid。这里先查本地表（人/面板可以填），
-        查不到就返回空串 —— **不拿 uid 当昵称装作认识**，投出去时调用方会退回 uid。"""
-        return self._昵称.get(str(uid)) or ""
+        """这个人叫什么。三档，从前到后：
+
+        ① `名片.py` 刷出来的名片表（真昵称，同时带 sec_uid —— 发私信要点人，靠的就是它）
+        ② 人手填的 `运行时/私信昵称.json`（没跑名片.py 时的兜底）
+        ③ 都没有就返回空串 —— **不拿 uid 当昵称装作认识**，投出去时调用方会退回 uid
+        """
+        键 = str(uid or "")
+        卡 = self._名片.get(键)
+        if isinstance(卡, dict) and 卡.get("昵称"):
+            return str(卡["昵称"])
+        return self._昵称.get(键) or ""
+
+    def _sec_uid查(self, uid):
+        """这个人的 sec_uid（浏览器会话列表里的稳定 id）。没有就空 —— 不猜。"""
+        卡 = self._名片.get(str(uid or ""))
+        return str(卡.get("sec_uid") or "") if isinstance(卡, dict) else ""
+
+    def 重读名片(self, 最短间隔=30.0):
+        """名片表是**别的进程**（名片.py）写的，这里按需重读，人刷完不用重启协议端。"""
+        现在 = time.time()
+        if 现在 - self._名片时刻 < 最短间隔:
+            return self._名片
+        self._名片时刻 = 现在
+        self._名片 = 名片.读名片(self.账号目录)
+        return self._名片
 
     # ------------------------------------------------------------ 事件
     def 投递事件(self, 事件):
         self._统计["事件"] = self._统计.get("事件", 0) + 1
         self.投递(事件)
+
+    def _记消息(self, 事件):
+        """把投出去的消息留一份索引（最近 300 条）。
+
+        抖音没有「按 id 查一条」的口，消息 id 还是我们拿时间戳拼的；
+        但机器人拿 message_id 回来问「这条说的是什么」是常事（引用回复、撤回、
+        重新生成），所以至少**本进程投过的**要查得到，查不到就如实说查不到。
+        """
+        键 = str(事件.get("message_id") or "")
+        if not 键:
+            return
+        self._消息[键] = {
+            "conv": (事件.get("抖音") or {}).get("conv_id") or "",
+            "uid": str(事件.get("user_id") or ""),
+            "at": int(事件.get("time") or 0),
+            "文字": str(事件.get("raw_message") or "")[:2000],
+            "昵称": (事件.get("sender") or {}).get("nickname") or "",
+            "自己": False,
+        }
+        if len(self._消息) > 300:
+            旧 = sorted(self._消息.items(), key=lambda kv: int((kv[1] or {}).get("at") or 0))
+            for k, _ in 旧[:len(self._消息) - 300]:
+                self._消息.pop(k, None)
+        self._存消息()
+
+    def _存消息(self):
+        try:
+            _写json(self._消息路径, self._消息)
+        except Exception:                                    # noqa: BLE001
+            pass                                             # 索引写不进去不影响收消息
+
+    def _收件人(self, 人物):
+        """把 OneBot 的 user_id（数字 uid）翻成「浏览器页面上怎么找到他」。
+
+        优先 **sec_uid**（重名也不怕，点下去一定是他）；没有再退回昵称
+        （桥那边只在昵称唯一时才点，重名会明确失败，不会点错人）。
+        """
+        uid = str(人物 or "")
+        卡 = self._名片.get(uid)
+        if isinstance(卡, dict) and 卡.get("sec_uid"):
+            return str(卡["sec_uid"]), "sec_uid"
+        名 = self._昵称查(uid)
+        if 名:
+            return 名, "昵称"
+        return "", ""
+
+    def _码(self, 类别):
+        """桥的失败类别 → OneBot 的 retcode。让机器人那边一眼看出「该换登录态还是该重试」。"""
+        return {发送.桥失败.没登录: 1401,      # 登录态没了：重试没用，要去扫码
+                发送.桥失败.被占用: 1402,      # 浏览器资料被别人占着：等会儿再来
+                发送.桥失败.没找到人: 1404,    # 页面上找不到这个人：先刷名片
+                发送.桥失败.起不来: 1501,      # node / puppeteer / 显示环境没齐
+                发送.桥失败.没发出去: 1500,    # 页面没认：可以重试
+                }.get(类别, 1500)
 
     def 心跳(self):
         while not self._停.wait(30):
@@ -170,6 +272,7 @@ class 协议端(OneBot端):
         if not self.有登录态():
             raise 私信.失败("没有登录态：账号信息.yaml 的 cookie.sessionid 是空的",
                           是过期=True)
+        self.重读名片()                                # 名片.py 刚刷过的话，这一轮就认得人
         结果 = 私信.会话们(self.cookie)
         我 = 结果.get("我自己") or ""
         投了 = 0
@@ -195,6 +298,7 @@ class 协议端(OneBot端):
                 if not 事件:
                     continue
                 self.投递事件(事件)
+                self._记消息(事件)                     # 留索引：get_msg 靠它
                 投了 += 1
                 if 日志控制.要("详细"):
                     日志控制.打("详细", "投递 %s → %s: %s"
@@ -244,6 +348,26 @@ class 协议端(OneBot端):
                     "data": {"user_id": 私信._整(self.自己.get("uin") or self.uin),
                              "nickname": self.自己.get("昵称") or ""}}
 
+        # -------------------------------------------------- 认人（名片）
+        if action in ("douyin_nicknames", "get_nicknames"):
+            # 刷一遍名片表：开一次无头浏览器读会话列表，再逐条 profile/other 反查 uid。
+            # 慢（十几秒，还要一份登录态），所以做成动作让人显式催，不偷偷跑。
+            try:
+                表, 小结 = 名片.刷新(self.账号目录, cookie=self.cookie, 超时=self._发送超时)
+            except 发送.桥失败 as e:
+                return {"status": "failed", "retcode": self._码(e.类别),
+                        "message": "名片刷不了：%s" % e, "data": None}
+            self._名片 = 表
+            self._名片时刻 = time.time()
+            return {"status": "ok", "retcode": 0, "data": 小结}
+
+        if action in ("douyin_nickname_list", "get_nickname_list"):
+            self.重读名片(最短间隔=0)
+            return {"status": "ok", "retcode": 0,
+                    "data": [{"user_id": 私信._整(uid), "nickname": 卡.get("昵称") or "",
+                              "sec_uid": 卡.get("sec_uid") or ""}
+                             for uid, 卡 in self._名片.items()]}
+
         if action in ("get_status", "get_version_info", "get_version"):
             存活 = int(time.time() - self._启动时刻)
             健康 = bool(self._最后成功) and (time.time() - self._最后成功) <= max(self.轮询秒 * 3, 90)
@@ -256,8 +380,9 @@ class 协议端(OneBot端):
                              "日志级别": 日志控制.级别(self.uin),
                              "健康": 健康,
                              "最后收包": int(self._最后成功) or None,
+                             "名片": len(self._名片),
                              "计数": {"收包": self._统计.get("轮", 0),
-                                      "发包": 0,
+                                      "发包": self._统计.get("发包", 0),
                                       "事件": self._统计.get("事件", 0),
                                       "投递消息": self._统计.get("投递消息", 0),
                                       "轮询失败": self._统计.get("失败", 0),
@@ -289,22 +414,107 @@ class 协议端(OneBot端):
             return {"status": "ok", "retcode": 0, "data": 列出}
 
         if action in ("get_friend_msg_history", "get_group_msg_history", "get_msg_history"):
-            # 抖音没有「按会话翻历史」的接口，一次只给最近 20 条。
-            # 想要更多只能等它自然刷新 —— 这里如实说，别回一个空数组让人误会。
-            return {"status": "failed", "retcode": 1404,
-                    "message": "抖音私信只给每个会话最近 20 条，没有翻历史的接口", "data": None}
+            # 协议口一次只给每个会话最近 20 条，而且**没有翻页**（不是藏着参数，是真没有）。
+            # 但页面那边能给出「现在这个会话里看得见的那些」——比 20 条多，也不保证到底。
+            # 所以这条路走浏览器桥（慢、要登录态），说清楚给的是哪一段，别让人以为能全量翻。
+            对象 = params.get("user_id") or params.get("group_id")
+            if not 对象:
+                raise ValueError("没给 %s" % ("group_id" if action == "get_group_msg_history"
+                                             else "user_id"))
+            self.重读名片()
+            到, _ = self._收件人(对象)
+            if not 到:
+                return {"status": "failed", "retcode": 1404,
+                        "message": "不知道这个人在页面上是哪一行（缺 sec_uid）：先跑一次 名片.py",
+                        "data": None}
+            try:
+                消息们, 原 = 发送.读(self.账号目录, 到, 超时=self._发送超时)
+            except 发送.桥失败 as e:
+                return {"status": "failed", "retcode": self._码(e.类别),
+                        "message": "翻不了：%s" % e, "data": None}
+            出 = []
+            for i, 消 in enumerate(消息们):
+                键 = "桥:%s:%d" % (原.get("sec_uid") or 到, i)
+                出.append({"time": 0, "message_type": "private",
+                           "message_id": 键,
+                           "user_id": 私信._整(对象),
+                           "message": [{"type": "text", "data": {"text": 消.get("文字") or ""}}],
+                           "raw_message": 消.get("文字") or "",
+                           "sender": {"user_id": 私信._整(对象),
+                                      "nickname": 消.get("昵称") or self._昵称查(对象) or "",
+                                      "card": "", "role": "member"},
+                           "自己的": 消.get("谁") == "me"})
+            return {"status": "ok", "retcode": 0, "data": 出,
+                    "note": "浏览器桥读的是页面上现在看得见的那一段（旧→新）：没有时间戳、"
+                            "没有消息 id（id 是拼的），也不保证从头到尾全在"}
 
         if action == "get_msg":
-            # 没有「按 id 查一条」的接口，本地也没存正文（只存了游标）。
-            return {"status": "failed", "retcode": 1404,
-                    "message": "抖音没有按消息 id 查一条的口；消息正文见投递出去的 raw_message",
-                    "data": None}
+            # 抖音没有「按 id 查一条」的口（消息 id 本来就是我们拿时间戳拼的）。
+            # 但**本进程投出去过的**都留了索引，查得到就照实给，查不到就明说查不到。
+            键 = str(params.get("message_id") or params.get("msg_id") or "")
+            if not 键:
+                raise ValueError("没给 message_id")
+            记 = self._消息.get(键) or {}
+            if not 记:
+                return {"status": "failed", "retcode": 1404,
+                        "message": "这条不在本地索引里（抖音没有按 id 查的口，只记了本进程"
+                                   "投出去过的最近 300 条）", "data": None}
+            return {"status": "ok", "retcode": 0,
+                    "data": {"time": int(记.get("at") or 0),
+                             "message_type": "private",
+                             "message_id": 键,
+                             "user_id": 私信._整(记.get("uid")),
+                             "message": [{"type": "text",
+                                          "data": {"text": 记.get("文字") or ""}}],
+                             "raw_message": 记.get("文字") or "",
+                             "sender": {"user_id": 私信._整(记.get("uid")),
+                                        "nickname": 记.get("昵称") or "",
+                                        "card": "", "role": "member"}}}
 
-        # -------------------------------------------------- 发：明确不做
-        if action in ("send_private_msg", "send_group_msg", "send_msg"):
+        # -------------------------------------------------- 发（无头浏览器那条路）
+        if action in ("send_private_msg", "send_msg"):
+            人物 = params.get("user_id") or params.get("target_id") or params.get("uid")
+            原话 = params.get("message")
+            # OneBot 11 的 message 既可能是段数组，也可能是一整串字符串，两种都要认
+            文字 = 原话 if isinstance(原话, str) else 私信.段们转纯文本(原话)
+            文字 = 文字 or str(params.get("text") or "")
+            if not str(文字 or "").strip():
+                raise ValueError("没给要发的内容（message 或 text）")
+            if not 人物:
+                raise ValueError("没给 user_id")
+            self.重读名片()
+            到, 怎么 = self._收件人(人物)
+            if not 到:
+                return {"status": "failed", "retcode": 1404,
+                        "message": "不知道该在页面上点谁：这个人还没有 sec_uid / 昵称。"
+                                   "先跑一次 名片.py --账号 %s 刷一遍名片表。" % self.uin,
+                        "data": None}
+            try:
+                答 = 发送.发(self.账号目录, 到, str(文字), 超时=self._发送超时)
+            except 发送.桥失败 as e:
+                日志控制.打("错误", "发私信没成（%s）：%s" % (e.类别, e))
+                return {"status": "failed", "retcode": self._码(e.类别),
+                        "message": "发不出去：%s" % e,
+                        "data": {"类别": e.类别, "可重试": e.值得重试}}
+            键 = "自己:%s:%d" % (私信._整(人物), int(time.time() * 1000))
+            self._消息[键] = {"conv": "", "uid": str(人物), "at": int(time.time()),
+                              "文字": str(文字), "昵称": self._昵称查(人物), "自己": True}
+            self._存消息()
+            self._统计["发包"] = self._统计.get("发包", 0) + 1
+            return {"status": "ok", "retcode": 0,
+                    "data": {"message_id": 键, "到": 答.get("到"),
+                             "按": 怎么,
+                             "回读": 答.get("回读"),
+                             "我发的条数": [答.get("我发的之前"), 答.get("我发的之后")]}}
+
+        if action == "send_group_msg":
+            # 网页端发群这件事**只有一个号上试过**，结论是：服务端收下但不分发
+            # （回执 7523，自己重新登录看得见，群里别人没收到；手机端正常）。
+            # 一个号的结论不能当铁律，但足够说明「不能报成功」——
+            # 报了成功，机器人就再也不重发了，等于把话丢在半路。
             return {"status": "failed", "retcode": 1403,
-                    "message": "抖音私信发不出去：没有可用的 HTTP 发送口（参考实现也只用"
-                               "无头 Chrome 点前端）。本连接只做接收，不假装能发。",
+                    "message": "抖音群聊不发：网页端发的群消息可能只有自己看得见（参考实现在一个号"
+                               "上实测回执 7523，群里其他人没收到）。私聊能发，群聊要用手机端。",
                     "data": None}
 
         # 机器人照 QQ 的习惯会先亮「正在输入」、发表情回应；这里当成功收下什么也不做，
@@ -326,7 +536,7 @@ class 协议端(OneBot端):
 
 
 def main():
-    a = argparse.ArgumentParser(description="抖音私信 → OneBot 11（轮询、只读）")
+    a = argparse.ArgumentParser(description="抖音私信 → OneBot 11（收 = 轮询；发 = 无头浏览器）")
     a.add_argument("--账号", required=True, help="账号目录名（uin 或标签）")
     a.add_argument("--补历史", action="store_true",
                    help="首轮把会话里的历史也投一遍（调试用；平时不要）")
@@ -364,8 +574,14 @@ def main():
     日志控制.打("常规", "OneBot HTTP：http://%s:%s（token %s）"
                         % (配置.get("主机") or "127.0.0.1", 配置.get("端口"),
                            "已设" if 配置.get("token") else "没设"))
-    日志控制.打("常规", "投递 → %s ｜ 轮询 %s 秒 ｜ 只收不发"
-                        % (端.投递地址 or "（off，只供接口不喂机器人）", 端.轮询秒))
+    # 收和发是两条路，各自能不能用要分开说 —— 别让人看见「能发」就以为收也正常
+    _资料 = os.path.isdir(发送.资料目录(目录))
+    日志控制.打("常规", "投递 → %s ｜ 轮询 %s 秒 ｜ 发私信：%s"
+                        % (端.投递地址 or "（off，只供接口不喂机器人）", 端.轮询秒,
+                           "可以（浏览器资料在，发的时候起无头 Chrome）" if _资料
+                           else "不行（还没有 浏览器资料/ —— 先跑一次 扫码登录.py）"))
+    if not _资料:
+        日志控制.打("常规", "收消息不受影响：收只认 cookie，跟浏览器那条路无关")
 
     threading.Thread(target=端.轮询, daemon=True, name="douyin-poll").start()
     threading.Thread(target=端.心跳, daemon=True, name="douyin-heart").start()

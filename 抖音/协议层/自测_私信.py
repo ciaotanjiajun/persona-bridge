@@ -7,7 +7,9 @@
 测什么：
   ① protobuf 那套（信封 / 解析 / 正文 / 对端 uid / 事件形状）是不是自洽 —— 纯计算，不看网络
   ② 没有 cookie 时，「没登录」这件事是不是如实报出来（而不是抛个 KeyError 或者装作成功）
-  ③ 动作面：该失败的失败（发私信 / 翻历史 / 查单条）、该成功的成功（get_status / 已读）
+  ③ 动作面：该失败的失败（不知道点谁就别发、查不到就说查不到）、该成功的成功
+  ⑤ 浏览器桥那一路：找不到登录资料时是不是几秒内就说清（而不是挂着等超时）、
+     名片表的合并规则（旧的不删、新的覆盖）、发送失败类别 → retcode 的对应
   ④ 平台注册：层路径 里三处名单都认得「抖音」，模板也在
 
 **不打任何写操作**，也不改 连接/账号/ 下任何文件（用临时目录，跑完删掉）。
@@ -19,7 +21,6 @@ import os
 import shutil
 import sys
 import tempfile
-import threading
 import time
 import urllib.request
 
@@ -148,14 +149,34 @@ def 测动作():
     目录 = tempfile.mkdtemp()
     try:
         端 = 协议端模块.协议端(目录, {"uin": "3747577092640393", "投递": "off"})
+        # 没有名片 = 不知道在页面上点谁。这里必须**明确拒绝**，而不是去点一个猜的人。
         发 = 端.处理动作("send_private_msg", {"user_id": 1, "message": "你好"})
-        说(发.get("status") == "failed" and 发.get("retcode") == 1403,
-           "send_private_msg 明确回失败 1403（不假装发出去）：" + str(发.get("message"))[:34])
-        历 = 端.处理动作("get_friend_msg_history", {})
-        说(历.get("status") == "failed" and "20 条" in str(历.get("message")),
-           "翻历史如实说「只有最近 20 条」")
+        说(发.get("status") == "failed" and 发.get("retcode") == 1404
+           and "名片" in str(发.get("message")),
+           "没名片时 send_private_msg 回 1404 并指路「先跑名片.py」："
+           + str(发.get("message"))[:30])
+        说(端.处理动作("send_group_msg", {"group_id": 1, "message": "x"}).get("retcode") == 1403,
+           "群聊发送回 1403（网页端发的群消息别人可能收不到，不报成功）")
+        失 = None
+        try:
+            端.处理动作("get_friend_msg_history", {})
+        except ValueError as e:
+            失 = e
+        说(失 is not None, "翻历史没给 user_id 时抛 ValueError（跟别的平台一个形状）")
+        历 = 端.处理动作("get_friend_msg_history", {"user_id": 1})
+        说(历.get("status") == "failed" and 历.get("retcode") == 1404,
+           "翻历史不知道点谁时回 1404，不假装翻出来了")
         单 = 端.处理动作("get_msg", {"message_id": "x"})
-        说(单.get("status") == "failed", "get_msg 如实说没有按 id 查的口")
+        说(单.get("status") == "failed" and 单.get("retcode") == 1404,
+           "get_msg 查不到就如实说查不到（1404）")
+        # 本进程投出去过的，索引里查得到 —— 这条是「起码自己的要认」
+        端._消息["拼的id:1:2"] = {"conv": "c", "uid": "42", "at": 1750000000,
+                                  "文字": "在吗", "昵称": "甲", "自己": False}
+        一 = 端.处理动作("get_msg", {"message_id": "拼的id:1:2"})
+        说(一.get("status") == "ok" and 一["data"]["raw_message"] == "在吗",
+           "投出去过的消息，get_msg 从本地索引里查得到")
+        说(端.处理动作("get_status", {})["data"].get("名片") == len(端._名片),
+           "get_status 报得出名片表里有几个人")
         说(端.处理动作("can_send_image", {}).get("data", {}).get("yes") is False,
            "can_send_image = false")
         说(端.处理动作("mark_msg_as_read", {}).get("status") == "ok",
@@ -271,12 +292,80 @@ def 测登录():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+# ---------------------------------------------------------------- ⑥ 发的这条路（浏览器桥）
+def 测发送路():
+    """发私信走的是无头浏览器。这里钉住三件**不开浏览器也能验**的事：
+
+    ① 没有浏览器资料 / 没有 node 时，是**几秒内就说清**「没登录」，不是挂着等超时
+    ② 失败类别 → retcode 的对应（机器人那边靠这个决定重试还是去扫码）
+    ③ 名片表的合并规则：这一轮没出现的人**不删**，新刷到的覆盖旧的
+    """
+    print("\n== ⑥ 发的这条路（浏览器桥 / 名片）")
+    import 发送
+    import 名片
+
+    说(issubclass(发送.桥失败, Exception) and 发送.桥失败.被占用 in
+       (发送.桥失败.没登录, 发送.桥失败.被占用, 发送.桥失败.没找到人,
+        发送.桥失败.没发出去, 发送.桥失败.起不来),
+       "桥失败分五类（没登录 / 被占用 / 没找到人 / 没发出去 / 起不来）")
+    说(发送.桥失败("x", 类别=发送.桥失败.没登录).值得重试 is False
+       and 发送.桥失败("x", 类别=发送.桥失败.没发出去).值得重试 is True,
+       "「没登录」不值得重试、「没发出去」值得（调用方据此决定重试还是去扫码）")
+
+    # ① 目录里根本没有 浏览器资料 = 这个号从没扫码登录过。要秒失败，不许去起浏览器
+    tmp = tempfile.mkdtemp()
+    try:
+        开 = time.time()
+        错 = None
+        try:
+            发送.列(tmp)
+        except 发送.桥失败 as e:
+            错 = e
+        耗时 = time.time() - 开
+        说(错 is not None and 错.类别 == 发送.桥失败.没登录 and 耗时 < 5,
+           "没有浏览器资料时 发送.列 立刻说「先跑扫码登录」（%.2f 秒）" % 耗时)
+
+        # ② 类别 → retcode
+        端 = 协议端模块.协议端(tmp, {"uin": "1", "投递": "off"})
+        说(端._码(发送.桥失败.没登录) == 1401 and 端._码(发送.桥失败.被占用) == 1402
+           and 端._码(发送.桥失败.没找到人) == 1404 and 端._码(发送.桥失败.没发出去) == 1500,
+           "失败类别翻成 retcode：1401 换登录态 / 1402 等会儿 / 1404 先刷名片 / 1500 可重试")
+
+        # 收件人怎么找：有 sec_uid 就用它（重名也不怕），没有才退回昵称
+        端._名片 = {"42": {"昵称": "甲", "sec_uid": "SEC42"}, "43": {"昵称": "乙"}}
+        说(端._收件人(42) == ("SEC42", "sec_uid"), "有 sec_uid 的人按 sec_uid 点（最稳）")
+        说(端._收件人(43) == ("乙", "昵称"), "只有昵称的人退回昵称（桥那边重名会明确失败）")
+        说(端._收件人(44) == ("", ""), "两样都没有就空着 —— 不猜")
+        说(端._昵称查(42) == "甲" and 端._昵称查(44) == "",
+           "昵称先查名片表，查不到返回空串（不拿 uid 当名字）")
+
+        # ③ 名片表的合并规则（把桥和 HTTP 都打桩，只验合并）
+        原列, 原查 = 名片.发送.列, 名片.查名片
+        try:
+            名片._写json(名片.名片路(tmp), {"99": {"昵称": "老的人", "sec_uid": "SEC99", "更新": 1}})
+            名片.发送.列 = lambda *a, **k: [{"昵称": "甲", "sec_uid": "SEC42"},
+                                          {"昵称": "没id的人", "sec_uid": ""}]
+            名片.查名片 = lambda cookie, sec, **k: ({"uid": "42", "昵称": "甲"} if sec == "SEC42" else {})
+            表, 小结 = 名片.刷新(tmp, cookie="sessionid=x", 逐条间秒=0)
+        finally:
+            名片.发送.列, 名片.查名片 = 原列, 原查
+        说(表.get("42", {}).get("sec_uid") == "SEC42" and 表["42"]["昵称"] == "甲",
+           "刷出来的人进表：uid → {昵称, sec_uid}")
+        说("99" in 表, "这一轮没出现的人**不删**（他不在会话列表里不等于没跟这个号说过话）")
+        说(小结["没读出id"] == ["没id的人"], "浏览器没给出 sec_uid 的人单独点出来，不猜")
+        说(json.load(open(名片.名片路(tmp), encoding="utf-8")).get("42", {}).get("昵称") == "甲",
+           "名片表落盘（协议端据此认人，不用重启）")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def main():
     测协议()
     测没登录()
     测动作()
     测注册()
     测登录()
+    测发送路()
     print("\n结果：%s" % ("全过" if not 坏 else "有 %d 项没过" % 坏))
     return 0 if not 坏 else 1
 
