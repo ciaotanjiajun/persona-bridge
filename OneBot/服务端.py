@@ -487,10 +487,12 @@ class 动作服务:
                                          "…" if len(短) > 300 else ""))
                 try:
                     if 十二 and 动作 == "get_supported_actions":
-                        结果 = v12.转结果(动作, {"status": "ok", "retcode": 0, "data": []})
+                        结果 = v12.转结果(动作, {"status": "ok", "retcode": 0, "data": []},
+                                          getattr(端.协议端, "平台", None))
                     elif 十二:
                         实动作, 实参 = v12.动作(动作, 参数)
-                        结果 = v12.转结果(动作, 端.协议端.处理动作(实动作, 实参))
+                        结果 = v12.转结果(动作, 端.协议端.处理动作(实动作, 实参),
+                                          getattr(端.协议端, "平台", None))
                     else:
                         结果 = 端.协议端.处理动作(动作, 参数)
                 except NotImplementedError as e:
@@ -534,6 +536,9 @@ class OneBot端:
     """
 
     协议版本 = "12"
+    # 这个连接是哪个平台。12 事件的 self.platform 就用它 ——
+    # 以前这一格写死 qq，哔哩哔哩的事件也被标成 qq，机器人那边分不清是谁。
+    平台 = "qq"
 
     def 投递(self, 事件):
         # 多账号时可以让某个号"只供接口、不喂机器人"：投递写成 off 就行。
@@ -544,7 +549,7 @@ class OneBot端:
             体 = json.dumps(事件, ensure_ascii=False, default=str).encode()
             发 = 体
             if str(self.协议版本 or "12").strip() != "11":
-                发 = json.dumps(v12.转事件(事件), ensure_ascii=False,
+                发 = json.dumps(v12.转事件(事件, self.平台), ensure_ascii=False,
                                 default=str).encode()
             req = urllib.request.Request(
                 self.投递地址, data=发,
