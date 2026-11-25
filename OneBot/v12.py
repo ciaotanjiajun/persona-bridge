@@ -108,12 +108,13 @@ def 段们(文本):
 def 转事件(事件):
     """一条 11 的事件 → 12 的事件。
 
-    12 的事件是 11 的超集思路：type 取代 post_type、detail_type 取代 message_type、
-    self 取代 self_id，多一个 id 和 alt_message。老字段不保留 —— 同一个键骗不了
-    两套解析（message 只能是段数组），所以这条事件出去以后只讲 12。
+    做法是「摘掉 11 专属的键，再叠 12 的」：post_type→type、message_type→detail_type、
+    self_id→self、raw_message→alt_message 加段数组。**其余键原样带过去** ——
+    各平台自己塞的东西（哔哩的会话标记、_原始、_非文本）不该在这一层丢掉，
+    丢了机器人就分不清这条是哪个平台的。
     """
     源 = dict(事件 or {})
-    类 = 源.get("post_type") or ""
+    类 = str(源.get("post_type") or "")
     出 = {
         "id": "%s-%s" % (平台, 源.get("message_id") or 源.get("time") or int(time.time())),
         "time": _浮(源.get("time")),
@@ -122,13 +123,18 @@ def 转事件(事件):
         # 12 没有 message_sent 这个事件类型，她自己发的话也是 message。
         # 用 sub_type 留一个记号：接收方靠 user_id == self 也能判出来，
         # 但留着记号，内部还原成 message_sent 就不用猜。
-        "sub_type": "message_sent" if 类 == "message_sent" else "",
+        "sub_type": "message_sent" if 类 == "message_sent" else str(源.get("sub_type") or ""),
         "self": {"platform": 平台, "user_id": _串(源.get("self_id"))},
     }
+    # 11 专属的键摘掉，其余的（含各平台自己塞的）原样带过去
+    for 键, 值 in 源.items():
+        if 键 in 出 or 键 in ("post_type", "message_type", "notice_type", "request_type",
+                             "meta_event_type", "self_id", "raw_message", "message"):
+            continue
+        出[键] = 值
 
     if 类 in ("message", "message_sent"):
-        细 = 源.get("message_type") or "private"
-        出["detail_type"] = 细
+        出["detail_type"] = 源.get("message_type") or "private"
         出["message_id"] = _串(源.get("message_id"))
         备 = 源.get("raw_message")
         if 备 in (None, "") and isinstance(源.get("message"), str):
@@ -137,29 +143,21 @@ def 转事件(事件):
         出["message"] = 段们(备)
         出["alt_message"] = 备
         出["user_id"] = _串(源.get("user_id"))
-        if 细 == "group":
+        if 出["detail_type"] == "group":
             出["group_id"] = _串(源.get("group_id"))
-        # 发送者资料照 11 的 sender 搬过去，12 里叫 sender 也认
-        if isinstance(源.get("sender"), dict):
-            出["sender"] = {k: v for k, v in 源["sender"].items() if v not in (None, "")}
         return 出
 
     if 类 == "notice":
         出["detail_type"] = 源.get("notice_type") or ""
-        出["sub_type"] = 源.get("sub_type") or ""
         出["user_id"] = _串(源.get("user_id"))
         出["message_id"] = _串(源.get("message_id"))
-        if 源.get("group_id"):
-            出["group_id"] = _串(源.get("group_id"))
-        if 源.get("target_id"):
-            出["target_id"] = _串(源.get("target_id"))
-        if 源.get("operator_id"):
-            出["operator_id"] = _串(源.get("operator_id"))
+        for 键 in ("target_id", "operator_id", "group_id"):
+            if 源.get(键):
+                出[键] = _串(源.get(键))
         return 出
 
     if 类 == "request":
         出["detail_type"] = 源.get("request_type") or ""
-        出["sub_type"] = 源.get("sub_type") or ""
         出["user_id"] = _串(源.get("user_id"))
         if 源.get("group_id"):
             出["group_id"] = _串(源.get("group_id"))
@@ -169,10 +167,7 @@ def 转事件(事件):
 
     if 类 == "meta_event":
         出["detail_type"] = 源.get("meta_event_type") or ""
-        # 心跳的 间隔 / 在线 原样带过去，字段名 12 没改
-        for 键 in ("interval", "status", "online"):
-            if 键 in 源:
-                出[键] = 源[键]
+        # 心跳的 间隔 / 在线 原样在，字段名 12 没改
         return 出
 
     return 出
