@@ -17,6 +17,8 @@
 import re
 import time
 
+# 平台名由连接自己报（OneBot端.平台），这一层不写死 ——
+# 哔哩哔哩接进来时 self.platform 就是 bilibili，事件里不该标成 qq。
 平台 = "qq"
 版本号 = "12"
 
@@ -105,7 +107,7 @@ def 段们(文本):
 
 
 # ---------------------------------------------------------------- 事件 11 → 12
-def 转事件(事件):
+def 转事件(事件, 平台名=None):
     """一条 11 的事件 → 12 的事件。
 
     做法是「摘掉 11 专属的键，再叠 12 的」：post_type→type、message_type→detail_type、
@@ -114,9 +116,10 @@ def 转事件(事件):
     丢了机器人就分不清这条是哪个平台的。
     """
     源 = dict(事件 or {})
+    台 = str(平台名 or 平台)
     类 = str(源.get("post_type") or "")
     出 = {
-        "id": "%s-%s" % (平台, 源.get("message_id") or 源.get("time") or int(time.time())),
+        "id": "%s-%s" % (台, 源.get("message_id") or 源.get("time") or int(time.time())),
         "time": _浮(源.get("time")),
         "type": "message" if 类 == "message_sent" else 类,
         "detail_type": "",
@@ -124,7 +127,7 @@ def 转事件(事件):
         # 用 sub_type 留一个记号：接收方靠 user_id == self 也能判出来，
         # 但留着记号，内部还原成 message_sent 就不用猜。
         "sub_type": "message_sent" if 类 == "message_sent" else str(源.get("sub_type") or ""),
-        "self": {"platform": 平台, "user_id": _串(源.get("self_id"))},
+        "self": {"platform": 台, "user_id": _串(源.get("self_id"))},
     }
     # 11 专属的键摘掉，其余的（含各平台自己塞的）原样带过去
     for 键, 值 in 源.items():
@@ -285,11 +288,12 @@ def _成员(项):
     return 出
 
 
-def 转结果(名, 回包):
+def 转结果(名, 回包, 平台名=None):
     """11 的回包 → 12 的形状。外层 status / retcode / message 三个字段两代一样，不动。"""
     if not isinstance(回包, dict):
         return 回包
     名 = str(名 or "")
+    台 = str(平台名 or 平台)
     数据 = 回包.get("data")
     包 = dict(回包)
 
@@ -311,7 +315,7 @@ def 转结果(名, 回包):
         槽 = 数据 or {}
         在线 = bool(槽.get("online", True))
         包["data"] = {"good": 在线,
-                      "bots": [{"self": {"platform": 平台,
+                      "bots": [{"self": {"platform": 台,
                                          "user_id": _串(槽.get("self_id") or 槽.get("账号"))},
                                 "online": 在线,
                                 "message": ""}]}

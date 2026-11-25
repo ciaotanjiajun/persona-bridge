@@ -82,6 +82,9 @@ def _写json(路径, 值):
 class 协议端(OneBot端):
     """一个 B 站号 = 一个进程 = 一个 OneBot 端点（与 QQ 侧同构）。"""
 
+    # 12 事件的 self.platform 用这个。机器人那边靠它分平台，不能标成 qq。
+    平台 = "bilibili"
+
     def __init__(self, 账号目录, 配置):
         self.账号目录 = 账号目录
         self.配置 = 配置
