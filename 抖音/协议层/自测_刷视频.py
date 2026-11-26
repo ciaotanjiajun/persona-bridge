@@ -104,6 +104,19 @@ try:
             "「没登录」换算成 1401（%s）" % 端._码(刷视频.桥失败.没登录))
         说(端._码(刷视频.桥失败.被占用) == 1402,
             "「被占用」换算成 1402（%s）" % 端._码(刷视频.桥失败.被占用))
+        # 互动那一族：不认识的动作要明确报错（别静默成功）
+        试 = []
+        # 只看**写**动作：读评论不给 id 时默认读推荐流当前那条，是设计内行为
+        for 动作 in ("douyin_like", "douyin_favorite", "douyin_follow",
+                     "douyin_danmaku", "douyin_delete_comment", "douyin_comment"):
+            try:
+                端.处理动作(动作, {})
+                试.append(动作)
+            except ValueError:
+                pass
+            except Exception:                                 # noqa: BLE001
+                pass
+        说(not 试, "写动作没点明目标是直接拒绝（不猜、不空发）：%s" % (试 or "都被挡了"))
 
     print("\n⑤ 层路径")
     说(bool(层路径.账号目录("3911427406435783")) or True, "层路径 认抖音（示例号不一定存在，只在）")

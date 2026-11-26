@@ -594,6 +594,76 @@ class 协议端(OneBot端):
                     "data": {"作品id": 答.get("作品id"), "回读": 答.get("回读"),
                              "列表条数": 答.get("列表条数"), "说明": 答.get("说明")}}
 
+        if action in ("douyin_like", "douyin_digg"):
+            取消 = bool(params.get("cancel") or params.get("取消"))
+            作品 = str(params.get("video_id") or params.get("作品") or "")
+            if not 作品 and not (params.get("current") or params.get("当前")):
+                # 写操作**必须点明是哪个作品** —— 不点名就默认为「推荐流当前这条」太危险：
+                # 机器人一句话就能给一条随机视频点上赞
+                raise ValueError("没给 video_id（要赞哪条作品）。确实要赞推荐流当前这条，加 current: true")
+            try:
+                答 = 刷视频.点赞(self.账号目录, 开=not 取消, 作品=作品, 超时=self._发送超时)
+            except 刷视频.桥失败 as e:
+                return self._刷失败(e)
+            if not 答.get("ok"):
+                # 「网页端取消不了赞」那种：不是重试能解决的，如实回业务失败
+                return {"status": "failed", "retcode": 1500,
+                        "message": 答.get("说明") or "点赞没成",
+                        "data": {"作品id": 答.get("作品id"), "回执": 答.get("回执"),
+                                 "落地": 答.get("落地")}}
+            return {"status": "ok", "retcode": 0,
+                    "data": {"作品id": 答.get("作品id"), "已赞": not 取消,
+                             "回执": 答.get("回执"), "落地": 答.get("落地"), "说明": 答.get("说明")}}
+
+        if action in ("douyin_favorite", "douyin_collect"):
+            取消 = bool(params.get("cancel") or params.get("取消"))
+            作品 = str(params.get("video_id") or params.get("作品") or "")
+            if not 作品 and not (params.get("current") or params.get("当前")):
+                raise ValueError("没给 video_id（要收藏哪条作品）。确实要收藏推荐流当前这条，加 current: true")
+            try:
+                答 = 刷视频.收藏(self.账号目录, 开=not 取消, 作品=作品, 超时=self._发送超时)
+            except 刷视频.桥失败 as e:
+                return self._刷失败(e)
+            if not 答.get("ok"):
+                return {"status": "failed", "retcode": 1500,
+                        "message": 答.get("说明") or "收藏没成",
+                        "data": {"作品id": 答.get("作品id"), "落地": 答.get("落地")}}
+            return {"status": "ok", "retcode": 0,
+                    "data": {"作品id": 答.get("作品id"), "已收藏": not 取消,
+                             "状态": 答.get("状态"), "落地": 答.get("落地"), "说明": 答.get("说明")}}
+
+        if action in ("douyin_follow", "douyin_unfollow"):
+            取消 = action == "douyin_unfollow" or bool(params.get("cancel") or params.get("取消"))
+            对象 = str(params.get("sec_uid") or params.get("用户") or "")
+            作品0 = str(params.get("video_id") or params.get("作品") or "")
+            if not 对象 and not 作品0:
+                raise ValueError("没给 sec_uid 或 video_id（要关注谁）：关注是公开动作，不能靠猜")
+            try:
+                答 = 刷视频.关注(self.账号目录, 开=not 取消,
+                                 作品=str(params.get("video_id") or params.get("作品") or ""),
+                                 用户=str(params.get("sec_uid") or params.get("用户") or ""),
+                                 超时=self._发送超时)
+            except 刷视频.桥失败 as e:
+                return self._刷失败(e)
+            if not 答.get("ok"):
+                return {"status": "failed", "retcode": 1500,
+                        "message": 答.get("说明") or "关注没成",
+                        "data": {"sec_uid": 答.get("sec_uid"), "落地": 答.get("落地")}}
+            return {"status": "ok", "retcode": 0,
+                    "data": {"sec_uid": 答.get("sec_uid"), "作品id": 答.get("作品id"),
+                             "之前": 答.get("之前"), "之后": 答.get("之后"),
+                             "落地": 答.get("落地"), "说明": 答.get("说明")}}
+
+        if action in ("douyin_comments", "get_douyin_comments"):
+            try:
+                表, 答 = 刷视频.评论们(self.账号目录,
+                                     作品=str(params.get("video_id") or params.get("作品") or ""),
+                                     超时=self._发送超时)
+            except 刷视频.桥失败 as e:
+                return self._刷失败(e)
+            return {"status": "ok", "retcode": 0,
+                    "data": {"作品id": 答.get("作品id"), "条数": len(表), "评论们": 表}}
+
         if action in ("douyin_delete_comment", "douyin_comment_delete"):
             文字 = params.get("text") or params.get("message") or params.get("文字") or ""
             文字 = 文字 if isinstance(文字, str) else 私信.段们转纯文本(文字)
