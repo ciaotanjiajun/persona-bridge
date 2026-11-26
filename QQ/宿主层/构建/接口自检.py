@@ -77,9 +77,14 @@ def main():
             问题.append("找不到类 %s" % 类名)
             continue
         方法们, 引用们 = 类方法(节点)
-        # 1) 引用检查：self.xxx 必须在本类里有定义（或属性在 __init__ 里赋过）
+        # 1) 引用检查：self.xxx 必须在本类里有定义（或属性在 __init__ 里赋过，
+        #    或是类变量 _xxx = ...）
         定义 = 方法们 | {n.attr for n in ast.walk(节点)
                         if isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Store)}
+        # 类变量：类体里的 `xxx = ...` 赋值（Name + Store）
+        定义 |= {n.id for n in ast.walk(节点)
+                 if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)
+                 and n.id.startswith("_")}
         for 名 in sorted(引用们 - 定义):
             问题.append("[%s] 引用了本类没有的 self.%s" % (类名, 名))
         # 2) 收集 action 分支

@@ -682,6 +682,60 @@ def 取单条消息(端, params):
             "data": {"附近": 事件}}
 
 
+@动作("get_msg_cache", "get_local_msg_history")
+def 取本地消息缓存(端, params):
+    """从 SQLite 本地缓存查消息历史（不发网络请求，秒回）。
+
+    参数：
+      group_id   群号（可选，不传查所有）
+      user_id    发送者（可选）
+      count      条数（默认 20）
+      message_id 单条精确查（给这个就忽略其他条件）
+    """
+    持 = getattr(端, "持久", None)
+    if not 持:
+        return {"status": "failed", "retcode": 1500,
+                "message": "持久化模块未初始化", "data": None}
+    mid = params.get("message_id")
+    if mid:
+        hit = 持.查消息(mid)
+        if hit:
+            return {"status": "ok", "retcode": 0, "data": hit}
+        return {"status": "failed", "retcode": 1404,
+                "message": "本地缓存里没有 message_id=%s" % mid, "data": None}
+    群号 = params.get("group_id")
+    发送者 = params.get("user_id")
+    条数 = int(params.get("count") or 20)
+    私聊 = params.get("private") is True
+    rows = 持.拉历史(群号=int(群号) if 群号 else None,
+                    私聊=私聊,
+                    发送者=int(发送者) if 发送者 else None,
+                    条数=条数, 倒序=True)
+    return {"status": "ok", "retcode": 0,
+            "data": {"消息": rows, "条数": len(rows),
+                     "统计": 持.统计()}}
+
+
+@动作("get_uid_map")
+def 取uid映射(端, params):
+    """查 SQLite 里的 uin↔uid 映射表。
+
+    参数：
+      uin  给了就查单个，不给就返回全部
+    """
+    持 = getattr(端, "持久", None)
+    if not 持:
+        return {"status": "failed", "retcode": 1500,
+                "message": "持久化模块未初始化", "data": None}
+    uin = params.get("uin")
+    if uin:
+        uid = 持.查uid(int(uin))
+        return {"status": "ok", "retcode": 0,
+                "data": {"uin": int(uin), "uid": uid}}
+    return {"status": "ok", "retcode": 0,
+            "data": {"映射": 持.全部uid(), "条数": len(持.全部uid())}}
+
+
 def _解已读回执(裸):
     """SsoReadedReportResp → {"码":, "说明":, "群": {群号: (readSeq, latestSeq)}, "私聊": {...}}"""
     from 编解码.线格式层 import 线消息, WireType_LengthDelimited as _LD

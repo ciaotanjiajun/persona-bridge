@@ -657,3 +657,99 @@ def 群签到(端, params):
         return {"status": "failed", "retcode": int(码),
                 "message": "群签到被拒（业务码=%s）" % 码, "data": {"group_id": 群号}}
     return {"status": "ok", "retcode": 0, "data": {"group_id": 群号}}
+
+
+# ---------------------------------------------------------------- 群荣誉（走网页，不需要 bkn）
+# 参照物 NotRainMeow group-honor.ts：GET qun.qq.com/interactive/honorlist?gc=群号&type=类型
+# 返回 HTML 里解析 window.__INITIAL_STATE__ JSON（talkativeList / actorList）。
+# **不需要 bkn**（URL 只带 gc + type，Cookie 只要有 p_skey 就行）——
+# 这跟群公告不同（那个要 skey 算 bkn）。所以用 p_skey（OIDB 拿）就能通，不用等 ptlogin2。
+#
+# 荣誉类型（NRM WebHonorType）：
+#   1 = 龙王（talkative）   2 = 群聊之火（performer）
+#   3 = 群聊之火·巅峰（legend）   6 = 善用者（emotion）
+@动作("get_group_honor_info", "oidb_get_group_honor_info")
+def 取群荣誉(端, params):
+    """查群荣誉（龙王/群聊之火/巅峰/善用者）。
+
+    参数：group_id · type（可选，"talkative"/"performer"/"legend"/"emotion"/"all"，
+          默认 "all"，返回所有四类）。
+    """
+    import re
+    import json as _json
+
+    import requests as _rq
+
+    from 服务 import 网页凭据
+
+    群号 = str(params.get("group_id") or "").strip()
+    if not 群号:
+        raise NotImplementedError("缺 group_id")
+    类型 = str(params.get("type") or "all").strip().lower()
+    类型表 = {"talkative": 1, "performer": 2, "legend": 3, "emotion": 6}
+    想要 = [类型表[类型]] if 类型 in 类型表 else [1, 2, 3, 6]
+
+    罐, 串, 调试 = 网页凭据.换cookie罐(端, "qun.qq.com")
+    if not 罐:
+        return {"status": "failed", "retcode": 1403,
+                "message": "拿不到 qun.qq.com 的 cookie：%s" % (调试 or "p_skey 都没有"),
+                "data": None}
+
+    头 = {
+        "Cookie": 串,
+        "User-Agent": ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36"
+                       " (KHTML, like Gecko) Chrome/120.0 Safari/537.36"),
+        "Referer": "https://qun.qq.com/",
+    }
+
+    def _拉(类型号):
+        url = "https://qun.qq.com/interactive/honorlist?gc=%s&type=%d" % (群号, 类型号)
+        try:
+            回 = _rq.get(url, headers=头, timeout=15)
+            if 回.status_code != 200:
+                return None, "HTTP %s" % 回.status_code
+            文 = 回.text or ""
+            m = re.search(r"window\.__INITIAL_STATE__=(.*?);", 文)
+            if not m:
+                return None, "页面里没找到 __INITIAL_STATE__（可能被风控）"
+            raw = _json.loads(m.group(1).strip())
+            列 = raw.get("talkativeList") if 类型号 == 1 else raw.get("actorList")
+            return 列 or [], None
+        except Exception as e:  # noqa: BLE001
+            return None, str(e)[:120]
+
+    结果 = {
+        "group_id": int(群号),
+        "current_talkative": None,
+        "talkative_list": [],
+        "performer_list": [],
+        "legend_list": [],
+        "emotion_list": [],
+        "strong_newbie_list": [],
+    }
+    错们 = []
+    for 号 in 想要:
+        列, 错 = _拉(号)
+        if 错:
+            错们.append("type=%d: %s" % (号, 错))
+            continue
+        条们 = [{"user_id": (i.get("uin") if isinstance(i.get("uin"), (int, float)) else None),
+                 "nickname": str(i.get("name") or ""),
+                 "avatar": str(i.get("avatar") or ""),
+                 "description": str(i.get("desc") or "")} for i in (列 or [])]
+        if 号 == 1:
+            结果["talkative_list"] = 条们
+            if 条们:
+                结果["current_talkative"] = 条们[0]
+        elif 号 == 2:
+            结果["performer_list"] = 条们
+        elif 号 == 3:
+            结果["legend_list"] = 条们
+        elif 号 == 6:
+            结果["emotion_list"] = 条们
+
+    if 错们 and not any([结果["talkative_list"], 结果["performer_list"],
+                         结果["legend_list"], 结果["emotion_list"]]):
+        return {"status": "failed", "retcode": 1500,
+                "message": "群荣誉全部拉取失败：%s" % "; ".join(错们), "data": None}
+    return {"status": "ok", "retcode": 0, "data": 结果}
