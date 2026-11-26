@@ -85,6 +85,23 @@ def _开锁文件(账号目录):
         return None
 
 
+def _cookie临时文件(账号目录):
+    """把 账号信息.yaml 里的 cookie 写成一份临时 json，给桥用。没有就回 None。"""
+    路 = os.path.join(账号目录, "账号信息.yaml")
+    try:
+        import yaml
+        cookie = (yaml.safe_load(open(路, encoding="utf-8")) or {}).get("cookie") or {}
+    except Exception:                                        # noqa: BLE001
+        return None
+    if not isinstance(cookie, dict) or not cookie.get("sessionid"):
+        return None
+    import tempfile
+    柄 = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8")
+    json.dump(cookie, 柄, ensure_ascii=False)
+    柄.flush()
+    return 柄
+
+
 def 桥(账号目录, 模式, 文字="", 作品="", 房间="", 次=1, 条数=0, 用户="",
       最短秒=0, 最长秒=0, 有头=False, 超时=240, 截图=""):
     """调一次桥，返回它那格 JSON。这是唯一进出的地方。"""
@@ -122,10 +139,22 @@ def 桥(账号目录, 模式, 文字="", 作品="", 房间="", 次=1, 条数=0, 
         命令 += ["--截图", 截图]
     环境 = dict(os.environ, DOUYIN_PUPPETEER=puppeteer)
 
+    # 登录态：把 yaml 里那份 cookie 交给桥，**每次起浏览器都注一遍**。
+    # 为什么不靠 profile 的 cookie 库：sessionid 是会话 cookie，浏览器一关库里就没了
+    # （2026-11-26 实测），而下一次进来时「游客点赞」的表现是「前端变蓝、接口回
+    # is_digg=1、服务端不算数」—— 看不出来，只能白查。
+    cookie柄 = _cookie临时文件(账号目录)
+
     柄 = _开锁文件(账号目录)
     开抢 = time.time()
     有了 = _进程内锁.acquire(timeout=max(1, 超时))
     if not 有了:
+        if cookie柄:
+            try:
+                cookie柄.close()
+                os.unlink(cookie柄.name)
+            except OSError:
+                pass
         raise 桥失败("这个号的浏览器正被本进程的另一件事用着，等了 %d 秒没等到" % 超时,
                    类别=桥失败.被占用)
     try:
@@ -139,11 +168,19 @@ def 桥(账号目录, 模式, 文字="", 作品="", 房间="", 次=1, 条数=0, 
                         raise 桥失败("这个号的浏览器资料正被另一个进程占着（扫码/发私信那个），"
                                    "等了 %d 秒没等到" % 超时, 类别=桥失败.被占用) from None
                     time.sleep(1)
+        if cookie柄:
+            命令 += ["--cookie", cookie柄.name]
         结果 = subprocess.run(命令, capture_output=True,
                             timeout=max(90, min(超时, 300) + 120), env=环境)
     except subprocess.TimeoutExpired:
         raise 桥失败("桥超时（%d 秒没回话）—— 页面卡住或被风控" % 超时, 类别=桥失败.没发出去) from None
     finally:
+        if cookie柄:
+            try:
+                cookie柄.close()
+                os.unlink(cookie柄.name)
+            except OSError:
+                pass
         if 柄:
             try:
                 fcntl.flock(柄, fcntl.LOCK_UN)

@@ -37,6 +37,19 @@ def 拆cookie串(串):
     return 出
 
 
+def _串(cookie):
+    """cookie 统一折成 `a=1; b=2` 那一串。
+
+    为什么要有这一步：`私信._请求` 的 `cookie` 参数直接塞进 `Cookie` 请求头，
+    它只吃字符串。而面板/账号信息.yaml 给进来的是 dict —— 2026-11-26
+    `自己(dict)` 就是这么炸的（`expected string or bytes-like object, got 'dict'`）。
+    外面 `验登录态` 先把 dict 折成串，所以只有它没出事，其余几个口全埋着这个坑。
+    """
+    if isinstance(cookie, dict):
+        return "; ".join("%s=%s" % (k, v) for k, v in cookie.items() if v)
+    return str(cookie or "")
+
+
 def 验登录态(cookie):
     """面板「验一下」那一格要的形状：{登录, uin, 昵称, 错误}。
 
@@ -44,7 +57,7 @@ def 验登录态(cookie):
     """
     if not isinstance(cookie, dict):
         cookie = 拆cookie串(cookie)
-    串 = "; ".join("%s=%s" % (k, v) for k, v in (cookie or {}).items() if v)
+    串 = _串(cookie)
     if not 串:
         return {"登录": False, "uin": "", "昵称": "", "错误": "空 cookie"}
     我 = 自己(串)
@@ -55,6 +68,7 @@ def 验登录态(cookie):
 
 def 自己(cookie, 超时=12):
     """{uid, 昵称, 登录, 原样} —— 没登录时 uid 为空、登录=False，不抛。"""
+    cookie = _串(cookie)
     if not cookie:
         return {"uid": "", "昵称": "", "登录": False, "原样": {"说明": "没有 cookie"}}
     try:
@@ -84,6 +98,7 @@ def 别人的uid(cookie, sec_uid, 超时=12):
 def 别人的名片(cookie, sec_uid, 超时=12):
     """{uid, 昵称, sec_uid}。抖音这条口只认 sec_uid —— 拿数字 uid 去问会返回空。"""
     sec_uid = str(sec_uid or "").strip()
+    cookie = _串(cookie)
     if not sec_uid:
         return {}
     try:

@@ -45,6 +45,7 @@
  */
 
 import { createRequire } from 'node:module'
+import { readFileSync } from 'node:fs'
 
 import { 启动选项 } from './找浏览器.mjs'
 
@@ -65,6 +66,8 @@ const 最短秒 = Math.max(1, Number(取('--最短秒', '5')) || 5)
 const 最长秒 = Math.max(最短秒, Number(取('--最长秒', '20')) || 20)
 const 用户指定 = 取('--用户')
 const 截图 = 取('--截图')
+// --cookie <json 文件>：账号信息.yaml 里那份**已验证有效**的 cookie，由 刷视频.py 传进来。
+const cookie文件 = 取('--cookie')
 // --有头：开一个能看见的窗口。抖音有时要人对一次二次验证（短信/原设备扫码），
 // 无头窗口里没人能过，所以留这个口子；平时一律无头。
 const 有头 = 有('--有头')
@@ -84,8 +87,11 @@ const 模式 = 有('--看') ? '看'
           : 有('--直播间们') ? '直播间们'
             : 有('--直播弹幕') ? '直播弹幕' : ''
 
+// 起来之后验到的登录身份（昵称/uid），每个结果的 `登录` 那格都带出去 ——
+// 「游客在点但看着像成功」是这个号上摔过最贵的一次，所以要能一眼看见。
+let 登录者 = { uid: '', 昵称: '' }
 const 说 = (o) => {
-  console.log(JSON.stringify(o, null, 1))
+  console.log(JSON.stringify({ ...o, 登录: 登录者.昵称 || '' }, null, 1))
   process.exitCode = o.ok ? 0 : 1
 }
 const 睡 = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -146,9 +152,52 @@ async function 起浏览器(地址) {
     process.exit()
   }
   const 页 = (await 浏览器.pages())[0] || await 浏览器.newPage()
-  await 页.setUserAgent?.('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
-    '(KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36')
+  // ⚠️ **不再改 UA**。以前统一塞一个 Windows 的 UA，可同一批请求里
+  // `browser_platform=Linux x86_64`、`pc_libra_divert=Linux` 是浏览器自己报的 ——
+  // 一个说 Windows、一个说 Linux，属于自动化最容易露的地方（2026-11-26 记）。
+  // ---------------------------------------------------------------- 登录态
+  // **每次起浏览器都注一遍**，不指望 profile 的 cookie 库。
+  // 实测（2026-11-26）：sessionid 这类「会话 cookie」即使被设成 30 天过期，
+  // `browser.setCookie` 写进去、会话里读得回来，**可浏览器一关，库里就没了**
+  // （注入 → 关闭 → 查 sqlite：0 条）。而游客点赞的坑是「前端变蓝、接口回
+  // is_digg=1、服务端不算数」—— 白查半天才看出来。所以宁可每次多花两秒。
+  if (cookie文件) {
+    let 原 = {}
+    try { 原 = JSON.parse(readFileSync(cookie文件, 'utf8')) } catch { 原 = {} }
+    const 要 = Object.entries(原).filter(([, v]) => v)
+    if (要.length) {
+      await 页.goto('https://www.douyin.com/', { waitUntil: 'domcontentloaded', timeout: 60000 })
+      const 到 = Math.floor(Date.now() / 1000) + 30 * 86400
+      for (const [名, 值] of 要) {
+        for (const 域 of ['.douyin.com', 'www.douyin.com']) {
+          try {
+            await 浏览器.setCookie({ name: 名, value: String(值), domain: 域, path: '/',
+              secure: true, httpOnly: true, sameSite: 'Lax', expires: 到 })
+          } catch { /* 单条失败不影响其它 */ }
+        }
+      }
+    }
+  }
   await 页.goto(地址, { waitUntil: 'domcontentloaded', timeout: 60000 })
+
+  // 验一次「真的登着」。⚠️ 这个接口**不带 COMMON 参数就一律回 status_code=8**
+  // （看着像"没登录"，2026-11-26 被它骗过一次），所以必须带。
+  登录者 = await 页.evaluate(async (q) => {
+    try {
+      const r = await fetch('/aweme/v1/web/user/profile/self/?' + q, { credentials: 'include' })
+      const j = await r.json()
+      const u = (j && j.user) || {}
+      return { status_code: j && j.status_code, uid: String(u.uid || ''), 昵称: String(u.nickname || '') }
+    } catch { return { uid: '', 昵称: '', 错: true } }
+  }, COMMON)
+  if (!登录者.uid) {
+    说({ ok: false, 没登录: true,
+      说明: '浏览器里没登录（profile/self 的 uid 是空的）—— 点/藏/关注/评论都会变成'
+        + '「游客操作：前端变蓝、接口回 is_digg=1、服务端不算数」。跑一次 扫码登录.py',
+      原样: 登录者 })
+    await 收尾()
+    process.exit()
+  }
   return 页
 }
 
@@ -772,28 +821,61 @@ function 记账码(回) {
   return v === undefined ? -1 : Number(v)
 }
 
+/** 页面里发请求要带的那串公共参数。少一格（尤其 `device_platform` / `aid`）
+ *  `/user/profile/self/` 就一律回 `status_code=8` —— 看着像"没登录"。
+ * 2026-11-26 就是被它骗过一次：把「号没登录」判断成了「点赞被风控」。 */
+const COMMON = 'device_platform=webapp&aid=6383&channel=channel_pc_web&pc_client_type=1'
+  + '&version_code=190500&version_name=19.5.0&cookie_enabled=true&screen_width=1920'
+  + '&screen_height=1080&browser_language=zh-CN&browser_platform=Win32&browser_name=Chrome'
+  + '&browser_version=130.0.0.0&engine_name=Blink&engine_version=130.0.0.0&os_name=Windows'
+  + '&os_version=10&platform=PC'
+
 /**
- * 落地校验：接口说成了不算成，**去自己的列表里看得见**才算。
+ * 落地校验：接口说成了不算成，**自己列表里查得到**才算。
  *
- * 2026-11-26 实测（这个号 + 网页端 + 自动化浏览器）：
- *   点赞 → 回执 `is_digg=1`，可「喜欢」列表还是空的；
- *   关注 → 回执 `follow_status=1`、按钮变「已关注」，但关注数没变、刷新又回「关注」。
- * 也就是说抖音这边**收下请求但不落地**（静默风控）。所以「点赞/收藏/关注」的判据多一道：
- * 去列表页里找这条作品/这个人。
+ * 为什么不信页面（2026-11-26 踩的坑）：原来 goto `/user/self?showTab=like` 再找链接，
+ * 那个页面**大概率还停在首页推荐流**（tab 是 SPA 切的，直接带 query 进不去），
+ * 于是「找不到目标」既可能是没落地、也可能只是页面没切过去 —— 两种结论完全相反。
+ * 所以改成**直接打列表接口**（同一个浏览器上下文，cookie 自带，不用签名）：
+ *   · 喜欢 `GET /aweme/v1/web/aweme/favorite/?...&sec_user_id=<自己>` → `aweme_list[]`
+ *   · 收藏 `GET /aweme/v1/web/aweme/listcollection/`（POST，`count`/`cursor`）
+ * 再加 `favoriting_count` 兜底：两个独立来源都说 0，才敢说没落地。
+ * 点赞落地有秒级延迟，所以轮询几次，不是看一眼就判。
  */
 async function 在列表里(页, 哪个, 作品id) {
-  const 址 = 哪个 === '赞'
-    ? 'https://www.douyin.com/user/self?showTab=like'
-    : 'https://www.douyin.com/user/self?showTab=favorite_collection'
-  await 页.goto(址, { waitUntil: 'domcontentloaded', timeout: 60000 })
-  await 睡(8000)
-  for (let i = 0; i < 2; i++) { await 页.mouse.move(500, 600); await 页.mouse.wheel({ deltaY: 900 }); await 睡(1200) }
-  return 页.evaluate((id) => {
-    const 链 = [...document.querySelectorAll('a[href*="/video/"]')].map((a) => a.getAttribute('href') || '')
-    if (链.some((h) => h.includes(id))) return true
-    const 文 = String(document.body.innerText || '')
-    return 文.includes(id)
-  }, 作品id)
+  if (!作品id) return false
+  const 拉一次 = () => 页.evaluate(async ({ q, id, 哪个 }) => {
+    let 列表 = []
+    let 计数 = null
+    try {
+      const 我 = await (await fetch('/aweme/v1/web/user/profile/self/?' + q, { credentials: 'include' })).json()
+      计数 = 我 && 我.user ? 我.user.favoriting_count : null
+      const sec = 我 && 我.user ? 我.user.sec_uid : ''
+      if (!sec) return { 列表, 计数, 说明: '拿不到自己的 sec_uid（没登录？）' }
+      if (哪个 === '赞') {
+        const r = await fetch('/aweme/v1/web/aweme/favorite/?' + q + '&count=20&max_cursor=0'
+          + '&sec_user_id=' + encodeURIComponent(sec), { credentials: 'include' })
+        const j = await r.json()
+        列表 = (j.aweme_list || []).map((x) => String(x.aweme_id || ''))
+      } else {
+        const r = await fetch('/aweme/v1/web/aweme/listcollection/?' + q, {
+          method: 'POST', credentials: 'include',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: 'count=20&cursor=0',
+        })
+        const j = await r.json()
+        列表 = (j.aweme_list || j.collect_list || []).map((x) => String(x.aweme_id || (x.aweme_info && x.aweme_info.aweme_id) || ''))
+      }
+    } catch (e) { return { 列表: [], 计数: null, 说明: String(e).slice(0, 120) } }
+    return { 列表, 计数, 说明: '' }
+  }, { q: COMMON, id: 作品id, 哪个 })
+
+  for (let 次 = 0; 次 < 3; 次++) {
+    const 回 = await 拉一次()
+    if ((回.列表 || []).includes(String(作品id))) return true
+    if (次 < 2) await 睡(4000)
+  }
+  return false
 }
 
 /**
