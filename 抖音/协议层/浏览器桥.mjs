@@ -377,14 +377,23 @@ try {
 
   // 点输入框 → 粘正文 → 回车。三步都走 CDP：insertText 才像真的粘进去（风控更宽松）
   const 位 = await 页.evaluate(() => {
-    const 框们 = Array.prototype.slice.call(document.querySelectorAll('[contenteditable="true"], textarea'))
-    for (const e of 框们) {
-      const r = e.getBoundingClientRect()
-      if (r.width > 80 && r.height > 10) {
-        return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }
-      }
-    }
-    return null
+    const 框们 = Array.prototype.slice
+      .call(document.querySelectorAll('[contenteditable="true"], textarea'))
+      .filter((e) => { const r = e.getBoundingClientRect(); return r.width > 80 && r.height > 10 })
+    if (!框们.length) return null
+    /* 取**最靠下、最宽**的那个。页面顶上还有搜索框（也是 contenteditable），
+       按「第一个」取就会把正文打进搜索框 —— Enter 变成搜索，页面上一条消息都没有
+       （2026-11-26 实测：有一条报「回读没找到」，就是点错了框；而「进了没」的校验
+       读的也是「第一个」框，所以它也骗过了自己）。
+       选中之后打个标，后面校验/清空都认这一个，不再靠「第一个」。 */
+    框们.forEach((e) => e.removeAttribute('data-发用框'))
+    const 选 = 框们.sort((a, b) => {
+      const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect()
+      return (rb.bottom - ra.bottom) || (rb.width - ra.width)
+    })[0]
+    选.setAttribute('data-发用框', '1')
+    const r = 选.getBoundingClientRect()
+    return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }
   })
   if (!位) {
     await 收尾()
@@ -397,10 +406,24 @@ try {
   //    以前写成 `页.keyboard.insertText(...)`，真发时抛 "页.keyboard.insertText is not a function"，
   //    一条都发不出去（2026-11-26 实测；只读的 列/读 不受影响，所以一直没暴露）。
   if (!发会话) 发会话 = await 页.createCDPSession()
-  await 发会话.send('Input.insertText', { text: String(文字) })
+  /* 多行要**一段一段**塞：直接把带 \n 的整串丢给 Input.insertText，抖音那个
+     contenteditable 收下之后就再也发不出去了（2026-11-26 实测：emoji、长文、单行都好，
+     `第一行\n第二行\n第三行` 这条消息页面上根本没出现 —— 桥回头判「回读没找到」）。
+     换行用 Shift+Enter 敲进去（抖音私信框：Enter = 发送，Shift+Enter = 换行）。 */
+  const 段们 = String(文字).split('\n')
+  for (let i = 0; i < 段们.length; i++) {
+    if (i) {
+      await 页.keyboard.down('Shift')
+      await 页.keyboard.press('Enter')
+      await 页.keyboard.up('Shift')
+      await 睡(150)
+    }
+    if (段们[i]) await 发会话.send('Input.insertText', { text: 段们[i] })
+  }
   await 睡(800)
   const 进了 = await 页.evaluate(() => {
-    const e = document.querySelector('[contenteditable="true"], textarea')
+    const e = document.querySelector('[data-发用框="1"]') ||
+      document.querySelector('[contenteditable="true"], textarea')
     return e ? String(e.innerText || e.value || '').replace(/[\u200b\r]/g, '') : ''
   })
   if (!String(进了).trim()) {
@@ -409,20 +432,26 @@ try {
     process.exit()
   }
   await 页.keyboard.press('Enter')
-  await 睡(2600)
 
-  const 后 = await 读消息(页)
+  // 回读要**等一会儿再数**：抖音把新消息渲染进列表有先后，固定 2.6 秒在连续发送、
+  // 长会话滚动的时候不够 —— 会报「没发出去」但其实发出去了（机器人就会重发一遍）。
+  // 所以最多等 8 秒，每 1 秒数一次，数到 +1 就收工。
   const 净 = (s) => String(s || '').replace(/\s+/g, ' ').trim()
   const 要发 = 净(文字)
   const 头 = 要发.slice(0, 20)
-  // 回读只数「我发的」里面有几条是这句话：光看总数不行 ——
-  // 对方刚好发了同样的话，总数照样 +1，那就是假阳性。
   const 算 = (表) => 表.filter((m) => m.谁 === 'me' && m.文字
     && (净(m.文字) === 要发 || 净(m.文字).startsWith(头))).length
   const 前数 = 算(前)
-  const 后数 = 算(后)
+  let 后 = await 读消息(页)
+  let 后数 = 算(后)
+  for (let 轮 = 0; 轮 < 8 && 后数 <= 前数; 轮++) {
+    await 睡(1000)
+    后 = await 读消息(页)
+    后数 = 算(后)
+  }
   const 箱里还剩 = await 页.evaluate(() => {
-    const e = document.querySelector('[contenteditable="true"], textarea')
+    const e = document.querySelector('[data-发用框="1"]')
+      || document.querySelector('[contenteditable="true"], textarea')
     return (e ? String(e.innerText || e.value || '') : '').replace(/[\u200b\s]/g, '').length
   })
   const 回了 = 后数 > 前数
