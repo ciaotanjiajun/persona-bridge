@@ -27,6 +27,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import 日志控制  # noqa: E402
 import 层路径  # noqa: E402
 import v12  # noqa: E402  两代协议的翻译层，见 v12.py
+import 网络  # noqa: E402  WebSocket 网络层（WS 服务端 / 反向客户端）
 
 
 # ---------------------------------------------------------------- 自家流水
@@ -540,6 +541,31 @@ class OneBot端:
     # 以前这一格写死 qq，哔哩哔哩的事件也被标成 qq，机器人那边分不清是谁。
     平台 = "qq"
 
+    def 启动WS(self, 主机="0.0.0.0", 端口=0, token="", 路径="/",
+             反向列表=None):
+        """启动 WebSocket 网络层。
+
+        参数：
+          主机/端口/token/路径  → WS 服务端（正向），机器人框架连进来
+          反向列表              → 反向 WS 客户端列表，每项 {"url": "...", "token": "...", "角色": "Universal"}
+
+        调用一次即可，多次调用只生效一次。
+        """
+        if getattr(self, "_ws已启动", False):
+            return
+        self._ws已启动 = True
+        self._ws服务端 = 网络.WS服务端(self, 主机, 端口, token, 路径)
+        self._ws服务端.启动()
+        self._ws客户端集 = []
+        for 条 in (反向列表 or []):
+            if not 条.get("url"):
+                continue
+            cli = 网络.WS客户端(self, 条["url"],
+                               token=条.get("token", ""),
+                               角色=条.get("角色", "Universal"))
+            cli.启动()
+            self._ws客户端集.append(cli)
+
     def 投递(self, 事件):
         # 多账号时可以让某个号"只供接口、不喂机器人"：投递写成 off 就行。
         # （否则两个号的事件都进同一个 bot，机器人会拿小号的身份去回大号的私聊）
@@ -551,6 +577,8 @@ class OneBot端:
             if str(self.协议版本 or "12").strip() != "11":
                 发 = json.dumps(v12.转事件(事件, self.平台), ensure_ascii=False,
                                 default=str).encode()
+
+            # 1. HTTP 投递（POST 给机器人）
             req = urllib.request.Request(
                 self.投递地址, data=发,
                 headers={"Content-Type": "application/json"}, method="POST")
@@ -558,6 +586,14 @@ class OneBot端:
                 r.read()
             计数.加("事件")
             记流水(事件, 体)      # 流水一律记 11 的原形：面板和排查都按一套字段看
+
+            # 2. WS 广播（推给所有已连接的 WS 客户端）
+            网络.总线.广播(发.decode("utf-8"))
+
+            # 3. 反向 WS 客户端（主动连出去的对端）
+            for cli in getattr(self, "_ws客户端集", []):
+                cli.发事件(发.decode("utf-8"))
+
         except Exception as e:  # noqa: BLE001
             日志控制.打("错误", "投递事件失败：%s" % e)
 

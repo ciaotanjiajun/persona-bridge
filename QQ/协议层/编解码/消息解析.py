@@ -603,6 +603,44 @@ def 解消息包(消息):
     }
 
 
+def _群申请事件(d, 自号, 类):
+    """群邀请/入群申请 → OneBot request 事件。
+
+    类型号：
+      84 = 加群申请（别人申请进群）
+      85 = 自己入群（自己被拉进群/同意邀请）
+      87 = 群邀请（有人邀请自己进群）
+      525 = 邀请入群申请（别人邀请自己，要自己同意）
+
+    参照 OneBot v11 request 事件格式（机器人侧 好友申请.py 认这个）：
+      post_type="request"  request_type="group"  sub_type="invite"/"add"
+    flag（申请凭证）在原始包里，但 解消息包 没解出来——暂用 seq 顶，
+    让机器人至少**知道有申请**。真要同意/拒绝还得补 flag 解析
+    （NRM 的 group-invite-tracker 显示 flag 是 notice+卡片配对出来的 sequence）。
+    """
+    申请者 = d.get("发送者") or 0
+    群号 = d.get("群号") or 0
+    时间 = d.get("时间") or 0
+    if 类 in (87, 525):
+        sub = "invite"       # 有人邀请我进群
+    elif 类 == 84:
+        sub = "add"          # 别人申请进群
+    else:                    # 85 = 自己入群
+        sub = "approve"
+    return {
+        "post_type": "request",
+        "request_type": "group",
+        "sub_type": sub,
+        "time": 时间,
+        "self_id": 自号 or 0,
+        "user_id": 申请者,
+        "group_id": 群号 or 0,
+        "comment": "",
+        "flag": str(d.get("seq") or d.get("msgId") or ""),
+        "_原始": {"类型号": 类, "群名": d.get("群名")},
+    }
+
+
 def 包成事件(d, 自号=0):
     """一条解好的消息（解消息包 的结果）→ OneBot 事件。MsgPush 和拉历史共用。"""
     类 = d.get("类型号")
@@ -624,6 +662,11 @@ def 包成事件(d, 自号=0):
             "sender": {"user_id": d["发送者"] or 0, "uid": d.get("发送者uid") or ""},
         }
     if not 推送类型.是聊天消息(类):
+        # 群邀请/入群申请（84/85/87/525）→ 变成 notice 事件投给机器人，
+        # 让它能处理（同意/拒绝）。以前这些被当成"群灰条/群成员变动"直接丢掉，
+        # 机器人根本不知道有群邀请（2026-11-26 用户：「我刚刚邀请了群，你看看有没有处理」）。
+        if 类 in (84, 85, 87, 525):
+            return _群申请事件(d, 自号, 类)
         # 82/166/141/208/529 之外的都不是聊天消息：输入状态(528/277)、群灰条(732/20)、
         # 群成员变动、好友申请…… 一律不往对话里塞。
         # 以后要把它们变成事件，就在这张表上加分派，别再用「字符串像什么」去猜。

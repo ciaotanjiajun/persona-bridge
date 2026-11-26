@@ -50,6 +50,7 @@ from 服务端 import OneBot端, 动作服务, 钩子, 计数  # noqa: E402
 from 编解码 import 消息解析, 消息构造, 桥接转换, 宽解析  # noqa: E402
 from 服务 import 媒体上传  # noqa: E402
 from 接口 import 注册 as 接口注册  # noqa: E402
+from 持久化 import 持久化  # noqa: E402
 
 接口注册.载入()
 
@@ -91,7 +92,19 @@ class 编解码器:
         self.端 = 端
 
     def 取uid(self, uin):
-        """uin → uid。值从收包（MsgPush 里两个都有）与名单快照里攒。"""
+        """uin → uid。值从收包（MsgPush 里两个都有）与名单快照里攒。
+        优先 SQLite（持久化.py），回落内存字典。"""
+        号 = int(uin or 0)
+        端 = getattr(self, "端", None)
+        持 = getattr(端, "持久", None) if 端 else None
+
+        # 1. 查 SQLite
+        if 持 and 号:
+            hit = 持.查uid(号)
+            if hit:
+                return hit
+
+        # 2. 内存字典（快照 + 老 JSON 兼容）
         表 = getattr(self, "_uid表", None)
         if 表 is None:
             表 = self._uid表 = {}
@@ -106,59 +119,29 @@ class 编解码器:
                         表[int(f["user_id"])] = f["uid"]
             except Exception:  # noqa: BLE001
                 pass
-            try:                     # 构建/身份补齐.py 从包样本里挖出来的那份
-                import glob as _glob
-                import json as _json
-                # 多账号：**先认自己那份**。以前是 glob 里第一个就 break，
-                # 两个号同时跑时会读到别人的 uid 表 —— 群里发消息直接发错人。
-                运 = 缓存目录(getattr(self, "账号", ""))
-                候选 = [os.path.join(运, "uid表.json")] if 运 else []
-                for 路 in 候选:
-                    if not os.path.exists(路):
-                        continue
-                    with open(路, encoding="utf-8") as f:
-                        原 = _json.load(f)
-                    # 两种写法都要认：老文件是 {"表": {...}}，预热落盘的是裸映射。
-                    # 只认前者的话，预热写完重启就白写了 —— 2026-11-20 踩的。
-                    映射 = 原.get("表") if isinstance(原, dict) and "表" in 原 else 原
-                    for k, v in (映射 or {}).items():
-                        if str(k).isdigit() and v:
-                            表[int(k)] = v
-                    break
+            try:
+                # 从 SQLite 批量加载
+                if 持:
+                    for k, v in (持.全部uid() or {}).items():
+                        表[int(k)] = v
             except Exception:  # noqa: BLE001
                 pass
-        号 = int(uin or 0)
-        端 = getattr(self, "端", None)
         if 号 and 号 not in 表 and 端 is not None and not getattr(self, "_补过好友", False):
-            # 兜底：本地表里没有这个人。以前直接返回 None，于是「给谁的名片点赞」
-            # 「设名片」「设输入状态」全报"还不知道 user_id 的 uid"。
-            # 好友列表 0xfd4_1 现成能吐 uin/uid，补一次就够，别每次都拉。
-            # **端 拿不到时不算用完机会**，否则第一次（还没接上协议端）就把
-            # _补过好友 置成 True，后面永远不补了。
             self._补过好友 = True
-            if True:
-                try:
-                    from 接口.注册 import 表 as _动作表
-                    函 = _动作表.get("get_friend_list")
-                    if 函:
-                        结果 = 函(端, {"count": 500}) or {}
-                        for 项 in (结果.get("data") or []):
-                            if isinstance(项, dict) and 项.get("user_id") and 项.get("uid"):
-                                表[int(项["user_id"])] = 项["uid"]
-                        if 表:
-                            # 补上了就顺手落盘，下次开机不用再拉
-                            try:
-                                import json as _json
-                                运 = 缓存目录(getattr(self, "账号", ""))
-                                if 运:
-                                    with open(os.path.join(运, "uid表.json"), "w",
-                                              encoding="utf-8") as f:
-                                        _json.dump({str(k): v for k, v in 表.items()},
-                                                   f, ensure_ascii=False)
-                            except Exception:  # noqa: BLE001
-                                pass
-                except Exception:  # noqa: BLE001
-                    pass
+            try:
+                from 接口.注册 import 表 as _动作表
+                函 = _动作表.get("get_friend_list")
+                if 函:
+                    结果 = 函(端, {"count": 500}) or {}
+                    for 项 in (结果.get("data") or []):
+                        if isinstance(项, dict) and 项.get("user_id") and 项.get("uid"):
+                            表[int(项["user_id"])] = 项["uid"]
+                            if 持:
+                                持.存uid(项["user_id"], 项["uid"])
+            except Exception:  # noqa: BLE001
+                pass
+        if 号 in 表 and 持:
+            持.存uid(号, 表[号])
         return 表.get(号)
 
     def 取uin(self, uid):
@@ -166,6 +149,13 @@ class 编解码器:
         键 = str(uid or "").strip()
         if not 键:
             return None
+        # 1. 查 SQLite
+        端 = getattr(self, "端", None)
+        持 = getattr(端, "持久", None) if 端 else None
+        if 持:
+            hit = 持.查uin(键)
+            if hit:
+                return hit
         self.取uid(0)                       # 确保表建好
         表 = getattr(self, "_uid表", None) or {}
         for uin, u in 表.items():
@@ -186,6 +176,11 @@ class 编解码器:
         if 表 is None:
             表 = self._uid表 = {}
         表[u] = str(uid)
+        # 持久化到 SQLite
+        端 = getattr(self, "端", None)
+        持 = getattr(端, "持久", None) if 端 else None
+        if 持:
+            持.存uid(u, str(uid))
 
     def 动作转包(self, action, params):
         """OneBot 动作 → (cmd, 请求体)。不认识的如实说不支持，不硬凑。"""
@@ -797,9 +792,13 @@ class 协议端(OneBot端):
         self._应答 = {}
         self._应答锁 = threading.Lock()
         # message_id → {群号, 序号, 发送者, 时间}：撤回只能靠 message_id 反查 seq
+        # 现在持久化到 SQLite（持久化.py），重启后仍可查
         self._消息索引 = {}
         self._索引锁 = threading.Lock()
         self._桥接锁 = threading.Lock()
+        # SQLite 持久化：uid 表 + 消息索引 + 消息历史（替代 uid表.json + 纯内存）
+        _缓存目 = 缓存目录(getattr(self, "账号", "") or "")
+        self.持久 = 持久化(_缓存目) if _缓存目 else None
         # 消息从哪来：桥接（QQ 自己解析的 elements）还是字节（我们自己逆）
         # 两条路会收到同一条消息，必须二选一，否则机器人回两遍。
         self.消息源 = (os.environ.get("QQBOT_MSG_SOURCE") or "字节").strip()
@@ -871,24 +870,39 @@ class 协议端(OneBot端):
         return 事件
 
     def _记消息(self, 事件):
-        """收消息时把 message_id ↔ (群号, seq, 发送者) 记下来，撤回/引用要靠它反查。"""
+        """收消息时把 message_id ↔ (群号, seq, 发送者) 记下来，撤回/引用要靠它反查。
+        同时把消息内容写进 SQLite 消息历史。"""
         mid = 事件.get("message_id")
         if not mid:
             return
+        私聊 = 事件.get("message_type") == "private"
         with self._索引锁:
             self._消息索引[int(mid)] = {
                 "群号": 事件.get("group_id"),
                 "序号": 事件.get("message_seq") or 0,
                 "发送者": 事件.get("user_id"),
                 "时间": 事件.get("time"),
-                "私聊": 事件.get("message_type") == "private",
+                "私聊": 私聊,
             }
-            if len(self._消息索引) > 2000:
-                for k in sorted(self._消息索引, key=lambda x: self._消息索引[x]["时间"] or 0)[:-1000]:
-                    self._消息索引.pop(k, None)
+        # 持久化（SQLite）
+        if self.持久:
+            self.持久.存索引(mid,
+                            事件.get("group_id"),
+                            事件.get("message_seq") or 0,
+                            事件.get("user_id"),
+                            事件.get("time"),
+                            私聊)
+            self.持久.存消息(mid,
+                            事件.get("group_id"),
+                            事件.get("user_id"),
+                            事件.get("time"),
+                            事件.get("message") or 事件.get("raw_message") or "",
+                            私聊)
 
     def _最新序号(self, 群号):
         """本地索引里这个群最新的消息序号。"""
+        if self.持久:
+            return self.持久.最新序号(群号)
         with self._索引锁:
             候选 = [v["序号"] for v in self._消息索引.values()
                     if v.get("序号") and v.get("群号") and int(v["群号"]) == int(群号)]
@@ -896,10 +910,17 @@ class 协议端(OneBot端):
 
     def _查消息(self, mid):
         try:
+            # 先查内存热点
             with self._索引锁:
-                return self._消息索引.get(int(mid))
+                hit = self._消息索引.get(int(mid))
+            if hit:
+                return hit
+            # 再查 SQLite
+            if self.持久:
+                return self.持久.查索引(mid)
         except (TypeError, ValueError):
-            return None
+            pass
+        return None
 
     def _记应答(self, cmd, body, error=0):
         if not cmd:
@@ -2313,17 +2334,7 @@ class 协议端(OneBot端):
                 if uin and uid:
                     self.编解码.记uid(uin, uid)
                     加 += 1
-        # 落盘，下次开机直接用（写在**这个号自己**的 运行时/uid表.json，不碰机器人那一侧）
-        try:
-            自己 = str(self.取自己账号() or "")
-            目 = 缓存目录(自己) if 自己 else ""
-            if 目:
-                表 = getattr(self.编解码, "_uid表", None) or {}
-                os.makedirs(目, exist_ok=True)
-                with open(os.path.join(目, "uid表.json"), "w", encoding="utf-8") as f:
-                    json.dump({"表": {str(k): v for k, v in 表.items()}}, f, ensure_ascii=False)
-        except Exception as e:  # noqa: BLE001
-            日志控制.打("详细", "预热：uid 表落盘失败 %s" % e)
+        # 落盘：uid 表已由 记uid → 持久化.存uid 自动写进 SQLite，这里只打日志
         日志控制.打("常规", "预热名单：%d 个群，补了 %d 条 uid，耗时 %.1fs"
                       % (len(群们), 加, time.time() - 时间))
 
@@ -2552,6 +2563,26 @@ def main():
         端.账号 = str(args.账号)
     服务 = 动作服务(端, args.主机, 端口, token)
     服务.启动()
+
+    # WebSocket 网络层（可选，按账号配置开启）
+    # 账号信息.yaml 可写 WS端口 / WS路径 / WS反向（逗号分隔多个 ws://url，支持 token@url 格式）
+    WS端口 = int(账号值.get("WS端口", 0) or 0)
+    WS路径 = str(账号值.get("WS路径", "/")).strip() or "/"
+    WS反向列表 = []
+    for 条 in str(账号值.get("WS反向", "") or "").split(","):
+        条 = 条.strip()
+        if not 条:
+            continue
+        # 格式：token@ws://host:port/path 或 ws://host:port/path
+        if "@" in 条 and not 条.startswith("ws"):
+            tok, _, url = 条.partition("@")
+        else:
+            tok, url = "", 条
+        WS反向列表.append({"url": url, "token": tok, "角色": "Universal"})
+    if WS端口 or WS反向列表:
+        端.启动WS(主机="0.0.0.0", 端口=WS端口, token=token,
+                 路径=WS路径, 反向列表=WS反向列表)
+
     端.跑()
 
     日志控制.打("常规", "动作服务 http://%s:%d 「token %s」"
