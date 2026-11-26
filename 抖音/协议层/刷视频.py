@@ -42,6 +42,7 @@ for _p in (本层, os.path.join(连接根, "OneBot")):
 
 import 层路径          # noqa: E402
 import 扫码登录        # noqa: E402   ← 找 node / 找 puppeteer 用它那一份
+import 浏览器登录态    # noqa: E402   ← cookie 临时文件（两个桥共用一份实现）
 
 脚本 = os.path.join(本层, "刷视频.mjs")
 _进程内锁 = threading.Lock()
@@ -85,23 +86,6 @@ def _开锁文件(账号目录):
         return None
 
 
-def _cookie临时文件(账号目录):
-    """把 账号信息.yaml 里的 cookie 写成一份临时 json，给桥用。没有就回 None。"""
-    路 = os.path.join(账号目录, "账号信息.yaml")
-    try:
-        import yaml
-        cookie = (yaml.safe_load(open(路, encoding="utf-8")) or {}).get("cookie") or {}
-    except Exception:                                        # noqa: BLE001
-        return None
-    if not isinstance(cookie, dict) or not cookie.get("sessionid"):
-        return None
-    import tempfile
-    柄 = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8")
-    json.dump(cookie, 柄, ensure_ascii=False)
-    柄.flush()
-    return 柄
-
-
 def 桥(账号目录, 模式, 文字="", 作品="", 房间="", 次=1, 条数=0, 用户="",
       最短秒=0, 最长秒=0, 有头=False, 超时=240, 截图=""):
     """调一次桥，返回它那格 JSON。这是唯一进出的地方。"""
@@ -143,7 +127,7 @@ def 桥(账号目录, 模式, 文字="", 作品="", 房间="", 次=1, 条数=0, 
     # 为什么不靠 profile 的 cookie 库：sessionid 是会话 cookie，浏览器一关库里就没了
     # （2026-11-26 实测），而下一次进来时「游客点赞」的表现是「前端变蓝、接口回
     # is_digg=1、服务端不算数」—— 看不出来，只能白查。
-    cookie柄 = _cookie临时文件(账号目录)
+    cookie柄 = 浏览器登录态.cookie临时文件(账号目录)
 
     柄 = _开锁文件(账号目录)
     开抢 = time.time()

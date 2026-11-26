@@ -65,6 +65,20 @@ def 已登录(账号目录):
         shutil.rmtree(os.path.dirname(临时), ignore_errors=True)
 
 
+def cookie临时文件(账号目录):
+    """把 账号信息.yaml 里的 cookie 写成一份临时 json，给桥用（`--cookie <文件>`）。
+
+    调用方负责 `close()` + `unlink()`。没有 sessionid 就回 None。
+    """
+    cookie = _yaml的cookie(账号目录)
+    if not cookie.get("sessionid"):
+        return None
+    柄 = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8")
+    json.dump(cookie, 柄, ensure_ascii=False)
+    柄.flush()
+    return 柄
+
+
 def _yaml的cookie(账号目录):
     路 = os.path.join(账号目录, "账号信息.yaml")
     try:
@@ -115,6 +129,10 @@ def 注入(账号目录, 超时=180, 找puppeteer=None):
 
 
 def 确保(账号目录, 超时=180, 找puppeteer=None, 静默=True):
+    """⚠️ 现在**不该再用它当门闩**：sessionid 是会话 cookie，浏览器一关就从库里没了，
+    所以 `已登录()` 恒为 False，调它等于每次都白起一次浏览器。
+    真正的做法是「每次动浏览器时把 yaml 那份注进去」—— 见 刷视频.mjs / 浏览器桥.mjs
+    的 `--cookie`，以及本文件的 cookie临时文件()。这个函数留作诊断/一次性修复用。"""
     """动浏览器前的统一入口：已登录就直接回 True，没登录就注入一次。
 
     返回 (是否可用, 说明)。**不抛异常** —— 调用方按「能不能继续」处理。
