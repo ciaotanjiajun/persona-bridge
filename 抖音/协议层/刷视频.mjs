@@ -1,0 +1,690 @@
+#!/usr/bin/env node
+/**
+ * 刷视频.mjs —— 推荐流「刷」和「说话」这三件事：看、刷、评论、弹幕。
+ *
+ * 为什么是浏览器
+ * ---------------------------------------------------------------------------
+ * 私信那条路已经证明：抖音网页版的**发**没有可用的 HTTP 口（`接口实测.md` 记着
+ * 2026-11-26 又探了一遍）。评论/弹幕同属「发」，能走的路只有一条 ——
+ * **在抖音自己的前端里打字，让页面自己去签名、去连接**。
+ * 播放推进（下一条）就更没有 HTTP 口了：那是前端的滑动容器，只能点、只能滚。
+ *
+ * 所以这一份只做四件事，一件也不多做：
+ *   ① --看        推荐流里**当前在放**的那条：作品 id、作者、文案、进度/时长、评论数
+ *   ② --下一条    往下翻一条（滚轮），**回读作品 id 变了**才算翻过去了
+ *   ③ --评论      进作品页，点开评论框，打字，点发送，然后**回读评论列表**里有没有这条
+ *   ④ --弹幕      视频弹幕（作品页/推荐流底部的「发一条（友好的）弹幕吧」+ 发送）
+ *   ⑤ --直播间们  直播首页的房间号（拿 `--房间` 用）
+ *   ⑥ --直播弹幕  进直播间（`live.douyin.com/<房间号>`），打字回车，**回读聊天列表**
+ *   ⑦ --自动刷    连着刷 N 条：看 → 随机停 5–20 秒 → 翻下一条，全程一个浏览器会话
+ *
+ * 选择器一条都不是猜的（2026-11-26 只读探针在真号上量出来的）：
+ *   · 当前作品 id：`[data-e2e="feed-active-video"]` 上的 `data-e2e-vid`
+ *     （React fiber 里同一份叫 `awemeInfo.id`，两处对得上，所以不是巧合）
+ *   · 作者 `[data-e2e="feed-video-nickname"]`、文案 `[data-e2e="video-desc"]`
+ *   · 评论列表 `[data-e2e="comment-list"]` / 每条 `[data-e2e="comment-item"]`
+ *   · 评论输入：`.comment-input-inner-container .public-DraftEditor-content`
+ *     （Draft.js，**必须先点一下「留下你的精彩评论吧」/输入区**才挂上编辑态）
+ *   · 视频弹幕：`[data-e2e="danmaku-container"]` 里的 `input[placeholder*="弹幕"]`
+ *     + 同一个容器里的「发送」按钮
+ *   · 直播间弹幕：`div.zone-container.editor-kit-container[contenteditable]`
+ *     （placeholder「与大家互动一下...」），聊天列表 `.webcast-chatroom___list`
+ *
+ * 用法（一般不手敲，由 `刷视频.py` 调）
+ *   node 刷视频.mjs --profile <dir> --看
+ *   node 刷视频.mjs --profile <dir> --下一条 --次 3
+ *   node 刷视频.mjs --profile <dir> --自动刷 --条数 10 --最短秒 5 --最长秒 20
+ *   node 刷视频.mjs --profile <dir> --评论 --文字 "说得对" [--作品 7xxxxxxxxxxxxxxx]
+ *   node 刷视频.mjs --profile <dir> --弹幕 --文字 "哈哈" [--作品 …]
+ *   node 刷视频.mjs --profile <dir> --直播间们
+ *   node 刷视频.mjs --profile <dir> --直播弹幕 --房间 763742395868 --文字 "在的"
+ *
+ * 输出：stdout **只有一行 JSON**（日志一律 stderr）。退出码 0 = ok。
+ *   · 发出去的动作，判据一律是**回读**：评论看评论列表、弹幕看弹幕层、直播看聊天列表。
+ *     回读不到就如实说「结果不明」，**不假装发成功**（这跟发私信那条桥一个规矩）。
+ */
+
+import { createRequire } from 'node:module'
+
+import { 启动选项 } from './找浏览器.mjs'
+
+const argv = process.argv.slice(2)
+const 取 = (k, d = '') => {
+  const i = argv.indexOf(k)
+  return i >= 0 && i + 1 < argv.length ? argv[i + 1] : d
+}
+const 有 = (k) => argv.includes(k)
+
+const 资料目录 = 取('--profile')
+const 文字 = 取('--文字')
+const 作品指定 = 取('--作品')
+const 房间 = 取('--房间')
+const 次 = Math.max(1, Math.min(20, Number(取('--次', '1')) || 1))
+const 条数 = Math.max(1, Math.min(200, Number(取('--条数', '10')) || 10))
+const 最短秒 = Math.max(1, Number(取('--最短秒', '5')) || 5)
+const 最长秒 = Math.max(最短秒, Number(取('--最长秒', '20')) || 20)
+const 截图 = 取('--截图')
+// --有头：开一个能看见的窗口。抖音有时要人对一次二次验证（短信/原设备扫码），
+// 无头窗口里没人能过，所以留这个口子；平时一律无头。
+const 有头 = 有('--有头')
+const 模式 = 有('--看') ? '看'
+  : 有('--下一条') ? '下一条'
+    : 有('--自动刷') ? '自动刷'
+      : 有('--评论') ? '评论'
+        : 有('--弹幕') ? '弹幕'
+          : 有('--直播间们') ? '直播间们'
+            : 有('--直播弹幕') ? '直播弹幕' : ''
+
+const 说 = (o) => {
+  console.log(JSON.stringify(o, null, 1))
+  process.exitCode = o.ok ? 0 : 1
+}
+const 睡 = (ms) => new Promise((r) => setTimeout(r, ms))
+
+if (!资料目录) { 说({ ok: false, 说明: '缺 --profile（浏览器资料目录）' }); process.exit() }
+if (!模式) {
+  说({ ok: false, 说明: '缺模式：--看 / --下一条 / --自动刷 / --评论 / --弹幕 / --直播间们 / --直播弹幕' })
+  process.exit()
+}
+if ((模式 === '评论' || 模式 === '弹幕' || 模式 === '直播弹幕') && !String(文字 || '').trim()) {
+  说({ ok: false, 说明: '缺 --文字（要说的话）' }); process.exit()
+}
+if (模式 === '直播弹幕' && !/^\d{4,30}$/.test(房间)) {
+  说({ ok: false, 说明: '缺 --房间（直播间号，一串数字；先用 --直播间们 拿）' }); process.exit()
+}
+
+/** puppeteer 从哪儿来：环境变量 → 本机那一份（跟 浏览器桥.mjs / 扫码登录.mjs 同一套找法）。 */
+function 找puppeteer() {
+  const 候选 = [
+    process.env.DOUYIN_PUPPETEER,
+    new URL('../node_modules/puppeteer/lib/esm/puppeteer/puppeteer.js', import.meta.url).pathname,
+    process.env.HOME + '/.local/share/布局自检/node_modules/puppeteer',
+  ].filter(Boolean)
+  for (const c of 候选) {
+    try { return createRequire(import.meta.url)(c) } catch { /* 下一个 */ }
+  }
+  return null
+}
+
+const puppeteer = 找puppeteer()
+if (!puppeteer) {
+  说({ ok: false, 说明: '找不到 puppeteer —— 设 DOUYIN_PUPPETEER 指到它的目录' })
+  process.exit()
+}
+
+let 用哪个浏览器 = ''
+let 浏览器 = null
+let 发会话 = null
+const 收尾 = async () => { try { if (浏览器) await 浏览器.close() } catch { /* 关不掉就算了 */ } }
+
+const 推荐页 = 'https://www.douyin.com/?recommend=1&from_nav=1'
+
+async function 起浏览器(地址) {
+  let 参
+  let 挑了
+  ;({ 参, 挑了 } = 启动选项({ headless: !有头, 资料目录 }))
+  用哪个浏览器 = 挑了.说明
+  try {
+    浏览器 = await puppeteer.launch(参)
+  } catch (e) {
+    const 文 = String(e && e.message || e)
+    const 占 = /SingletonLock|ProcessSingleton|already (running|in use)|profile.*in use/i.test(文)
+    说({ ok: false, 占用: 占,
+      说明: 占
+        ? '浏览器资料正被另一个窗口占着（扫码登录/发私信那个）。抖音一份 profile 只能一个浏览器用。'
+        : '浏览器没起来：' + 文.slice(0, 200) })
+    process.exit()
+  }
+  const 页 = (await 浏览器.pages())[0] || await 浏览器.newPage()
+  await 页.setUserAgent?.('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
+    '(KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36')
+  await 页.goto(地址, { waitUntil: 'domcontentloaded', timeout: 60000 })
+  return 页
+}
+
+/* ------------------------------------------------------------------ 读页面 */
+
+/** 推荐流里「当前在放」的那一条。id 只认 `data-e2e-vid`（React 那边叫 awemeInfo.id，同一份）。 */
+async function 读推荐流(页) {
+  return 页.evaluate(() => {
+    const 卡 = document.querySelector('[data-e2e="feed-active-video"]')
+    const 标 = 卡 ? 卡.querySelector('video') : null
+    const 大 = [...document.querySelectorAll('video')]
+      .filter((v) => v.getBoundingClientRect().width > 200)
+    const 在放 = 标 || 大.find((v) => !v.paused) || 大[0] || null
+    const 数 = (s) => { const e = document.querySelector(s); return e ? String(e.innerText || '').replace(/\s+/g, ' ').trim() : '' }
+    return {
+      作品id: 卡 ? String(卡.getAttribute('data-e2e-vid') || '') : '',
+      作者: 数('[data-e2e="feed-video-nickname"]'),
+      文案: 数('[data-e2e="video-desc"]').slice(0, 200),
+      评论数: 数('[data-e2e="feed-comment-icon"]'),
+      时长: 在放 ? Math.round(在放.duration || 0) : 0,
+      进度: 在放 ? Number((在放.currentTime || 0).toFixed(1)) : 0,
+      暂停: 在放 ? 在放.paused : null,
+      readyState: 在放 ? 在放.readyState : 0,
+      有弹幕框: !!document.querySelector('[data-e2e="danmaku-container"] input[placeholder*="弹幕"]'),
+      地址: location.href,
+    }
+  })
+}
+
+/** 翻下一条：滚轮最稳（箭头和 ArrowDown 也测过能过，但箭头有时压在浮层下面点不到）。 */
+async function 切下一条(页) {
+  const 前 = await 读推荐流(页)
+  const 框 = await 页.evaluate(() => {
+    const 卡 = document.querySelector('[data-e2e="feed-active-video"]')
+    const v = 卡 ? 卡.querySelector('video') : document.querySelector('video')
+    const r = v ? v.getBoundingClientRect() : { x: 400, y: 300, width: 600, height: 400 }
+    return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }
+  })
+  await 页.mouse.move(框.x, 框.y)
+  await 页.mouse.wheel({ deltaY: 1000 })
+  let 后 = 前
+  for (let i = 0; i < 12; i++) {
+    await 睡(700)
+    后 = await 读推荐流(页)
+    if (后.作品id && 后.作品id !== 前.作品id) return { 翻了: true, 前, 后 }
+  }
+  // 滚轮没翻过去：兜底按一下 ↓（有些版本要靠键盘）
+  await 页.keyboard.press('ArrowDown')
+  for (let i = 0; i < 8; i++) {
+    await 睡(700)
+    后 = await 读推荐流(页)
+    if (后.作品id && 后.作品id !== 前.作品id) return { 翻了: true, 前, 后, 靠: 'ArrowDown' }
+  }
+  return { 翻了: false, 前, 后 }
+}
+
+/** 等播放器就绪（readyState≥2）。直播间没有这个，读不到就当就绪。 */
+async function 等就绪(页, 秒 = 20) {
+  for (let i = 0; i < 秒; i++) {
+    const 就 = await 页.evaluate(() => {
+      const v = [...document.querySelectorAll('video')].some((x) => x.readyState >= 2)
+      return v || location.href.includes('live.douyin.com')
+    })
+    if (就) return true
+    await 睡(1000)
+  }
+  return false
+}
+
+/**
+ * 抖音发出去之前可能弹**二次验证**（2026-11-26 实测：评论点发送后弹「接收短信验证码 ——
+ * 为确保是本人操作抖音账号」，同时打了 `/aweme/v1/web/comment/publish` 和
+ * `passport/safe/query_decision`，字留在框里）。
+ * 这种事只能人来做（手机短信 / 原设备扫码），所以**认出来就明说**，不让上层当成「没发出去」重试。
+ */
+async function 要人验证(页) {
+  return 页.evaluate(() => {
+    const 文 = String(document.body.innerText || '')
+    const 命中 = /接收短信验证码|为确保是本人操作|请输入验证码|安全验证|拖动滑块|请完成下方验证|使用原设备扫码/.test(文)
+    const 框 = !!document.querySelector('#captcha_container,[id^="captcha_container"],[data-e2e="captcha-container"],[class*="second_verification"],[class*="secondVerification"]')
+    return { 要: 命中 || 框, 片段: 命中 ? (文.match(/接收短信验证码|为确保是本人操作账号?[^\s]{0,10}|请输入验证码|安全验证|拖动滑块|使用原设备扫码/) || [''])[0] : '' }
+  })
+}
+
+/* ------------------------------------------------------------------ 评论 */
+
+/** 把评论列表读到最新在顶上（抖音是按时间倒序，最新的在最上面）。 */
+async function 读评论(页, 最多 = 30) {
+  return 页.evaluate((个) => {
+    const 列 = document.querySelector('[data-e2e="comment-list"]')
+    if (!列) return []
+    return [...列.querySelectorAll('[data-e2e="comment-item"]')]
+      .slice(0, 个)
+      .map((e) => String(e.innerText || '').replace(/\s+/g, ' ').trim())
+  }, 最多)
+}
+
+/**
+ * 点开评论输入框。抖音的评论框是 Draft.js：**容器在、编辑器没挂上**时点它才长出来。
+ * 所以这里做的不是「找输入框」，是「点一下输入区，再等编辑器出现」—— 两步都可能失败，
+ * 失败就如实报，不硬塞。
+ */
+async function 打开发评论框(页) {
+  const 有编辑器 = () => 页.evaluate(() =>
+    !![...document.querySelectorAll('.public-DraftEditor-content')]
+      .find((e) => { const r = e.getBoundingClientRect(); return r.width > 80 && r.height > 5 }))
+  if (await 有编辑器()) return { 开了: true }
+  // 先把评论输入行滚进视口 —— 有头窗口比无头矮，输入行常在折叠线以下，
+  // 不在视口里点就是「点了个寂寞」（2026-11-26 实测：无头点得开，有头点不开）。
+  await 页.evaluate(() => {
+    const 容 = document.querySelector('.comment-input-inner-container, .comment-input-container, [data-e2e="comment-input"]')
+    if (容 && 容.scrollIntoView) 容.scrollIntoView({ block: 'center' })
+  })
+  await 睡(600)
+  // 点哪儿才长编辑器：优先点输入行本身（靠左那段空白），再退到「留下你的精彩评论吧」那行字。
+  for (let 轮 = 0; 轮 < 4; 轮++) {
+    const 位 = await 页.evaluate(() => {
+      const 容 = document.querySelector('.comment-input-inner-container, .comment-input-container, [data-e2e="comment-input"]')
+      if (容) {
+        const r = 容.getBoundingClientRect()
+        if (r.width > 100 && r.height > 10) return { x: Math.round(r.x + Math.min(60, r.width / 3)), y: Math.round(r.y + r.height / 2) }
+      }
+      const 提 = [...document.querySelectorAll('div,span,p')]
+        .filter((e) => !e.childElementCount && /留下你的精彩评论|善语结善缘|说点什么/.test(String(e.textContent || '')))[0]
+      if (!提) return null
+      const r = 提.getBoundingClientRect()
+      if (r.width < 20 || r.height < 5) return null
+      return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }
+    })
+    if (位) { await 页.mouse.click(位.x, 位.y); await 睡(1200) }
+    for (let i = 0; i < 8; i++) {
+      if (await 有编辑器()) return { 开了: true, 第几轮: 轮 }
+      await 睡(800)
+    }
+  }
+  return { 开了: false }
+}
+
+/**
+ * 发视频评论。
+ *
+ * 发送按钮**不是**文字「发送」—— 是输入行右边那个红色上箭头的图标
+ * （`span.wchsYBpK.jfGCpJo0`，2026-11-26 在真号上量出来的）。
+ * 参考实现 dsh-douyin-agent 也是认 `jfGCpJo0` 这一格，两边对得上，所以不是巧合。
+ * 回车 / Ctrl+Enter 都不发（实测按了没反应，字还留在框里）。
+ *
+ * 回读判据：编辑器空了 **且** 评论列表里出现这句一模一样的话。
+ * 回读不到一律算「没发出去 / 结果不明」，不假装成功。
+ */
+async function 发评论(页, 话) {
+  const 开 = await 打开发评论框(页)
+  if (!开.开了) return { ok: false, 说明: '评论输入框点不开（页面可能改版/没登录/被风控）' }
+
+  const 位 = await 页.evaluate(() => {
+    const e = [...document.querySelectorAll('.public-DraftEditor-content')]
+      .filter((x) => { const r = x.getBoundingClientRect(); return r.width > 80 && r.height > 5 }).pop()
+    if (!e) return null
+    e.setAttribute('data-评用框', '1')
+    const r = e.getBoundingClientRect()
+    return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }
+  })
+  if (!位) return { ok: false, 说明: '看不到评论编辑器（尺寸为 0）' }
+
+  const 旧 = await 页.evaluate(() => {
+    const e = document.querySelector('[data-评用框="1"]')
+    return String((e && (e.innerText || e.textContent)) || '').replace(/[\u200b\s]/g, '')
+  })
+  if (旧) return { ok: false, 说明: '评论框里已经有草稿（' + 旧.slice(0, 20) + '），保留原样没动' }
+
+  await 页.mouse.click(位.x, 位.y)
+  await 睡(400)
+  if (!发会话) 发会话 = await 页.createCDPSession()
+  // 多行照私信那条的教训：整串 \n 丢进去会「塞进去但发不出去」，所以按段塞。
+  const 段们 = String(话).split('\n')
+  for (let i = 0; i < 段们.length; i++) {
+    if (i) { await 页.keyboard.down('Shift'); await 页.keyboard.press('Enter'); await 页.keyboard.up('Shift'); await 睡(150) }
+    if (段们[i]) await 发会话.send('Input.insertText', { text: 段们[i] })
+  }
+  await 睡(900)
+
+  const 进了 = await 页.evaluate(() => {
+    const e = document.querySelector('[data-评用框="1"]')
+    return String((e && (e.innerText || e.textContent)) || '').replace(/[\u200b]/g, '').trim()
+  })
+  if (!进了) return { ok: false, 发出: false, 说明: '字没进评论框（可能被风控拦了）' }
+
+  // 发送键：输入行右侧那个 jfGCpJo0（打字之后才挂上）。等它出现再点，别硬点。
+  let 钮 = null
+  for (let i = 0; i < 8 && !钮; i++) {
+    钮 = await 页.evaluate(() => {
+      const 在框里 = [...document.querySelectorAll('.comment-input-inner-container .jfGCpJo0')]
+        .filter((e) => { const r = e.getBoundingClientRect(); return r.width > 8 && r.height > 8 })
+      const 候选 = 在框里.length ? 在框里
+        : [...document.querySelectorAll('.jfGCpJo0')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 8 && r.height > 8 })
+      if (!候选.length) return null
+      const 选 = 候选[候选.length - 1]
+      选.setAttribute('data-评发送', '1')
+      const r = 选.getBoundingClientRect()
+      return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }
+    })
+    if (!钮) await 睡(700)
+  }
+  if (!钮) return { ok: false, 发出: false, 说明: '找不到评论的发送键（jfGCpJo0 没出现）—— 没敢乱点，字留在框里' }
+
+  await 页.mouse.click(钮.x, 钮.y)
+
+  const 要 = String(话).replace(/\s+/g, ' ').trim()
+  const 查 = () => 页.evaluate((t) => {
+    const 编 = document.querySelector('[data-评用框="1"]')
+    const 编辑器剩 = String((编 && (编.innerText || 编.textContent)) || '').replace(/[\u200b\s]/g, '').length
+    const 列 = document.querySelector('[data-e2e="comment-list"]')
+    const 行们 = 列 ? [...列.querySelectorAll('[data-e2e="comment-item"]')].map((e) => String(e.innerText || '').replace(/\s+/g, ' ').trim()) : []
+    const 在列表里 = 行们.some((行) => 行.includes(t))
+    // 有的版式不把新评论塞进 comment-list，而是散在评论面板里 —— 兜底按「整页文本节点里有这句」
+    const 在页面里 = !编辑器剩 && [...document.querySelectorAll('*')]
+      .some((e) => !e.childElementCount && String(e.textContent || '').trim() === t)
+    return { 编辑器剩, 在列表里, 在页面里, 列表头: 行们.slice(0, 3), 列表条数: 行们.length }
+  }, 要)
+
+  let 状 = await 查()
+  for (let i = 0; i < 15 && !(状.在列表里 || 状.在页面里); i++) {
+    await 睡(1000)
+    状 = await 查()
+  }
+  let 成了 = (状.在列表里 || 状.在页面里) && 状.编辑器剩 === 0
+  let 验 = 成了 ? { 要: false } : await 要人验证(页)
+  /* 要验证 + 这个窗口人看得见（--有头）→ **等人把验证做完**，然后看抖音自己会不会补发。
+     抖音验完之后一般会接着把这条发出去；也可能只解锁不发 —— 所以两种都认：
+     编辑器空了 + 列表里出现了这句 = 发了。等不到就如实说没发出去（不重按发送键）。
+     无头窗口没人能验，直接如实报，不白等三分钟。 */
+  let 等验证秒 = 0
+  if (验.要 && 有头) {
+    for (let i = 0; i < 180; i++) {
+      await 睡(1000)
+      等验证秒 = i + 1
+      状 = await 查()
+      成了 = (状.在列表里 || 状.在页面里) && 状.编辑器剩 === 0
+      if (成了) break
+      const 还 = await 要人验证(页)
+      if (!还.要 && i > 3 && 状.编辑器剩 === 0) { 成了 = true; break }
+    }
+    验 = 成了 ? { 要: false } : await 要人验证(页)
+  }
+  return {
+    ok: 成了, 发出: 成了, 回读: !!(状.在列表里 || 状.在页面里), 要人验证: 验.要, 等验证秒,
+    输入框剩余: 状.编辑器剩, 列表条数: 状.列表条数, 列表头条: 状.列表头,
+    说明: 成了 ? '评论列表里回读到了这条（输入框也空了）'
+      : 验.要
+        ? '抖音要二次验证（' + (验.片段 || '短信/扫码') + '）—— 这条评论没发出去'
+          + (有头 ? '；等 ' + 等验证秒 + ' 秒没见到验证完成' : '；得用 --有头 开个窗口让人验一次')
+        : (状.编辑器剩 > 0 ? '字还在框里，没发出去' : '输入框空了但列表没回读到 —— 结果不明，没有再点'),
+  }
+}
+
+/* ------------------------------------------------------------------ 弹幕 */
+
+/**
+ * 视频弹幕：推荐流/作品页底部那个「发一条（友好的）弹幕吧」+ 同容器里的「发送」。
+ * 回读：抖音的弹幕层是**飘过去的**，掉帧/清屏时读不到，所以判据取
+ * 「输入框清空 + 弹幕层/评论列表里出现这句（能读到就算）」，读不到就说结果不明。
+ */
+async function 发视频弹幕(页, 话) {
+  const 位 = await 页.evaluate(() => {
+    const 输 = [...document.querySelectorAll('[data-e2e="danmaku-container"] input, [data-e2e="danmaku-container"] [contenteditable="true"]')]
+      .filter((e) => { const r = e.getBoundingClientRect(); return r.width > 40 && r.height > 8 })
+      .find((e) => /弹幕/.test(String(e.getAttribute('placeholder') || e.getAttribute('data-placeholder') || '')))
+      || [...document.querySelectorAll('[data-e2e="danmaku-container"] input, [data-e2e="danmaku-container"] [contenteditable="true"]')]
+        .filter((e) => { const r = e.getBoundingClientRect(); return r.width > 40 && r.height > 8 })[0]
+    if (!输) return null
+    输.setAttribute('data-弹用框', '1')
+    const r = 输.getBoundingClientRect()
+    return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2),
+      占位: 输.getAttribute('placeholder') || 输.getAttribute('data-placeholder') || '' }
+  })
+  if (!位) return { ok: false, 说明: '这个页面没有弹幕输入框（推荐流/作品页才有；直播间走 --直播弹幕）' }
+
+  await 页.mouse.click(位.x, 位.y)
+  await 睡(400)
+  if (!发会话) 发会话 = await 页.createCDPSession()
+  await 发会话.send('Input.insertText', { text: String(话).replace(/\n/g, ' ') })
+  await 睡(600)
+  const 进了 = await 页.evaluate(() => {
+    const e = document.querySelector('[data-弹用框="1"]')
+    return e ? String(e.value !== undefined ? e.value : e.innerText || '') : ''
+  })
+  if (!String(进了).trim()) return { ok: false, 发出: false, 说明: '字没进弹幕框（可能被风控拦了）' }
+
+  const 钮 = await 页.evaluate(() => {
+    const 容 = document.querySelector('[data-e2e="danmaku-container"]')
+    if (!容) return null
+    /* ⚠️ 外层容器（.isDark.BpJmrV14 / .danmakuInputContainer）的 textContent 也正好是
+       「发送」两个字，按「第一个」取会点到 309px 宽的**外框**上 —— 点了什么都不会发生，
+       字一直留在框里（2026-11-26 实测就是这个坑）。所以取**最窄的那个叶子**：真按钮 60px。 */
+    const 钮们 = [...容.querySelectorAll('div,button,span')]
+      .filter((e) => /^发送$/.test(String(e.textContent || '').trim()))
+      .map((e) => { const r = e.getBoundingClientRect(); return { e, r } })
+      .filter((x) => x.r.width > 20 && x.r.width < 160 && x.r.height > 10)
+      .sort((a, b) => (a.e.childElementCount - b.e.childElementCount) || (a.r.width - b.r.width))
+    if (!钮们.length) return null
+    钮们[0].e.setAttribute('data-弹发送', '1')
+    const r = 钮们[0].r
+    return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }
+  })
+  if (钮) await 页.mouse.click(钮.x, 钮.y)
+  else await 页.keyboard.press('Enter')
+  await 睡(1200)
+  // 点了之后字还在框里 = 那一下没落到按钮上。允许**再点一次**（框里还有字说明没发出去，
+  // 不会重复发），第二次走 CDP 的原始鼠标事件，绕过 puppeteer 的合成点击。
+  const 还在 = await 页.evaluate(() => {
+    const e = document.querySelector('[data-弹用框="1"]')
+    return String(e ? (e.value !== undefined ? e.value : e.innerText || '') : '').trim().length > 0
+  })
+  if (还在 && 钮) {
+    if (!发会话) 发会话 = await 页.createCDPSession()
+    await 发会话.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 钮.x, y: 钮.y })
+    await 发会话.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 钮.x, y: 钮.y, button: 'left', clickCount: 1 })
+    await 睡(60)
+    await 发会话.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 钮.x, y: 钮.y, button: 'left', clickCount: 1 })
+  }
+
+  // 回读：输入框空 + 弹幕层里能读到这句
+  const 要 = String(话).replace(/\s+/g, ' ').trim()
+  let 读到 = false
+  for (let i = 0; i < 10 && !读到; i++) {
+    await 睡(1000)
+    // 弹幕是**飘过去的文字节点**，挂在播放器自己那一层（class 名各家版本不一样，
+    // 所以不认容器、认「页面上有没有一个叶子节点的文字正好是这句」）。
+    // 输入框自己也可能是这么一个节点 —— 所以排除掉框里的那个。
+    读到 = await 页.evaluate((t) => {
+      const 框 = document.querySelector('[data-弹用框="1"]')
+      return [...document.querySelectorAll('*')].some((e) => {
+        if (e.childElementCount) return false
+        if (框 && (e === 框 || 框.contains(e))) return false
+        return String(e.textContent || '').replace(/\s+/g, ' ').trim() === t
+      })
+    }, 要)
+  }
+  const 空 = await 页.evaluate(() => {
+    const e = document.querySelector('[data-弹用框="1"]')
+    const v = e ? String(e.value !== undefined ? e.value : e.innerText || '') : ''
+    return v.replace(/[\u200b\s]/g, '').length
+  })
+  const 成 = 读到
+  const 验 = 成 ? { 要: false } : await 要人验证(页)
+  return {
+    ok: 成, 发出: 成, 回读: 读到, 输入框剩余: 空, 要人验证: 验.要,
+    说明: 成 ? '弹幕层/评论里回读到了这句'
+      : 验.要
+        ? '抖音要二次验证（' + (验.片段 || '短信/扫码') + '）—— 弹幕没发出去'
+        : (空 === 0 ? '输入框已清空，但弹幕层没回读到（弹幕是飘过去的，可能已经飞走了）——结果不明'
+          : '字还在框里，没发出去'),
+  }
+}
+
+/* ------------------------------------------------------------------ 直播间 */
+
+async function 读直播(页) {
+  return 页.evaluate(() => {
+    const 列 = document.querySelector('.webcast-chatroom___list')
+    const 行们 = 列 ? [...列.querySelectorAll('.webcast-chatroom___item')] : []
+    const 输 = [...document.querySelectorAll('div.zone-container[contenteditable="true"], [contenteditable="true"]')]
+      .filter((e) => { const r = e.getBoundingClientRect(); return r.width > 60 })
+      .map((e) => { const r = e.getBoundingClientRect(); return { e, r } })[0]
+    return {
+      地址: location.href,
+      标题: document.title.slice(0, 60),
+      房主: String((document.querySelector('[data-e2e="live-room-nickname"]') || {}).innerText || '').trim(),
+      在线: String((document.querySelector('[data-e2e="rooom-info-bar-anchor"]') || {}).innerText || '').replace(/\s+/g, ' ').slice(0, 40),
+      聊天行数: 行们.length,
+      头几行: 行们.slice(-5).map((e) => String(e.innerText || '').replace(/\s+/g, ' ').trim()).filter(Boolean),
+      有输入框: !!输,
+      输入框位: 输 ? { x: Math.round(输.r.x + 输.r.width / 2), y: Math.round(输.r.y + 输.r.height / 2) } : null,
+    }
+  })
+}
+
+async function 发直播弹幕(页, 话) {
+  // 直播间是慢的：页面一进来、播放器一报就绪，但右侧聊天区和输入框要十几秒才画出来
+  // （2026-11-26 实测：等 4 秒没有输入框，等 18 秒就有）。所以这里按「等输入框出现」来等，
+  // 不按「页面加载完」来等。
+  let 状 = await 读直播(页)
+  for (let i = 0; i < 30 && !状.有输入框; i++) {
+    await 睡(1000)
+    状 = await 读直播(页)
+  }
+  if (!状.有输入框) return { ok: false, 说明: '直播间没有弹幕输入框（没登录/未开播/改版）' }
+  await 页.mouse.click(状.输入框位.x, 状.输入框位.y)
+  await 睡(400)
+  if (!发会话) 发会话 = await 页.createCDPSession()
+  await 发会话.send('Input.insertText', { text: String(话).replace(/\n/g, ' ') })
+  await 睡(600)
+  const 进了 = await 页.evaluate(() => {
+    const e = [...document.querySelectorAll('[contenteditable="true"]')].filter((x) => x.getBoundingClientRect().width > 60)[0]
+    return e ? String(e.innerText || '') : ''
+  })
+  if (!String(进了).trim()) return { ok: false, 发出: false, 说明: '字没进直播间弹幕框（可能被风控/要绑手机）' }
+
+  await 页.keyboard.press('Enter')
+  // 回读：聊天列表里出现「昵称：这句话」（抖音直播聊天是「昵称：内容」格式）
+  const 要 = String(话).replace(/\s+/g, ' ').trim()
+  let 读到 = false
+  let 尾几行 = []
+  for (let i = 0; i < 12 && !读到; i++) {
+    await 睡(1000)
+    const 后 = await 读直播(页)
+    尾几行 = 后.头几行
+    读到 = 尾几行.some((行) => 行.includes(要))
+  }
+  const 验 = 读到 ? { 要: false } : await 要人验证(页)
+  return {
+    ok: 读到, 发出: 读到, 回读: 读到, 要人验证: 验.要, 聊天尾几行: 尾几行,
+    说明: 读到 ? '聊天列表里回读到了这条'
+      : 验.要
+        ? '抖音要二次验证（' + (验.片段 || '短信/扫码') + '）—— 弹幕没发出去'
+        : '聊天列表没回读到 —— 弹幕刷得快或要审核，结果不明（没有重发）',
+  }
+}
+
+async function 读直播间列表(页) {
+  return 页.evaluate(() => {
+    const 见 = [...document.querySelectorAll('a[href*="live.douyin.com/"]')]
+    const 出 = []
+    for (const a of 见) {
+      const 路 = String(a.getAttribute('href') || '')
+      const m = /live\.douyin\.com\/(\d{4,30})/.exec(路)
+      if (!m) continue
+      const 文 = String(a.innerText || '').replace(/\s+/g, ' ').trim()
+      if (出.some((x) => x.房间 === m[1])) continue
+      出.push({ 房间: m[1], 卡片文字: 文.slice(0, 80) })
+    }
+    return 出
+  })
+}
+
+/* ------------------------------------------------------------------ 干活 */
+
+try {
+  let 页
+  if (模式 === '直播间们') {
+    页 = await 起浏览器('https://live.douyin.com/')
+    await 睡(6000)
+    const 房们 = await 读直播间列表(页)
+    if (截图) { try { await 页.screenshot({ path: 截图 }) } catch { /* 排查用 */ } }
+    await 收尾()
+    说({ ok: 房们.length > 0, 模式, 浏览器: 用哪个浏览器, 个数: 房们.length, 房间们: 房们.slice(0, 30),
+      说明: 房们.length ? '' : '直播首页没列出房间（可能没登录/改版）' })
+    process.exit()
+  }
+
+  if (模式 === '直播弹幕') {
+    页 = await 起浏览器('https://live.douyin.com/' + 房间)
+    await 睡(4000)
+    const 前 = await 读直播(页)
+    const 答 = await 发直播弹幕(页, 文字)
+    if (截图) { try { await 页.screenshot({ path: 截图 }) } catch { /* */ } }
+    await 收尾()
+    说({ ...答, 模式, 浏览器: 用哪个浏览器, 房间, 房主: 前.房主, 文字 })
+    process.exit()
+  }
+
+  页 = await 起浏览器(推荐页)
+  const 就绪 = await 等就绪(页, 25)
+  await 睡(2500)
+  if (!就绪) {
+    await 收尾()
+    说({ ok: false, 说明: '推荐流没起来（没登录？被风控？页面改版？）—— 先跑一次 扫码登录.py 看看', 浏览器: 用哪个浏览器 })
+    process.exit()
+  }
+
+  if (模式 === '看') {
+    const 作品 = await 读推荐流(页)
+    if (截图) { try { await 页.screenshot({ path: 截图 }) } catch { /* */ } }
+    await 收尾()
+    说({ ok: !!作品.作品id, 模式, 浏览器: 用哪个浏览器, 作品,
+      说明: 作品.作品id ? '' : '读不到当前作品 id（可能在直播预告/广告位上）' })
+    process.exit()
+  }
+
+  if (模式 === '下一条' || 模式 === '自动刷') {
+    const 走 = []
+    let 当前 = await 读推荐流(页)
+    走.push({ ...当前, 停留秒: 0 })
+    // 「条数」数是**看到几条**，所以翻的次数比它少一次
+    const 总 = 模式 === '自动刷' ? Math.max(0, 条数 - 1) : 次
+    for (let i = 0; i < 总; i++) {
+      // 自动刷：先停一会儿（随机，别做成匀速机器人），再翻
+      if (模式 === '自动刷') {
+        const 停 = 最短秒 + Math.random() * Math.max(0, 最长秒 - 最短秒)
+        await 睡(Math.round(停 * 1000))
+        走[走.length - 1].停留秒 = Number(停.toFixed(1))
+        // sv-SE 的格式正好是「2026-11-26 09:10:29」，本地时区，不用再转
+        走[走.length - 1].看完时刻 = new Date().toLocaleString('sv-SE')
+      }
+      const 翻 = await 切下一条(页)
+      if (!翻.翻了) {
+        if (截图) { try { await 页.screenshot({ path: 截图 }) } catch { /* */ } }
+        await 收尾()
+        说({ ok: 模式 === '自动刷' ? 走.length > 1 : false, 模式, 浏览器: 用哪个浏览器,
+          翻了: 走.length - 1, 看到的: 走,
+          说明: '第 ' + (i + 1) + ' 次没翻过去（滚轮和 ↓ 都试了）—— 可能到底了/被浮层挡住' })
+        process.exit()
+      }
+      走.push({ ...翻.后, 停留秒: 0 })
+      当前 = 翻.后
+      await 睡(1200)
+    }
+    // 最后一条也要停够时间再记 —— 不然「刷了 N 条」里最后一条的停留秒永远是 0
+    if (模式 === '自动刷' && 走.length) {
+      const 停 = 最短秒 + Math.random() * Math.max(0, 最长秒 - 最短秒)
+      await 睡(Math.round(停 * 1000))
+      走[走.length - 1].停留秒 = Number(停.toFixed(1))
+      // sv-SE 的格式正好是「2026-11-26 09:10:29」，本地时区，不用再转
+        走[走.length - 1].看完时刻 = new Date().toLocaleString('sv-SE')
+    }
+    if (截图) { try { await 页.screenshot({ path: 截图 }) } catch { /* */ } }
+    await 收尾()
+    说({ ok: true, 模式, 浏览器: 用哪个浏览器, 翻了: 走.length - 1, 看到的: 走 })
+    process.exit()
+  }
+
+  // 评论 / 弹幕都要先落到「作品页」—— 只有那一页评论列表和弹幕框同时齐整
+  let 作品 = await 读推荐流(页)
+  let 目标id = 作品指定 || 作品.作品id
+  if (!/^\d{10,30}$/.test(目标id)) {
+    await 收尾()
+    说({ ok: false, 说明: '拿不到作品 id（推荐流上可能停在直播预告/广告位），也没给 --作品', 当前: 作品 })
+    process.exit()
+  }
+  await 页.goto('https://www.douyin.com/video/' + 目标id, { waitUntil: 'domcontentloaded', timeout: 60000 })
+  await 等就绪(页, 20)
+  await 睡(3500)
+
+  if (模式 === '评论') {
+    const 答 = await 发评论(页, 文字)
+    if (截图) { try { await 页.screenshot({ path: 截图 }) } catch { /* */ } }
+    await 收尾()
+    说({ ...答, 模式, 浏览器: 用哪个浏览器, 作品id: 目标id, 作品: { 作者: 作品.作者, 文案: 作品.文案 }, 文字 })
+    process.exit()
+  }
+
+  // 弹幕
+  const 答 = await 发视频弹幕(页, 文字)
+  if (截图) { try { await 页.screenshot({ path: 截图 }) } catch { /* */ } }
+  await 收尾()
+  说({ ...答, 模式, 浏览器: 用哪个浏览器, 作品id: 目标id, 作品: { 作者: 作品.作者, 文案: 作品.文案 }, 文字 })
+} catch (e) {
+  await 收尾()
+  说({ ok: false, 说明: '桥出错：' + String(e && e.message || e).slice(0, 300) })
+}
