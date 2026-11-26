@@ -55,6 +55,14 @@ const 有 = (k) => argv.includes(k)
 const 资料目录 = 取('--profile')
 const 到 = 取('--到')
 const 文字 = 取('--文字')
+/* --at <昵称>[，<昵称>…]：发之前先在输入框里**真 @ 一下**这些人。
+   2026-11-26 实测（实验/探群at.py）：抖音群输入框敲 @ 会弹成员面板
+   （它的 class 里带 mentionContainer），按名字点一下会插入一个
+   `data-apm-action="输入框@"` 的 at 段 —— 那是真的 at，不是我们打的一串文字。 */
+const 提到们 = String(取('--at') || '').split(/[，,、]/).map((s) => s.trim()).filter(Boolean)
+/* --不发：**试着摆一遍，但绝不按回车**。用来验「@ 有没有插进去、正文有没有进框」，
+   又不往群里真发一条。测 @ 的时候尤其需要 —— 总不能每验一次就 @ 一个真人。 */
+const 只试 = 有('--不发')
 const 模式 = 有('--列') ? '列'
   : 有('--读') ? '读'
     : 有('--发') ? '发'
@@ -601,11 +609,39 @@ try {
   //    以前写成 `页.keyboard.insertText(...)`，真发时抛 "页.keyboard.insertText is not a function"，
   //    一条都发不出去（2026-11-26 实测；只读的 列/读 不受影响，所以一直没暴露）。
   if (!发会话) 发会话 = await 页.createCDPSession()
+
+  // ---------------------------------------------------------------- @ 人（--at）
+  // 顺序：先 @ 再说正文。@ 成的那几个是输入框里的 at 段（回车发出去才是真 at）；
+  // 有一个 @ 不上就**整条退回纯文字**「@名 」—— 不假装 @ 上了，也不半真半假。
+  const 提到结果 = []
+  let 提到们成 = []
+  for (const 名 of 提到们) {
+    const 一 = await 插入at(页, 名)
+    提到结果.push(Object.assign({ 名 }, 一))
+    if (!一.ok) break
+    提到们成.push(名)
+    await 睡(300)
+  }
+  let 提到后框里 = ''
+  if (提到们成.length) 提到后框里 = await 光标到末尾(页)   // at 段后面才是正文该去的地方
+  let 正文前缀 = ''
+  if (提到们.length && 提到们成.length !== 提到们.length) {
+    // 有人没 @ 上：清空重来，全部按纯文字发（页面上还是一条能看懂的话）
+    await 清空框(页)
+    // 清空之后焦点可能没了（Enter 会打空）—— 重新点一次输入框，别在没焦点的地方回车
+    await 页.mouse.click(位.x, 位.y)
+    await 睡(500)
+    提到们成 = []
+    正文前缀 = 提到们.map((n) => '@' + n + ' ').join('')
+  }
+  const 提到失败 = 提到们.length && 提到们成.length !== 提到们.length
+    ? 提到们.filter((n) => !提到们成.includes(n)) : []
+
   /* 多行要**一段一段**塞：直接把带 \n 的整串丢给 Input.insertText，抖音那个
      contenteditable 收下之后就再也发不出去了（2026-11-26 实测：emoji、长文、单行都好，
      `第一行\n第二行\n第三行` 这条消息页面上根本没出现 —— 桥回头判「回读没找到」）。
      换行用 Shift+Enter 敲进去（抖音私信框：Enter = 发送，Shift+Enter = 换行）。 */
-  const 段们 = String(文字).split('\n')
+  const 段们 = String(正文前缀 + 文字).split('\n')
   for (let i = 0; i < 段们.length; i++) {
     if (i) {
       await 页.keyboard.down('Shift')
@@ -626,16 +662,62 @@ try {
     说({ ok: false, 模式: '发', 发出: false, 说明: '正文没进输入框（可能被风控拦了）' })
     process.exit()
   }
+  if (只试) {
+    // 只试：把摆好的样子抄下来（at 段几个、框里是什么），然后清空走人，不按回车
+    const at数 = await 框里at数(页)
+    const 箱 = await 页.evaluate(() => {
+      const e = document.querySelector('[data-发用框="1"]')
+      if (!e) return { 文: '', html: '' }
+      return { 文: String(e.innerText || '').replace(/\u200b/g, ''),
+        html: String(e.innerHTML || '').slice(0, 600),
+        at段们: Array.prototype.slice.call(e.querySelectorAll('[data-apm-action="输入框@"]'))
+          .map((x) => String(x.innerText || '').trim()) }
+    })
+    await 清空框(页)
+    await 收尾()
+    说({ ok: 提到们.length ? at数 >= 提到们成.length : true, 模式: '发', 发出: false, 只试: true,
+      到: 开.人.昵称, sec_uid: 开.人.sec_uid, at段: at数, 框里: 箱.文, 提到后框里,
+      框html: 箱.html, at段们: 箱.at段们,
+      提到: 提到们.length ? { 成了: 提到们成, 退回纯文字: !!正文前缀, 明细: 提到结果 } : null,
+      说明: '只试：摆好了没按回车（框里已清空）' })
+    process.exit()
+  }
+
+  // 发之前核一遍顺序：@ 必须在**最前面**（落成「正文@某人」就难看死了，宁可这一条不发）
+  if (提到们成.length) {
+    const 框文 = await 页.evaluate(() => {
+      const e = document.querySelector('[data-发用框="1"]')
+      return e ? String(e.innerText || '').replace(/\u200b/g, '') : ''
+    })
+    const 该开头 = 提到们成.map((n) => '@' + n).join('')
+    if (!净字(框文).startsWith(净字(该开头))) {
+      await 清空框(页)
+      await 收尾()
+      说({ ok: false, 模式: '发', 发出: false, 框里: 框文,
+        说明: '@ 没在这个位置（该是「' + 该开头 + '…」，实际「' + 框文 + '」）—— 这条没发' })
+      process.exit()
+    }
+  }
+
+  // 成员面板还开着的时候回车 = 选人，不是发 —— 先按 Esc 把它关掉
+  const 还开着 = await 找at面板(页)
+  if (还开着) {
+    await 页.keyboard.press('Escape')
+    await 睡(400)
+  }
   await 页.keyboard.press('Enter')
 
   // 回读要**等一会儿再数**：抖音把新消息渲染进列表有先后，固定 2.6 秒在连续发送、
   // 长会话滚动的时候不够 —— 会报「没发出去」但其实发出去了（机器人就会重发一遍）。
   // 所以最多等 8 秒，每 1 秒数一次，数到 +1 就收工。
   const 净 = (s) => String(s || '').replace(/\s+/g, ' ').trim()
-  const 要发 = 净(文字)
-  const 头 = 要发.slice(0, 20)
+  /* 回读比对只看**正文**：群里 @ 了人的时候，页面渲染出来前面还有一段「@某某 」
+     （at 段 + 正文），拿整条比就永远比不上。所以用「去掉所有空白后以正文结尾」
+     —— @ 段在前面不影响；同一条正文在旧消息里也有的情况，前后数一起算，+1 照样认得出。 */
+  const 紧 = (s) => String(s || '').replace(/\s+/g, '')
+  const 要发 = 净(正文前缀 + 文字)
   const 算 = (表) => 表.filter((m) => m.谁 === 'me' && m.文字
-    && (净(m.文字) === 要发 || 净(m.文字).startsWith(头))).length
+    && 紧(m.文字).endsWith(紧(文字))).length
   const 前数 = 算(前)
   let 后 = await 读消息(页)
   let 后数 = 算(后)
@@ -657,15 +739,204 @@ try {
   说({ ok: 成了, 模式: '发', 发出: 成了, 到: 开.人.昵称, sec_uid: 开.人.sec_uid, 靠: 开.靠,
     浏览器: 用哪个浏览器,
     长度: String(文字).length, 回读: 回了, 我发的之前: 前数, 我发的之后: 后数,
+    提到: 提到们.length ? { 成了: 提到们成, 没成: 提到失败,
+      明细: 提到结果, 退回纯文字: !!正文前缀 } : null,
     输入框剩余: Number(箱里还剩),
     回执们: 回执们,
     最新: 后[0] ? { 谁: 后[0].谁, 文字: String(后[0].文字 || '').slice(0, 40) } : null,
-    说明: 成了 ? '回读到了这条（我发的条数 +1，输入框也空了）'
-      : (!回了 ? '回读没在「我发的」里找到这条 —— 可能没发出去' : '正文发出去了但输入框没清空，去页面看一眼') })
+    说明: (成了 ? '回读到了这条（我发的条数 +1，输入框也空了）'
+      : (!回了 ? '回读没在「我发的」里找到这条 —— 可能没发出去' : '正文发出去了但输入框没清空，去页面看一眼'))
+      + (正文前缀 ? '（@ 没全成，退回纯文字了）' : '') })
 } catch (e) {
   await 收尾()
   说({ ok: false, 说明: '桥出错：' + String(e && e.message || e).slice(0, 300) })
 }
+
+/** 把输入框 @ 出来的成员面板抄下来（面板是 class 带 mentionContainer 的那个浮层）。
+ *  回 null = 面板没弹（私信里敲 @ 不弹；群里才弹）。 */
+async function 找at面板(页) {
+  return await 页.evaluate(() => {
+    const 净 = (s) => String(s || '').replace(/\s+/g, '').trim()
+    const 框 = Array.prototype.slice
+      .call(document.querySelectorAll('[class*="mentionContainer" i], [class*="Mention"]'))
+      .filter((e) => { const r = e.getBoundingClientRect(); return r.width > 120 && r.height > 40 })
+      .pop()
+    if (!框) return null
+    const r = 框.getBoundingClientRect()
+    const 行们 = Array.prototype.slice.call(框.querySelectorAll('div,span,li'))
+      .filter((e) => e.children.length === 0 && 净(e.innerText) && 净(e.innerText) !== '群主')
+      .map((e) => {
+        const q = e.getBoundingClientRect()
+        return { 名: 净(e.innerText).slice(0, 24),
+          x: Math.round(q.x + q.width / 2), y: Math.round(q.y + q.height / 2) }
+      })
+    return { 位: [Math.round(r.x), Math.round(r.y)], 宽: Math.round(r.width),
+      高: Math.round(r.height), 行们 }
+  })
+}
+
+/** 输入框里现在有几个真 at 段（`data-apm-action="输入框@"`）。
+ *  这是「@ 上了没有」唯一的硬判据：页面上的文字可以假，这个 span 假不了。 */
+async function 框里at数(页) {
+  return await 页.evaluate(() => {
+    const e = document.querySelector('[data-发用框="1"]')
+    return e ? e.querySelectorAll('[data-apm-action="输入框@"]').length : 0
+  })
+}
+
+/** 在输入框里 @ 一个人。步骤：敲 @ → 一个字一个字筛 → 把那一行滚进面板视野 → 点中。
+ *  点成了的标志是输入框里**多出一个 at 段**（`data-apm-action="输入框@"`），
+ *  不是「框里出现了 @某某 这几个字」—— 那两件事会不一样。
+ *  只认**名字完全一样**的那一行：重名/近似名都不点，宁可报没找到。
+ *
+ *  2026-11-26 实测踩的三个坑（都在这儿堵上了）：
+ *    · 面板有淡入动画，刚出来就照着坐标点会点空（框里只剩一个 "@"）；
+ *    · 面板只有 176px 高，**名单是一格格滚动的** —— 要 @ 的人在下面几屏时，
+ *      坐标点在面板外面，等于点空气（第一次 @REI 就是这么失败的）；
+ *    · 点空之后面板会被「点到外面」关掉，所以重试前得先把面板重新敲出来。
+ */
+async function 插入at(页, 名) {
+  const 前 = await 框里at数(页)
+  const 净 = (s) => String(s || '').replace(/\s+/g, '').trim()
+
+  /** 面板开着就返回 {列表, 中}；没开着返回 null。 */
+  const 找 = async () => {
+    const 列表 = await 找at面板(页)
+    if (!列表 || !列表.行们.length) return null
+    return { 列表, 中: 列表.行们.find((x) => x.名 === 名) }
+  }
+  /** 把目标那一行滚进面板视野（名单是可滚动的，屏外的行点了等于点空气）。 */
+  const 滚到眼前 = async () => {
+    await 页.evaluate((nm) => {
+      const 净2 = (s) => String(s || '').replace(/\s+/g, '').trim()
+      const 框 = Array.prototype.slice
+        .call(document.querySelectorAll('[class*="mentionContainer" i], [class*="Mention"]'))
+        .filter((e) => { const r = e.getBoundingClientRect(); return r.width > 120 && r.height > 40 })
+        .pop()
+      if (!框) return
+      const 叶 = Array.prototype.slice.call(框.querySelectorAll('div,span,li'))
+        .filter((e) => e.children.length === 0 && 净2(e.innerText) === 净2(nm))[0]
+      if (叶 && 叶.scrollIntoView) 叶.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    }, 名)
+    await 睡(400)
+  }
+  /** 从「敲 @」开始把面板和筛选字都摆好；返回 {列表, 中} 或 null。 */
+  const 摆好 = async () => {
+    await 页.keyboard.type('@', { delay: 120 })
+    await 睡(1100)
+    let 现 = null
+    for (let i = 0; i < 10; i++) {
+      现 = await 找()
+      if (现) break
+      await 睡(400)
+    }
+    if (!现) return null
+    const 字们 = Array.from(名)
+    for (let i = 0; i < 字们.length && !(现 && 现.中); i++) {
+      try { await 页.keyboard.type(字们[i], { delay: 110 }) } catch { break }
+      await 睡(700)
+      现 = await 找()
+    }
+    return 现
+  }
+
+  let 现 = await 摆好()
+  if (!现) return { ok: false, 说明: '敲了 @ 没弹成员面板（私信不支持 @，只有群里弹）' }
+
+  for (let 试 = 0; 试 < 3; 试++) {
+    if (!现) 现 = await 摆好()                       // 上一轮点空了、面板被关掉
+    if (!现) break
+    await 滚到眼前()
+    现 = await 找()
+    if (现 && 现.中) {
+      await 页.mouse.click(现.中.x, 现.中.y)
+      await 睡(900)
+    }
+    if (await 框里at数(页) > 前) return await 收工(true)
+    // 坐标没点中：改成在 DOM 上真的派发三次事件（React 的 onClick 认这个）
+    await 页.evaluate((nm) => {
+      const 净2 = (s) => String(s || '').replace(/\s+/g, '').trim()
+      const 框 = Array.prototype.slice
+        .call(document.querySelectorAll('[class*="mentionContainer" i], [class*="Mention"]'))
+        .filter((e) => { const r = e.getBoundingClientRect(); return r.width > 120 && r.height > 40 })
+        .pop()
+      if (!框) return
+      const 叶 = Array.prototype.slice.call(框.querySelectorAll('div,span,li'))
+        .filter((e) => e.children.length === 0 && 净2(e.innerText) === 净2(nm))[0]
+      if (!叶) return
+      for (const 点 of [叶, 叶.parentElement, 叶.parentElement && 叶.parentElement.parentElement]) {
+        if (!点) continue
+        for (const 型 of ['mousedown', 'mouseup', 'click']) {
+          点.dispatchEvent(new MouseEvent(型, { bubbles: true, cancelable: true, view: window }))
+        }
+      }
+    }, 名)
+    await 睡(900)
+    if (await 框里at数(页) > 前) return await 收工(true)
+    现 = null
+  }
+
+  // 到这儿就是没 @ 上：清干净，让调用方退回纯文字
+  const 没找到 = !现 && !(await 找())
+  await 清空框(页)
+  return { ok: false, at段: await 框里at数(页),
+    说明: 没找到
+      ? ('成员面板里找不到叫「' + 名 + '」的人（可能不在这一页名单里）')
+      : ('点了「' + 名 + '」但框里没出现 at 段') }
+
+  /** 收工：读一次框里的话，确认 at 段和名字都在。 */
+  async function 收工(成) {
+    const 文 = await 页.evaluate(() => {
+      const e = document.querySelector('[data-发用框="1"]')
+      return e ? String(e.innerText || '').replace(/\u200b/g, '') : ''
+    })
+    const 数 = await 框里at数(页)
+    const 好 = 成 && 数 > 前 && 净(文).includes(净('@' + 名))
+    return { ok: 好, at段: 数, 框里: 文,
+      说明: 好 ? '' : ('at 段有了，但框里的名字对不上（框里是「' + 文 + '」）') }
+  }
+}
+
+/** 把光标挪到输入框**末尾**。
+ *
+ *  为什么需要：点完 @ 面板里那一行之后，光标有时会留在行首（不是在 at 段后面），
+ *  接着 Input.insertText 就把正文插到 at 段**前面**去了 —— 群里发出去成了
+ *  「试一下@@漓凪」（2026-11-26 实测，只试模式抓到的）。所以插完 at 先把光标钉到末尾，
+ *  再往里塞正文。钉完还要在发之前核一遍顺序（见下面 顺序对得上）。 */
+async function 光标到末尾(页) {
+  // 先按 End（编辑器自己认这个，比手改 DOM 选区可靠），再补一次 DOM 选区收尾。
+  try { await 页.keyboard.press('End') } catch { /* */ }
+  await 睡(200)
+  await 页.evaluate(() => {
+    const e = document.querySelector('[data-发用框="1"]')
+    if (!e) return
+    try { e.focus() } catch { /* */ }
+    const r = document.createRange()
+    r.selectNodeContents(e)
+    r.collapse(false)                       // 收尾 = 内容末尾
+    const s = window.getSelection()
+    s.removeAllRanges()
+    s.addRange(r)
+  })
+  await 睡(200)
+  // 光标到底在哪：塞一个不可见的探针字再删掉 —— 删掉后 caret 还在末尾，
+  // 顺手把结果报回去（只为了 debug 时看得见）
+  return await 页.evaluate(() => {
+    const e = document.querySelector('[data-发用框="1"]')
+    return e ? String(e.innerText || '').replace(/\u200b/g, '') : ''
+  })
+}
+
+/** 把输入框清干净（Ctrl+A + 退格），别把半截草稿留在里面。 */
+async function 清空框(页) {
+  await 页.keyboard.down('Control')
+  await 页.keyboard.press('KeyA')
+  await 页.keyboard.up('Control')
+  await 页.keyboard.press('Backspace')
+  await 睡(300)
+}
+
+function 净字(s) { return String(s || '').replace(/\s+/g, '') }
 
 /** 会话列表空着时，给一句人话：分得清「没登录」和「真没有会话」。 */
 function 没列表() {

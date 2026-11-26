@@ -255,6 +255,7 @@ def 会话们(cookie, 超时=12):
                    "类型": int(_一(核心, 3) or 0),
                    "ticket": 字(_一(核心, 4)),
                    "对端uid": 对端uid(conv_id, 我),
+                   "成员们": 成员们(核心),
                    "消息们": 消息们[-20:]})
     return {"我自己": 我, "会话们": 出}
 
@@ -288,6 +289,38 @@ def 对端uid(conv_id, 我=""):
 
 
 _自己缓存 = {"v": "", "ts": 0.0}
+
+
+def 成员们(核心):
+    """群会话里带的**成员名册**：`[{uid, sec_uid}]`（私聊会话没有，回空表）。
+
+    2026-11-26 摊开 blob 看出来的：核心字段 6 下第一层是 1 条，里面 `field 1` 重复 N 次，
+    每一次是 `{1:{1:uid, 5:sec_uid}, 2:…}`。**没有昵称** —— 名字要拿 sec_uid 去
+    `名片.查名片`（profile/other）换。这条路补上了「uid → 名字」中间缺的那格：
+    以前 uid 和昵称之间隔着 sec_uid，而 sec_uid 只有浏览器会话列表里有。
+
+    只做**已经在这一份名册里的人**（实测这个群的 152 人只列出十几个活跃的）——
+    不在名册里的，发群时 @ 不出来就退回纯文字，不假装。
+    """
+    出 = []
+    原 = _一(核心, 6)
+    if not isinstance(原, bytes):
+        return 出
+    try:
+        块 = 解(原)
+    except Exception:                                        # noqa: BLE001
+        return 出
+    if not isinstance(块, dict):
+        return 出
+    for 条 in _块们(块, 1):
+        人 = 解(条)
+        if not isinstance(人, dict):
+            continue
+        uid = _一(人, 1)                    # 1 = 数字 uid
+        sec = 字(_一(人, 5) or b"")        # 5 = sec_uid（字符串）
+        if isinstance(uid, int) and sec:
+            出.append({"uid": str(uid), "sec_uid": sec})
+    return 出
 
 
 def 自己号(cookie):
