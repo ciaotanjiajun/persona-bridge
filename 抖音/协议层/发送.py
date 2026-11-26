@@ -230,8 +230,10 @@ def main():
                                         "" if c.get("在视图", True) else "  [屏外]"))
     elif 模式 == "--读":
         for m in reversed(答.get("消息们") or []):
-            print("%s：%s" % ("我" if m.get("谁") == "me" else ("他" if m.get("谁") == "them" else "?"),
-                             m.get("文字")))
+            # 谁发的靠气泡靠左靠右判（见 浏览器桥.mjs）；判不出来就写「未知」——
+            # 抖音的「我们已互相关注…」这类系统提示既不在左也不在右，以前显示成一个「?」
+            名 = {"me": "我", "them": "他"}.get(m.get("谁"), "未知")
+            print("%s：%s" % (名, m.get("文字")))
     else:
         print("发到「%s」：%s（我发的条数 %s → %s，回读 %s）"
               % (答.get("到"), "成了" if 答.get("发出") else "没成",

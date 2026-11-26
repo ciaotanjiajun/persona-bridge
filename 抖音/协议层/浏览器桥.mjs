@@ -92,6 +92,7 @@ if (!puppeteer) {
 const 睡 = (ms) => new Promise((r) => setTimeout(r, ms))
 let 用哪个浏览器 = ''
 let 浏览器 = null
+let 发会话 = null                   // 发消息用的 CDP 会话（Input.insertText 只在那儿）
 const 收尾 = async () => { try { if (浏览器) await 浏览器.close() } catch { /* 关不掉就算了 */ } }
 
 /** 一条消息在 DOM 里有三层 class 都含 messageMessageBox（outer/selectableRow/contentBox），
@@ -392,7 +393,11 @@ try {
   }
   await 页.mouse.click(位.x, 位.y)
   await 睡(400)
-  await 页.keyboard.insertText(String(文字))
+  // ⚠️ insertText 是 **CDP** 的方法（Input.insertText），puppeteer 的 Keyboard 上**没有**它。
+  //    以前写成 `页.keyboard.insertText(...)`，真发时抛 "页.keyboard.insertText is not a function"，
+  //    一条都发不出去（2026-11-26 实测；只读的 列/读 不受影响，所以一直没暴露）。
+  if (!发会话) 发会话 = await 页.createCDPSession()
+  await 发会话.send('Input.insertText', { text: String(文字) })
   await 睡(800)
   const 进了 = await 页.evaluate(() => {
     const e = document.querySelector('[contenteditable="true"], textarea')

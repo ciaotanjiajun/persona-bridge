@@ -357,6 +357,18 @@ def 测发送路():
         说(小结["没读出id"] == ["没id的人"], "浏览器没给出 sec_uid 的人单独点出来，不猜")
         说(json.load(open(名片.名片路(tmp), encoding="utf-8")).get("42", {}).get("昵称") == "甲",
            "名片表落盘（协议端据此认人，不用重启）")
+
+        # ④ 打字那一步用哪套 API —— 这里踩过一次、真发才暴露：
+        #    `页.keyboard.insertText` **不存在**（insertText 是 CDP 的 Input.insertText），
+        #    真发时抛 "页.keyboard.insertText is not a function"，一条都发不出去；
+        #    而 列 / 读 不走打字段，所以自测和实测都看不出来。只读源码就能钉住。
+        桥源 = open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "浏览器桥.mjs"), encoding="utf-8").read()
+        说("await 页.keyboard.insertText" not in 桥源 and "await 发会话.send('Input.insertText'" in 桥源,
+           "打字走 CDP 的 Input.insertText（puppeteer 的 Keyboard 上没有 insertText，"
+           "写成 页.keyboard.insertText 会一条都发不出去）")
+        说("keyboard.press('Enter')" in 桥源,
+           "发出去还是按真回车（Enter），不是自己拼一个「发送」按钮的 class")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
