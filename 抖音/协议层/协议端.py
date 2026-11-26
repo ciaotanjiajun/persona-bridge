@@ -72,6 +72,71 @@ import 名片            # noqa: E402   ← uid → 昵称 + sec_uid
 from 服务端 import OneBot端, 动作服务   # noqa: E402
 
 
+def _回执码(答):
+    """从桥抄回来的回执里读服务端的状态码（protobuf 第 3 字段）。
+
+    抖音 `/v1/message/send` 回的是 protobuf 不是 JSON：
+        `08 64 10 9e 4e 18 00 22 02 4F 4B` → 第 3 字段 = 0，后面跟 "OK"
+    群聊那边出过 7523（页面看得见、群里别人收不到），就是这一字段。
+    认不出来返回 None —— 不假装知道。
+    """
+    for 条 in (答 or {}).get("回执们") or []:
+        话 = str((条 or {}).get("话") or "")
+        头 = 话.find("hex ")
+        if 头 < 0:
+            continue
+        十六 = 话[头 + 4:].split()[0] if len(话) > 头 + 4 else ""
+        try:
+            原 = bytes.fromhex(十六)
+        except ValueError:
+            continue
+        i, 读 = 0, {}
+        while i < len(原):
+            标 = 0
+            for 位移 in range(0, 64, 7):
+                if i >= len(原):
+                    break
+                b = 原[i]
+                i += 1
+                标 |= (b & 0x7F) << 位移
+                if not b & 0x80:
+                    break
+            号, 型 = 标 >> 3, 标 & 7
+            if not 号:
+                break
+            if 型 == 0:
+                值 = 0
+                for 位移 in range(0, 64, 7):
+                    if i >= len(原):
+                        break
+                    b = 原[i]
+                    i += 1
+                    值 |= (b & 0x7F) << 位移
+                    if not b & 0x80:
+                        break
+                读.setdefault(号, 值)
+            elif 型 == 2:
+                长 = 0
+                for 位移 in range(0, 64, 7):
+                    if i >= len(原):
+                        break
+                    b = 原[i]
+                    i += 1
+                    长 |= (b & 0x7F) << 位移
+                    if not b & 0x80:
+                        break
+                i += 长
+            elif 型 == 1:
+                i += 8
+            elif 型 == 5:
+                i += 4
+            else:
+                break
+        if 3 in 读:
+            return int(读[3])
+    return None
+
+
 def _读json(路径, 默认):
     try:
         with open(路径, encoding="utf-8") as f:
@@ -117,6 +182,7 @@ class 协议端(OneBot端):
         self._游标路径 = os.path.join(self._运行目录, "私信游标.json")
         self._昵称路径 = os.path.join(self._运行目录, "私信昵称.json")
         self._消息路径 = os.path.join(self._运行目录, "私信消息.json")
+        self._群名路径 = os.path.join(self._运行目录, "群名.json")
         self._游标 = _读json(self._游标路径, {})       # conv_id → 已投到的毫秒
         self._昵称 = _读json(self._昵称路径, {})
         self._消息 = _读json(self._消息路径, {})       # message_id → {conv, uid, 文字, at}
@@ -246,6 +312,41 @@ class 协议端(OneBot端):
         if 名:
             return 名, "昵称"
         return "", ""
+
+    def _群名(self, 群):
+        """群号（19 位数字）→ 页面上那一行叫什么。
+
+        私信接口**没有群名**：2026-11-26 探针（实验/群会话探针.py）把整个群会话 blob
+        走了一遍，只有群号、ticket、成员 uid / sec_uid，一个名字字符串都没有；
+        浏览器会话项的 React props 更狠，群那行连 sec_uid 都是空的。
+        群名只活在**页面那几行字**里，所以要发群的时候去列一遍：列表里
+        **没有 sec_uid 的那几行就是群**。只有一个群就直接用；好几个群分不清就如实说。
+        """
+        群 = str(群 or "").strip()
+        缓存 = _读json(self._群名路径, {})
+        if 缓存.get(群):
+            return str(缓存[群]), "缓存"
+        怎么 = ""
+        try:
+            表 = 发送.列(self.账号目录, 超时=self._发送超时)
+        except 发送.桥失败 as e:
+            return "", "会话列表读不出来（%s）" % e
+        if not isinstance(表, list):
+            表 = []
+        群行 = [x for x in 表 if not str((x or {}).get("sec_uid") or "").strip()]
+        群行 = [x for x in 群行 if str((x or {}).get("昵称") or "").strip()]
+        怎么 = "列表里 %d 行，其中看起来像群的有 %d 行" % (len(表), len(群行))
+        if len(群行) == 1:
+            名 = str(群行[0].get("昵称") or "").strip()
+            if 名:
+                缓存[群] = 名
+                _写json(self._群名路径, 缓存)
+                return 名, "会话列表（只有一个群）"
+            return "", 怎么
+        if not 群行:
+            return "", 怎么 + "；一个群都没认出来"
+        名字们 = "、".join(str(x.get("昵称") or "") for x in 群行[:5])
+        return "", 怎么 + "（%s），分不清哪个是这个群" % 名字们
 
     def _码(self, 类别):
         """桥的失败类别 → OneBot 的 retcode。让机器人那边一眼看出「该换登录态还是该重试」。"""
@@ -516,14 +617,51 @@ class 协议端(OneBot端):
                              "我发的条数": [答.get("我发的之前"), 答.get("我发的之后")]}}
 
         if action == "send_group_msg":
-            # 网页端发群这件事**只有一个号上试过**，结论是：服务端收下但不分发
-            # （回执 7523，自己重新登录看得见，群里别人没收到；手机端正常）。
-            # 一个号的结论不能当铁律，但足够说明「不能报成功」——
-            # 报了成功，机器人就再也不重发了，等于把话丢在半路。
-            return {"status": "failed", "retcode": 1403,
-                    "message": "抖音群聊不发：网页端发的群消息可能只有自己看得见（参考实现在一个号"
-                               "上实测回执 7523，群里其他人没收到）。私聊能发，群聊要用手机端。",
-                    "data": None}
+            # 2026-11-26 改口：以前这里是**一口回绝**（另一个号上实测回执 7523：自己重新
+            # 登录看得见、群里别人没收到）。这号进群后重新对了一遍 —— 同一个接口
+            # `/v1/message/send` 回的 protobuf 第 3 字段是 0、后面跟着 "OK"，**不是 7523**。
+            # 所以群聊改成「真发，但判据要看回执」：回读只管页面，回执才管服务端。
+            群 = str(params.get("group_id") or params.get("群") or params.get("群号") or "")
+            原话 = params.get("message")
+            文字 = 原话 if isinstance(原话, str) else 私信.段们转纯文本(原话)
+            文字 = 文字 or str(params.get("text") or "")
+            if not str(文字 or "").strip():
+                raise ValueError("没给要发的内容（message 或 text）")
+            if not 群:
+                raise ValueError("没给 group_id（发到哪个群）")
+            名, 怎么 = self._群名(群)
+            if not 名:
+                return {"status": "failed", "retcode": 1404,
+                        "message": "认不出这个群在页面上叫什么（%s）。"
+                                   "先跑一次 发送.py --列 看看群名，或者群里多聊两句再试。" % 怎么,
+                        "data": None}
+            try:
+                答 = 发送.发(self.账号目录, 名, str(文字), 超时=self._发送超时)
+            except 发送.桥失败 as e:
+                日志控制.打("错误", "发群没成（%s）：%s" % (e.类别, e))
+                return {"status": "failed", "retcode": self._码(e.类别),
+                        "message": "发不出去：%s" % e,
+                        "data": {"类别": e.类别, "可重试": e.值得重试}}
+            码 = _回执码(答)
+            键 = "自己:%s:%d" % (私信._整(群), int(time.time() * 1000))
+            self._消息[键] = {"conv": "", "uid": str(群), "at": int(time.time()),
+                              "文字": str(文字), "昵称": 名, "自己": True}
+            self._存消息()
+            self._统计["发包"] = self._统计.get("发包", 0) + 1
+            if not 答.get("回读"):
+                return {"status": "failed", "retcode": 1500,
+                        "message": "页面回读没看到这条 —— 大概没发出去",
+                        "data": {"回执": 码}}
+            if 码 not in (None, 0):
+                # 回执有码又不是 0：服务端没收（群聊那个 7523 就是这一档）
+                return {"status": "failed", "retcode": 1500,
+                        "message": "服务端回执 %s：这条没收（群里别人可能看不见）" % 码,
+                        "data": {"回执": 码}}
+            return {"status": "ok", "retcode": 0,
+                    "data": {"message_id": 键, "群": 群, "群名": 名, "按": 怎么,
+                             "回执": 码,
+                             "回读": 答.get("回读"),
+                             "我发的条数": [答.get("我发的之前"), 答.get("我发的之后")]}}
 
         # 机器人照 QQ 的习惯会先亮「正在输入」、发表情回应；这里当成功收下什么也不做，
         # 不然每轮对话都刷一条「动作失败」，真出问题反而看不见。
