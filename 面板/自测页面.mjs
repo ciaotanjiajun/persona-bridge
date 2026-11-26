@@ -277,6 +277,23 @@ try {
      '「加一个号」弹层：平台在最上面，号框在它下面');
   说(/id="f-newpost"/.test(加号体) && /加进来/.test(元素表['sheetok'].textContent || ''),
      '「加一个号」弹层：投递一格 + 确认钮写的是「加进来」');
+  /* 2026-11-26 用户（附截图）：「加号不要显示 uin 了，就直接显示登录方式得了，反正也没有要填的」。
+     规矩：QQ 还是要 uin（它没有扫码认号这条路），哔哩哔哩/抖音 一律不摆 uin，摆「登录方式」。 */
+  for (const 平台 of ['哔哩哔哩', '抖音']) {
+    vm.runInContext('表单平台="' + 平台 + '"; 画加号体()', 上下文);
+    const 体 = 元素表['sheetbody'].innerHTML || '';
+    说(!/id="f-newuin"/.test(体) && /id="f-way"/.test(体) && /登录方式/.test(体),
+      '「加一个号」· ' + 平台 + '：不摆 uin，摆「登录方式」（扫码 / Cookie）');
+  }
+  vm.runInContext('表单平台="QQ"; 画加号体()', 上下文);
+  说(/id="f-newuin"/.test(元素表['sheetbody'].innerHTML || ''),
+    '「加一个号」· QQ 照旧要 uin（这边没有扫码认号的路）');
+  /* 非 QQ 走「先登录、后建号」：交表单时不发 new-account，直接把登录那一步打开 */
+  const 交源 = 页.slice(页.indexOf('async function 交表单'), 页.indexOf('/* 开/收弹层'));
+  说(/if \(表单平台 === 'QQ'\)/.test(交源) && /开登录\(表单平台, 表单登录/.test(交源),
+    '「加进来」对非 QQ 平台是「打开登录」，uin 由扫码/cookie 认回来（不是先逼人填号）');
+  说(/async function 补投递/.test(页) && /待投递/.test(页),
+    '加号时填的投递不会丢：号建好之后补写进去（建号那一下只知道 uid）');
 } catch (e) {
   说(false, '登录弹层抛错：' + e.message);
 }
@@ -380,8 +397,8 @@ const 账号页 = (页.match(/<div class="tabpage" id="page-acc">[\s\S]*?<!-- \/
   '弹层里的 input 按「form 里所有 input」上装（不再只认直接子节点）');
 说(/\.sheet \.form > \.arow \{ display: contents; \}/.test(页),
   '.arow 自己不吃格：标签和控件落在同一套列线上（不再上下两行）');
-说(/class="wide" id="f-login"/.test(页),
-  '登录那块横跨整行（以前它是个裸 div，被塞进 56px 的标签列）');
+说(/class="loginbar wide"/.test(页),
+  '号参数里那条「用 X 登录」横跨整行（以前它是个裸 div，被塞进 56px 的标签列）');
 /* 事件流水那个「账号」下拉：全站唯一一个漏装的 select。
    判据：装扮下拉 必须点名 dbguin / loguin / evuin 三处，一个不许漏。 */
 const 装下拉 = [...页.matchAll(/装扮下拉\(\$\('([a-z]+)'\)\)/g)].map((m) => m[1]);

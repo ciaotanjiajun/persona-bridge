@@ -4026,31 +4026,69 @@ function 开号参数(平台, uin) {
   开弹层('sheet');
 }
 
-/* 加一个号：平台 + 号 + 投递。端口 / 令牌 / 运行时 全由服务端给。 */
+/* 加一个号：平台 + 登录方式 + 投递。端口 / 令牌 / 运行时 全由服务端给。
+   **uin 不用填**（用户原话：「加号不要显示 uin 了，就直接显示登录方式得了，反正也没有要填的」）：
+   哔哩哔哩/抖音 都有「自己把 uid 报回来」的路 —— 扫码扫上、或粘一份 cookie 验过，uid 就到了，
+   这边照着建号。QQ 是唯一还得填 uin 的平台：它这边没有扫码认号这条路。 */
+let 表单登录 = '扫码';       // 加号弹层选的那条路：扫码 / cookie
+let 待投递 = '';             // 加号时填的投递：uid 回来建号之后补写（建号那一下只知道 uid）
+let 加号直达 = false;        // 「加号」进来的：验过登录态就直接落盘，不用人再点一次
 function 开加号() {
   表单模式 = '新';
   表单号 = null;
   表单平台 = 平台们[0] || 'QQ';
+  表单登录 = '扫码';
+  待投递 = '';
+  加号直达 = false;
   const 卡 = $('sheet');
   if (卡) 卡.classList.remove('wide');
   $('sheettitle').textContent = '加一个号';
-  $('sheettip').textContent = '号填 uin 就行，端口与令牌自动分配；没登录也能先配。';
-  $('sheetbody').innerHTML = '<span class="lb">平台</span>'
-    + '<md-outlined-segmented-button-set id="f-plat"></md-outlined-segmented-button-set><span></span>'
-    + '<div class="arow"><span class="lb">号</span>'
-    + '<input id="f-newuin" inputmode="numeric" placeholder="' + 转义(号占位(表单平台)) + '">'
-    + '<span></span></div>'
-    + '<div class="arow"><span class="lb">投递</span>'
-    + '<input id="f-newpost" placeholder="留空＝不喂机器人「只上号」；要喂就填例 http://127.0.0.1:8080/onebot">'
-    + '<span></span></div>'
-    /* 登录那块横跨整行：以前它是一个裸 div，占的是 56px 那个标签列，登录条被挤成一条竖的 */
-    + '<div class="wide" id="f-login"></div>';
-  画平台行();
-  $('f-login').innerHTML = 登录条(表单平台);
   $('sheetok').textContent = '加进来';
+  画加号体();
   开弹层('sheet');
   const 框 = $('f-newuin');
   if (框) 框.focus();
+}
+
+/* 「加一个号」的表格：换平台要整块重画（QQ 有 uin 那一格，别的平台是「登录方式」那一格）。 */
+function 画加号体() {
+  const 要号 = 表单平台 === 'QQ';
+  $('sheettip').textContent = 要号
+    ? 'QQ 号要填 uin，端口与令牌自动分配；没登录也能先配。'
+    : 'uin 不用填：扫码 / Cookie 验过之后自动建号，端口与令牌也自动分配。';
+  $('sheetbody').innerHTML = '<span class="lb">平台</span>'
+    + '<md-outlined-segmented-button-set id="f-plat"></md-outlined-segmented-button-set><span></span>'
+    + (要号
+        ? '<div class="arow"><span class="lb">号</span>'
+          + '<input id="f-newuin" inputmode="numeric" placeholder="'
+          + 转义(号占位(表单平台)) + '"><span></span></div>'
+        : '')
+    + '<div class="arow"><span class="lb">投递</span>'
+    + '<input id="f-newpost" placeholder="留空＝不喂机器人「只上号」；要喂就填例 http://127.0.0.1:8080/onebot">'
+    + '<span></span></div>'
+    + (要号
+        ? ''
+        : '<span class="lb">登录方式</span>'
+          + '<md-outlined-segmented-button-set id="f-way"></md-outlined-segmented-button-set>'
+          + '<span></span>');
+  画平台行();
+  if (!要号) 画方式行();
+}
+
+/* 加号这里只摆两条**真能自己认出 uid** 的路：扫码 / Cookie。
+   短信、密码那两条要人填手机号、还要过极验，摆在加号弹层里就成了假的「一步到位」——
+   想在登录弹层里用它们，从号卡上的「用 X 登录」进。 */
+function 画方式行() {
+  const 框 = $('f-way');
+  if (!框) return;
+  const 可 = 方式们(表单平台).filter(function (x) { return x.值 === '扫码' || x.值 === 'cookie'; });
+  if (!可.length) 可.push({值: '扫码', 字: '扫码'});
+  框.innerHTML = 段们(可, 表单登录);
+  选段(框, 表单登录);
+  if (!框.__听了) {
+    框.__听了 = 1;
+    听段(框, function (值) { 表单登录 = 值; });
+  }
 }
 
 // 平台那一排：单选，跟着 表单平台 走
@@ -4064,27 +4102,37 @@ function 画平台行() {
   if (!框.__听了) {
     框.__听了 = 1;
     听段(框, function (值) {
+      const 投 = (($('f-newpost') || {}).value || '').trim();
       表单平台 = 值;
-      const 号框 = $('f-newuin');
-      if (号框) 号框.placeholder = 号占位(表单平台);
-      const 登 = $('f-login');
-      if (登) 登.innerHTML = 登录条(表单平台);
+      画加号体();                        // 有/没有 uin 那一格，整块换
+      const 投框 = $('f-newpost');
+      if (投框) 投框.value = 投;         // 人填了一半的投递别给他抹掉
     });
   }
 }
 
 async function 交表单() {
   if (表单模式 === '新') {
-    /* 加一个号：一个号发一次 new-account。投递可以留空（＝只上号，不喂机器人）。 */
-    const u = (($('f-newuin') || {}).value || '').trim();
     const 投 = (($('f-newpost') || {}).value || '').trim();
-    if (!u) { 出('号还没填（纯数字）', true); return; }
-    const r = await fetch('/api/new-account', {method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({平台: 表单平台, 账号: [u], 投递: 投 || 'off'})});
-    const d = await r.json();
-    出(d.输出 || d.message || '', !d.ok);
-    if (d.ok) { 关表单(); 树签 = ''; 刷新(); }
+    if (表单平台 === 'QQ') {
+      /* QQ：唯一还要填 uin 的平台（这边没有扫码认号的路）。
+         一个号发一次 new-account。投递可以留空（＝只上号，不喂机器人）。 */
+      const u = (($('f-newuin') || {}).value || '').trim();
+      if (!u) { 出('号还没填（纯数字）', true); return; }
+      const r = await fetch('/api/new-account', {method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({平台: 表单平台, 账号: [u], 投递: 投 || 'off'})});
+      const d = await r.json();
+      出(d.输出 || d.message || '', !d.ok);
+      if (d.ok) { 关表单(); 树签 = ''; 刷新(); }
+      return;
+    }
+    /* 别的平台：**不填 uin**，直接把选的那条路打开；uid 一回来就照着建号。
+       投递先记着 —— 建号那一下服务端只知道 uid，投递等号建好再补写进去。 */
+    待投递 = 投 && 投 !== 'off' ? 投 : '';
+    加号直达 = true;
+    关表单();
+    开登录(表单平台, 表单登录 === 'cookie' ? 'cookie' : '扫码');
     return;
   }
   /* 改这个号的参数：只写回真改过的那几格。 */
@@ -4307,9 +4355,10 @@ function 登录说(文, 坏) {
   出.classList.toggle('bad', !!坏);
 }
 
-function 开登录(平台) {
+function 开登录(平台, 起手方式) {
   登录平台 = 平台 || '哔哩哔哩';
-  登录方式 = '扫码'; 登录得 = null; 登录键 = ''; 登录图 = '';
+  登录方式 = 起手方式 === 'cookie' ? 'cookie' : '扫码';
+  登录得 = null; 登录键 = ''; 登录图 = '';
   抖音任务 = '';
   停轮询();
   $('logintitle').textContent = '登录「' + 登录平台 + '」';
@@ -4689,6 +4738,14 @@ function 定登录得(d) {
         : ('拿到了「' + (登录得.昵称 || '「没名字」') + '」，但这张票国内站不认'
            + (登录得.提示 ? '｜' + 登录得.提示 : '') + ' | 不能写进号'))
     : '拿到了，但没认出 uid —— 再试一次或者直接用 cookie', !(登录得 && 登录得.uin && 能写));
+  /* 从「加一个号」进来的：验过就**直接落盘**，不用人再点一次按钮 ——
+     他要的就是「点加号 → 扫码 → 号就在了」。抖音那条后端已经自动写了，只补投递。 */
+  if (抖已写) {
+    加号直达 = false;
+    补投递(登录得.uin).then(function () { 树签 = ''; 刷新(); });
+  } else if (加号直达 && 能写) {
+    登录写入();
+  }
 }
 
 async function 登录验cookie() {
@@ -4743,6 +4800,19 @@ async function 登录密码登() {
   }
 }
 
+/* 加号时填的投递：号是「登录之后才建」的，建号那一下只知道 uid —— 所以投递等
+   号建好再补写一次（改投递要重启协议端，这里一起做掉，人不用再跑一趟）。 */
+async function 补投递(uin) {
+  const 投 = 待投递;
+  待投递 = '';
+  if (!投 || !uin) return;
+  try {
+    await fetch('/api/configs', {method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({uin: String(uin), 配置: {投递: 投}, 重启: true})});
+  } catch (e) { /* 补投递失败不该盖掉「号已经建好了」这件事 */ }
+}
+
 async function 登录写入() {
   if (!登录得 || !登录得.uin) { 登录说('还没有可写的登录态', true); return; }
   const 钮 = $('l-apply');
@@ -4750,9 +4820,14 @@ async function 登录写入() {
   登录说('正在写入账号…');
   try {
     const d = await 登录提交('apply', {uin: 登录得.uin, cookie: 登录得.cookie || {},
-                                     重启: true});
+                                     投递: 待投递 || '', 重启: true});
     出(d.输出 || (d.ok ? '写好了' : '写不进去'), !d.ok);
-    if (d.ok) { 收弹层('login'); 树签 = ''; 刷新(); }
+    if (d.ok) {
+      // 号是这一下新建的 → 投递已经跟着建号进去了；号是扫码那一步就建好的 → 在这儿补
+      if (d.新建) 待投递 = ''; else await 补投递(登录得.uin);
+      加号直达 = false;
+      收弹层('login'); 树签 = ''; 刷新();
+    }
   } catch (e) {
     登录说('连不上面板服务 | ' + e, true);
   }
