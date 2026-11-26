@@ -96,6 +96,27 @@ const 说 = (o) => {
 }
 const 睡 = (ms) => new Promise((r) => setTimeout(r, ms))
 
+/**
+ * 拟人点击 —— 为什么不用 `页.mouse.click()`。
+ *
+ * `mouse.click()` 是「移动→按下→抬起」三件事挤在同一毫秒里完成的：没有轨迹、没有停顿。
+ * 抖音的 `a_bogus` 是**行为签名**（前端 SDK 把鼠标轨迹/时间间隔一起编码进去），
+ * 这种瞬时点击签出来的票很可能被服务端认成脚本 —— 读接口照样放行，
+ * 写接口（点赞/收藏/关注）就「收下不算数」。
+ * 所以这里先抖着移过去（steps）、停一下、按下按住一会儿再抬起。
+ */
+async function 拟人点击(页, x, y) {
+  const 抖 = () => (Math.random() - 0.5) * 6
+  try { await 页.mouse.move(x + 抖() * 4, y + 抖() * 4, { steps: 8 }) } catch { /* */ }
+  await 睡(120 + Math.round(Math.random() * 200))
+  try { await 页.mouse.move(x + 抖(), y + 抖(), { steps: 4 }) } catch { /* */ }
+  await 睡(70 + Math.round(Math.random() * 120))
+  try { await 页.mouse.down() } catch { /* */ }
+  await 睡(70 + Math.round(Math.random() * 90))
+  try { await 页.mouse.up() } catch { /* */ }
+}
+
+
 if (!资料目录) { 说({ ok: false, 说明: '缺 --profile（浏览器资料目录）' }); process.exit() }
 if (!模式) {
   说({ ok: false, 说明: '缺模式：--看 / --下一条 / --自动刷 / --点赞 / --取消赞 / --收藏 / --取消收藏 / '
@@ -327,7 +348,7 @@ async function 打开发评论框(页) {
       if (r.width < 20 || r.height < 5) return null
       return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }
     })
-    if (位) { await 页.mouse.click(位.x, 位.y); await 睡(1200) }
+    if (位) { await 拟人点击(页, 位.x, 位.y); await 睡(1200) }
     for (let i = 0; i < 8; i++) {
       if (await 有编辑器()) return { 开了: true, 第几轮: 轮 }
       await 睡(800)
@@ -367,7 +388,7 @@ async function 发评论(页, 话) {
   })
   if (旧) return { ok: false, 说明: '评论框里已经有草稿（' + 旧.slice(0, 20) + '），保留原样没动' }
 
-  await 页.mouse.click(位.x, 位.y)
+  await 拟人点击(页, 位.x, 位.y)
   await 睡(400)
   if (!发会话) 发会话 = await 页.createCDPSession()
   // 多行照私信那条的教训：整串 \n 丢进去会「塞进去但发不出去」，所以按段塞。
@@ -402,7 +423,7 @@ async function 发评论(页, 话) {
   }
   if (!钮) return { ok: false, 发出: false, 说明: '找不到评论的发送键（jfGCpJo0 没出现）—— 没敢乱点，字留在框里' }
 
-  await 页.mouse.click(钮.x, 钮.y)
+  await 拟人点击(页, 钮.x, 钮.y)
 
   const 要 = String(话).replace(/\s+/g, ' ').trim()
   const 查 = () => 页.evaluate((t) => {
@@ -449,7 +470,7 @@ async function 发评论(页, 话) {
           const r = 候[候.length - 1].getBoundingClientRect()
           return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }
         })
-        if (钮2) { 补按次数++; await 页.mouse.click(钮2.x, 钮2.y); await 睡(1500) }
+        if (钮2) { 补按次数++; await 拟人点击(页, 钮2.x, 钮2.y); await 睡(1500) }
       }
     }
     验 = 成了 ? { 要: false } : await 要人验证(页)
@@ -533,7 +554,7 @@ async function 删评论(页, 话) {
     return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }
   })
   if (!更多) return { ok: false, 删了: false, 说明: '这条评论上没有 ··· 入口（可能不是自己的评论）' }
-  await 页.mouse.click(更多.x, 更多.y)
+  await 拟人点击(页, 更多.x, 更多.y)
   await 睡(1500)
 
   // ③ 菜单里点「删除」
@@ -547,7 +568,7 @@ async function 删评论(页, 话) {
     return { x: Math.round(候选[0].r.x + 候选[0].r.width / 2), y: Math.round(候选[0].r.y + 候选[0].r.height / 2) }
   })
   if (!删) return { ok: false, 删了: false, 说明: '··· 点开了但没有「删除」这一项（不是自己的评论？）' }
-  await 页.mouse.click(删.x, 删.y)
+  await 拟人点击(页, 删.x, 删.y)
   await 睡(1200)
 
   // 可能要再确认一次
@@ -561,7 +582,7 @@ async function 删评论(页, 话) {
     候选.sort((a, b) => Math.abs(a.r.y - innerHeight / 2) - Math.abs(b.r.y - innerHeight / 2))
     return { x: Math.round(候选[0].r.x + 候选[0].r.width / 2), y: Math.round(候选[0].r.y + 候选[0].r.height / 2) }
   })
-  if (确认) { await 页.mouse.click(确认.x, 确认.y); await 睡(1200) }
+  if (确认) { await 拟人点击(页, 确认.x, 确认.y); await 睡(1200) }
 
   // ④ 回读：这句从列表里消失了才算删掉
   let 没了 = false
@@ -595,7 +616,7 @@ async function 发视频弹幕(页, 话) {
   })
   if (!位) return { ok: false, 说明: '这个页面没有弹幕输入框（推荐流/作品页才有；直播间走 --直播弹幕）' }
 
-  await 页.mouse.click(位.x, 位.y)
+  await 拟人点击(页, 位.x, 位.y)
   await 睡(400)
   if (!发会话) 发会话 = await 页.createCDPSession()
   await 发会话.send('Input.insertText', { text: String(话).replace(/\n/g, ' ') })
@@ -622,7 +643,7 @@ async function 发视频弹幕(页, 话) {
     const r = 钮们[0].r
     return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }
   })
-  if (钮) await 页.mouse.click(钮.x, 钮.y)
+  if (钮) await 拟人点击(页, 钮.x, 钮.y)
   else await 页.keyboard.press('Enter')
   await 睡(1200)
   // 点了之后字还在框里 = 那一下没落到按钮上。允许**再点一次**（框里还有字说明没发出去，
@@ -758,7 +779,7 @@ async function 点互动(页, 哪个, 想开) {
         break
       }
       记.请求体 = ''; 记.回执 = null
-      await 页.mouse.click(位.x, 位.y)
+      await 拟人点击(页, 位.x, 位.y)
       for (let i = 0; i < 10 && !记.回执; i++) await 睡(700)
 
       if (!记.回执) {
@@ -922,7 +943,7 @@ async function 点关注(页, 想关注) {
     if (已 === 想关注 && 已) return { ok: true, 之前: 前.文字, 说明: '本来就关注着，没动' }
     if (!想关注 && !已) return { ok: true, 之前: 前.文字, 说明: '本来就没关注，没动' }
 
-    await 页.mouse.click(前.x, 前.y)
+    await 拟人点击(页, 前.x, 前.y)
     // 取关可能弹「不再关注？」确认框
     await 睡(1200)
     const 确认 = await 页.evaluate(() => {
@@ -934,7 +955,7 @@ async function 点关注(页, 想关注) {
       const r = 候[0].r
       return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }
     })
-    if (确认) { await 页.mouse.click(确认.x, 确认.y); await 睡(1200) }
+    if (确认) { await 拟人点击(页, 确认.x, 确认.y); await 睡(1200) }
 
     for (let i = 0; i < 12 && !记.回执; i++) await 睡(700)
     const 后 = await 读按钮()
@@ -1011,7 +1032,7 @@ async function 发直播弹幕(页, 话) {
     状 = await 读直播(页)
   }
   if (!状.有输入框) return { ok: false, 说明: '直播间没有弹幕输入框（没登录/未开播/改版）' }
-  await 页.mouse.click(状.输入框位.x, 状.输入框位.y)
+  await 拟人点击(页, 状.输入框位.x, 状.输入框位.y)
   await 睡(400)
   if (!发会话) 发会话 = await 页.createCDPSession()
   await 发会话.send('Input.insertText', { text: String(话).replace(/\n/g, ' ') })
