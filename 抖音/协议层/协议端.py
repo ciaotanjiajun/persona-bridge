@@ -531,6 +531,15 @@ class 协议端(OneBot端):
                       "mark_msg_as_read"):
             return {"status": "ok", "retcode": 0, "data": None}
 
+        if action in ("delete_msg", "recall_msg"):
+            # 2026-11-26 实测：抖音**网页版私信没有撤回入口** ——
+            # 自己发的消息上悬停不出「更多」、右键也没有菜单、整页找不到一个「撤回」文字节点。
+            # 撤回只能手机端长按。所以这里如实拒绝，不让上游以为撤回成功。
+            return {"status": "failed", "retcode": 1500,
+                    "message": "抖音私信撤回不了：网页版没有撤回入口（悬停/右键都出不来，"
+                               "实测整页没有「撤回」控件），只能用手机端长按撤回。",
+                    "data": None}
+
         if action == "can_send_image":
             return {"status": "ok", "retcode": 0, "data": {"yes": False}}
         if action == "can_send_record":
