@@ -183,11 +183,14 @@ class 协议端(OneBot端):
         self._昵称路径 = os.path.join(self._运行目录, "私信昵称.json")
         self._消息路径 = os.path.join(self._运行目录, "私信消息.json")
         self._群名路径 = os.path.join(self._运行目录, "群名.json")
+        self._群成员路径 = os.path.join(self._运行目录, "群成员.json")
         self._游标 = _读json(self._游标路径, {})       # conv_id → 已投到的毫秒
         self._昵称 = _读json(self._昵称路径, {})
         self._消息 = _读json(self._消息路径, {})       # message_id → {conv, uid, 文字, at}
         self._名片 = 名片.读名片(账号目录)             # uid → {昵称, sec_uid}（名片.py 刷的）
         self._名片时刻 = 0.0
+        self._群成员 = _读json(self._群成员路径, {})     # 群号 → {uid: sec_uid}（从群名册里来）
+        self._群成员时刻 = 0.0
         self._发送超时 = max(30.0, float(配置.get("发送超时秒") or 120))
         self.cookie = self._拼cookie()
         self.自己 = {"uin": self.uin, "昵称": ""}
@@ -347,6 +350,92 @@ class 协议端(OneBot端):
             return "", 怎么 + "；一个群都没认出来"
         名字们 = "、".join(str(x.get("昵称") or "") for x in 群行[:5])
         return "", 怎么 + "（%s），分不清哪个是这个群" % 名字们
+
+    def _群成员表(self, 群, 最短间隔=600.0):
+        """群号 → `{uid: sec_uid}`。**群名册**只在会话包里，跟着私信轮询一起下来。
+
+        为什么要它：要在群里 @ 回一个人，页面上要的是**他在群里叫什么名字**，
+        而我们手上只有 uid。以前这条路是断的（uid 和昵称之间隔着 sec_uid，
+        sec_uid 只有浏览器里才有）。2026-11-26 发现群的会话 blob 里带一份成员名册
+        （私信.成员们），`uid → sec_uid` 就有了，剩下的 `sec_uid → 昵称` 走 名片.查名片。
+        名册只覆盖**活跃的十几个**（实测 152 人的群只列 12 个），不在里面的就 @ 不出来。
+        """
+        群 = str(群 or "")
+        缓存 = self._群成员.get(群) or {}
+        现在 = time.time()
+        if 缓存 and 现在 - self._群成员时刻 < 最短间隔:
+            return 缓存
+        try:
+            # 跟轮询抢同一个口，偶尔会慢一拍：给足 20 秒，失败就用上次那份（不阻断发送）
+            答 = 私信.会话们(self.cookie, 超时=20)
+        except Exception as e:                               # noqa: BLE001
+            日志控制.打("常规", "群成员名册没刷新（%s）—— 先用上次那份" % e)
+            return 缓存
+        表 = {}
+        for 会话 in (答 or {}).get("会话们") or []:
+            if int(会话.get("类型") or 0) == 私信.私聊类型:
+                continue
+            if str(会话.get("对端uid") or "") != 群:
+                continue
+            for 人 in 会话.get("成员们") or []:
+                if 人.get("uid") and 人.get("sec_uid"):
+                    表[str(人["uid"])] = str(人["sec_uid"])
+        if 表:
+            self._群成员[群] = 表
+            self._群成员时刻 = 现在
+            _写json(self._群成员路径, self._群成员)
+        return 表 or 缓存
+
+    def _群里的名(self, 群, uid):
+        """uid → 这个人在**群里**叫什么。三档，都拿不到就回空（调用方退回纯文字 @）。
+
+        ① 名片表 / 手填的私信昵称（同一个人发过私信就有）
+        ② 群名册里的 sec_uid → 名片.查名片（profile/other）→ 昵称，顺手记进名片表
+        """
+        uid = str(uid or "")
+        名 = self._昵称查(uid)
+        if 名:
+            return 名
+        sec = self._群成员表(群).get(uid) or ""
+        if not sec:
+            return ""
+        try:
+            卡 = 名片.查名片(self.cookie, sec)
+        except Exception as e:                               # noqa: BLE001
+            日志控制.打("常规", "查群成员名片没成（uid %s）：%s" % (uid, e))
+            return ""
+        名 = str((卡 or {}).get("昵称") or "")
+        if 名:
+            self._昵称[uid] = 名
+            self._名片[uid] = {"昵称": 名, "sec_uid": sec}
+            try:
+                _写json(self._昵称路径, self._昵称)
+            except Exception:                                # noqa: BLE001
+                pass
+        return 名
+
+    def _拆提到(self, 原话):
+        """OneBot 的 message 段里挑出 at 段：`([uid…], 纯文字)`。
+
+        QQ 那边 @ 是 `{"type":"at","data":{"qq":"123"}}`，抖音这边没有 at 段 ——
+        名字得从 uid 换出来，再在浏览器里**真 @ 一下**（见 浏览器桥.mjs 的 --at）。
+        `qq` 是数字或 "all"；"all"（@全体）抖音这边没有，忽略。
+        """
+        提 = []
+        文 = []
+        段们 = 原话 if isinstance(原话, list) else []
+        for 段 in 段们:
+            if not isinstance(段, dict):
+                continue
+            if 段.get("type") == "at":
+                到 = str((段.get("data") or {}).get("qq") or "").strip()
+                if 到 and 到.isdigit():
+                    提.append(到)
+                continue
+            文.append(私信.段们转纯文本([段]))
+        if 段们:
+            return 提, "".join(文)
+        return [], (原话 if isinstance(原话, str) else "")
 
     def _码(self, 类别):
         """桥的失败类别 → OneBot 的 retcode。让机器人那边一眼看出「该换登录态还是该重试」。"""
@@ -623,7 +712,10 @@ class 协议端(OneBot端):
             # 所以群聊改成「真发，但判据要看回执」：回读只管页面，回执才管服务端。
             群 = str(params.get("group_id") or params.get("群") or params.get("群号") or "")
             原话 = params.get("message")
-            文字 = 原话 if isinstance(原话, str) else 私信.段们转纯文本(原话)
+            # 群里的 @ 是真 @：at 段里的 uid 先换成「他在群里叫什么」，再让浏览器点出来。
+            # 换不出来（名册里没有、也没发过私信）就不假装 —— 退回纯文字「@uid」不体面，
+            # 那就干脆不 @，把这件事写回 data 里。
+            提们, 文字 = self._拆提到(原话)
             文字 = 文字 or str(params.get("text") or "")
             if not str(文字 or "").strip():
                 raise ValueError("没给要发的内容（message 或 text）")
@@ -635,8 +727,18 @@ class 协议端(OneBot端):
                         "message": "认不出这个群在页面上叫什么（%s）。"
                                    "先跑一次 发送.py --列 看看群名，或者群里多聊两句再试。" % 怎么,
                         "data": None}
+            提到们, 提不到 = [], []
+            if 提们:
+                self.重读名片()
+                for uid in 提们:
+                    叫 = self._群里的名(群, uid)
+                    (提到们 if 叫 else 提不到).append(叫 or uid)
+                if 提到们:
+                    日志控制.打("常规", "群里要 @：%s" % "、".join(提到们))
+                if 提不到:
+                    日志控制.打("常规", "这几个 @ 不出来（群里没有名字）：%s" % "、".join(提不到))
             try:
-                答 = 发送.发(self.账号目录, 名, str(文字), 超时=self._发送超时)
+                答 = 发送.发(self.账号目录, 名, str(文字), 提到=提到们, 超时=self._发送超时)
             except 发送.桥失败 as e:
                 日志控制.打("错误", "发群没成（%s）：%s" % (e.类别, e))
                 return {"status": "failed", "retcode": self._码(e.类别),
@@ -660,6 +762,8 @@ class 协议端(OneBot端):
             return {"status": "ok", "retcode": 0,
                     "data": {"message_id": 键, "群": 群, "群名": 名, "按": 怎么,
                              "回执": 码,
+                             "提到": 答.get("提到") or None,
+                             "提不到": 提不到 or None,
                              "回读": 答.get("回读"),
                              "我发的条数": [答.get("我发的之前"), 答.get("我发的之后")]}}
 
