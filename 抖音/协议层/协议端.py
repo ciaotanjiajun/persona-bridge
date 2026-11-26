@@ -594,6 +594,21 @@ class 协议端(OneBot端):
                     "data": {"作品id": 答.get("作品id"), "回读": 答.get("回读"),
                              "列表条数": 答.get("列表条数"), "说明": 答.get("说明")}}
 
+        if action in ("douyin_delete_comment", "douyin_comment_delete"):
+            文字 = params.get("text") or params.get("message") or params.get("文字") or ""
+            文字 = 文字 if isinstance(文字, str) else 私信.段们转纯文本(文字)
+            if not str(文字).strip():
+                raise ValueError("没给要删的那句话（text / message / 文字）")
+            try:
+                答 = 刷视频.删评论(self.账号目录, str(文字),
+                                 作品=str(params.get("video_id") or params.get("作品") or ""),
+                                 超时=self._发送超时)
+            except 刷视频.桥失败 as e:
+                return self._刷失败(e)
+            return {"status": "ok", "retcode": 0,
+                    "data": {"作品id": 答.get("作品id"), "删了": 答.get("删了"),
+                             "滚了几轮": 答.get("滚了几轮"), "说明": 答.get("说明")}}
+
         if action in ("douyin_danmaku", "douyin_video_danmaku"):
             文字 = params.get("text") or params.get("message") or params.get("文字") or ""
             文字 = 文字 if isinstance(文字, str) else 私信.段们转纯文本(文字)

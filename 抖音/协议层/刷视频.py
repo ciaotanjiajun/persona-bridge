@@ -195,6 +195,18 @@ def 评论(账号目录, 文字, 作品="", **kw):
     raise 桥失败(答.get("说明") or "没发出去", 类别=桥失败.没发出去, 原=答)
 
 
+def 删评论(账号目录, 文字, 作品="", **kw):
+    """删掉自己发的一条评论（按文字找）。回读：这句从列表里消失才算删掉了。
+
+    删评论要先把列表**滚到那一条**（抖音按热度排，刚发的 0 赞评论在很后面），
+    所以它比发还慢；滚不到就如实说「滚了 N 屏也没找到」。
+    """
+    答 = 桥(账号目录, "--删评论", 文字=文字, 作品=作品, **kw)
+    if 答.get("ok") and 答.get("删了"):
+        return 答
+    raise 桥失败(答.get("说明") or "没删掉", 类别=桥失败.没发出去, 原=答)
+
+
 def 弹幕(账号目录, 文字, 作品="", **kw):
     """发一条视频弹幕。回读不到时如实标「结果不明」。"""
     答 = 桥(账号目录, "--弹幕", 文字=文字, 作品=作品, **kw)
@@ -288,6 +300,7 @@ def main():
     g.add_argument("--看", action="store_true", help="看推荐流当前这条")
     g.add_argument("--下一条", action="store_true", help="往下翻")
     g.add_argument("--评论", action="store_true", help="发一条公开评论")
+    g.add_argument("--删评论", action="store_true", help="删掉自己发的一条评论（按文字找）")
     g.add_argument("--弹幕", action="store_true", help="发一条视频弹幕")
     g.add_argument("--直播间们", action="store_true", help="列出直播首页的房间")
     g.add_argument("--直播弹幕", action="store_true", help="进直播间发一条弹幕")
@@ -327,6 +340,9 @@ def main():
         elif o.评论:
             答 = 评论(目录, o.文字, 作品=o.作品, **kw)
             print("评论：%s（回读 %s，输入框剩余 %s）" % (答.get("说明"), 答.get("回读"), 答.get("输入框剩余")))
+        elif o.删评论:
+            答 = 删评论(目录, o.文字, 作品=o.作品, **kw)
+            print("删评论：%s（滚了 %s 屏）" % (答.get("说明"), 答.get("滚了几轮")))
         elif o.弹幕:
             答 = 弹幕(目录, o.文字, 作品=o.作品, **kw)
             print("弹幕：%s（回读 %s）" % (答.get("说明"), 答.get("回读")))

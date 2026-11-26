@@ -70,6 +70,7 @@ const 有头 = 有('--有头')
 const 模式 = 有('--看') ? '看'
   : 有('--下一条') ? '下一条'
     : 有('--自动刷') ? '自动刷'
+      : 有('--删评论') ? '删评论'
       : 有('--评论') ? '评论'
         : 有('--弹幕') ? '弹幕'
           : 有('--直播间们') ? '直播间们'
@@ -83,10 +84,10 @@ const 睡 = (ms) => new Promise((r) => setTimeout(r, ms))
 
 if (!资料目录) { 说({ ok: false, 说明: '缺 --profile（浏览器资料目录）' }); process.exit() }
 if (!模式) {
-  说({ ok: false, 说明: '缺模式：--看 / --下一条 / --自动刷 / --评论 / --弹幕 / --直播间们 / --直播弹幕' })
+  说({ ok: false, 说明: '缺模式：--看 / --下一条 / --自动刷 / --评论 / --删评论 / --弹幕 / --直播间们 / --直播弹幕' })
   process.exit()
 }
-if ((模式 === '评论' || 模式 === '弹幕' || 模式 === '直播弹幕') && !String(文字 || '').trim()) {
+if ((模式 === '评论' || 模式 === '弹幕' || 模式 === '删评论' || 模式 === '直播弹幕') && !String(文字 || '').trim()) {
   说({ ok: false, 说明: '缺 --文字（要说的话）' }); process.exit()
 }
 if (模式 === '直播弹幕' && !/^\d{4,30}$/.test(房间)) {
@@ -370,6 +371,7 @@ async function 发评论(页, 话) {
      编辑器空了 + 列表里出现了这句 = 发了。等不到就如实说没发出去（不重按发送键）。
      无头窗口没人能验，直接如实报，不白等三分钟。 */
   let 等验证秒 = 0
+  let 补按次数 = 0
   if (验.要 && 有头) {
     for (let i = 0; i < 180; i++) {
       await 睡(1000)
@@ -378,7 +380,19 @@ async function 发评论(页, 话) {
       成了 = (状.在列表里 || 状.在页面里) && 状.编辑器剩 === 0
       if (成了) break
       const 还 = await 要人验证(页)
-      if (!还.要 && i > 3 && 状.编辑器剩 === 0) { 成了 = true; break }
+      if (!还.要 && 状.编辑器剩 === 0) { 成了 = true; break }
+      // 验完了但抖音只解除拦截、没自动补发（字还在框里）→ 再按一次发送键。
+      // 只在「验证确实消失了」之后按，而且最多按两次，不刷屏。
+      if (!还.要 && 状.编辑器剩 > 0 && 补按次数 < 2) {
+        const 钮2 = await 页.evaluate(() => {
+          const 候 = [...document.querySelectorAll('.comment-input-inner-container .jfGCpJo0')]
+            .filter((e) => { const r = e.getBoundingClientRect(); return r.width > 8 && r.height > 8 })
+          if (!候.length) return null
+          const r = 候[候.length - 1].getBoundingClientRect()
+          return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }
+        })
+        if (钮2) { 补按次数++; await 页.mouse.click(钮2.x, 钮2.y); await 睡(1500) }
+      }
     }
     验 = 成了 ? { 要: false } : await 要人验证(页)
   }
@@ -391,6 +405,114 @@ async function 发评论(页, 话) {
           + (有头 ? '；等 ' + 等验证秒 + ' 秒没见到验证完成' : '；得用 --有头 开个窗口让人验一次')
         : (状.编辑器剩 > 0 ? '字还在框里，没发出去' : '输入框空了但列表没回读到 —— 结果不明，没有再点'),
   }
+}
+
+/**
+ * 删掉自己发的一条评论（按**文字**找，不按 id —— 抖音的评论 id 前端不给我们稳定的那一份）。
+ *
+ * 为什么单独一个动作：评论是公开的，发错了要能收回来。这条路跟「发」一样脆：
+ * 列表按热度排，自己刚发的那条（0 赞）常常在后面，得先**滚到它**才谈得上删。
+ * 删除入口是每行右边那个 `···`（`div.d1ZggioA` / `[data-e2e="video-comment-more"]`），
+ * 点开才有「删除」。
+ *
+ * @returns {ok, 删了, 滚了几轮, 说明}
+ */
+async function 删评论(页, 话) {
+  const 要 = String(话).replace(/\s+/g, ' ').trim()
+  const 有这行 = () => 页.evaluate((t) =>
+    [...document.querySelectorAll('[data-e2e="comment-item"]')]
+      .some((e) => String(e.innerText || '').includes(t)), 要)
+
+  // ① 等评论区先长出来（首屏只有 5 条，得等它渲染），再滚到它（最多 60 屏）
+  for (let i = 0; i < 20; i++) {
+    const 条 = await 页.evaluate(() => document.querySelectorAll('[data-e2e="comment-item"]').length)
+    if (条 >= 3) break
+    await 睡(1000)
+  }
+  let 轮 = 0
+  for (; 轮 < 60; 轮++) {
+    if (await 有这行()) break
+    // 滚轮必须落在**评论区里**才滚得动评论；落在视频上就是滚整页（会一路滚到底然后什么也不发生）
+    const 区 = await 页.evaluate(() => {
+      const 列 = document.querySelector('[data-e2e="comment-list"]')
+      const r = 列 ? 列.getBoundingClientRect() : null
+      if (!r || r.width < 50) return null
+      return { x: Math.round(r.x + Math.min(200, r.width / 2)), y: Math.round(Math.min(innerHeight - 60, Math.max(60, r.y + 40))) }
+    })
+    await 页.mouse.move(区 ? 区.x : 400, 区 ? 区.y : 800)
+    await 页.mouse.wheel({ deltaY: 1200 })
+    await 睡(1400)
+  }
+  if (!(await 有这行())) {
+    return { ok: false, 删了: false, 滚了几轮: 轮,
+      说明: '评论列表里滚了 ' + 轮 + ' 屏也没找到这句（可能已经删了，或不在这个作品的评论区）' }
+  }
+
+  // ② 把它滚到视口中间，悬停，点行右边那个 ···
+  await 页.evaluate((t) => {
+    const 行 = [...document.querySelectorAll('[data-e2e="comment-item"]')]
+      .find((e) => String(e.innerText || '').includes(t))
+    if (行) { 行.setAttribute('data-我行', '1'); 行.scrollIntoView({ block: 'center' }) }
+  }, 要)
+  await 睡(1000)
+  const 位 = await 页.evaluate(() => {
+    const 行 = document.querySelector('[data-我行="1"]')
+    if (!行) return null
+    const r = 行.getBoundingClientRect()
+    return { x: Math.round(r.right - 30), y: Math.round(r.top + 15) }
+  })
+  if (!位) return { ok: false, 删了: false, 说明: '这条评论在列表里又找不到了（页面重渲染）' }
+  await 页.mouse.move(位.x, 位.y)
+  await 睡(1200)
+
+  const 更多 = await 页.evaluate(() => {
+    const 行 = document.querySelector('[data-我行="1"]')
+    const 候选 = [...行.querySelectorAll('[data-e2e="video-comment-more"], .d1ZggioA')]
+      .filter((e) => { const r = e.getBoundingClientRect(); return r.width > 4 && r.height > 4 })
+    if (!候选.length) return null
+    候选[候选.length - 1].setAttribute('data-我更多', '1')
+    const r = 候选[候选.length - 1].getBoundingClientRect()
+    return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }
+  })
+  if (!更多) return { ok: false, 删了: false, 说明: '这条评论上没有 ··· 入口（可能不是自己的评论）' }
+  await 页.mouse.click(更多.x, 更多.y)
+  await 睡(1500)
+
+  // ③ 菜单里点「删除」
+  const 删 = await 页.evaluate(() => {
+    const 候选 = [...document.querySelectorAll('div,span,li,button')]
+      .filter((e) => !e.childElementCount && /^(删除|删除评论)$/.test(String(e.textContent || '').trim()))
+      .map((e) => ({ e, r: e.getBoundingClientRect() }))
+      .filter((x) => x.r.width > 8 && x.r.height > 8)
+    if (!候选.length) return null
+    候选[0].e.setAttribute('data-我删', '1')
+    return { x: Math.round(候选[0].r.x + 候选[0].r.width / 2), y: Math.round(候选[0].r.y + 候选[0].r.height / 2) }
+  })
+  if (!删) return { ok: false, 删了: false, 说明: '··· 点开了但没有「删除」这一项（不是自己的评论？）' }
+  await 页.mouse.click(删.x, 删.y)
+  await 睡(1200)
+
+  // 可能要再确认一次
+  const 确认 = await 页.evaluate(() => {
+    const 候选 = [...document.querySelectorAll('button,div,span')]
+      .filter((e) => /^(确定|确认|删除)$/.test(String(e.textContent || '').trim()))
+      .map((e) => ({ e, r: e.getBoundingClientRect() }))
+      .filter((x) => x.r.width > 20 && x.r.width < 200 && x.r.height > 15)
+    if (!候选.length) return null
+    // 确认框里的按钮一般在页面正中偏下；挑离屏幕中心最近的那个
+    候选.sort((a, b) => Math.abs(a.r.y - innerHeight / 2) - Math.abs(b.r.y - innerHeight / 2))
+    return { x: Math.round(候选[0].r.x + 候选[0].r.width / 2), y: Math.round(候选[0].r.y + 候选[0].r.height / 2) }
+  })
+  if (确认) { await 页.mouse.click(确认.x, 确认.y); await 睡(1200) }
+
+  // ④ 回读：这句从列表里消失了才算删掉
+  let 没了 = false
+  for (let i = 0; i < 10 && !没了; i++) {
+    await 睡(1000)
+    没了 = !(await 有这行())
+  }
+  return { ok: 没了, 删了: 没了, 滚了几轮: 轮,
+    说明: 没了 ? '评论列表里已经没有这句了（删掉了）' : '点了删除但列表里还看得见 —— 结果不明，去页面看一眼' }
 }
 
 /* ------------------------------------------------------------------ 弹幕 */
@@ -670,6 +792,14 @@ try {
   await 页.goto('https://www.douyin.com/video/' + 目标id, { waitUntil: 'domcontentloaded', timeout: 60000 })
   await 等就绪(页, 20)
   await 睡(3500)
+
+  if (模式 === '删评论') {
+    const 答 = await 删评论(页, 文字)
+    if (截图) { try { await 页.screenshot({ path: 截图 }) } catch { /* */ } }
+    await 收尾()
+    说({ ...答, 模式, 浏览器: 用哪个浏览器, 作品id: 目标id, 文字 })
+    process.exit()
+  }
 
   if (模式 === '评论') {
     const 答 = await 发评论(页, 文字)
