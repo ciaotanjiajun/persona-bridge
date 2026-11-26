@@ -195,15 +195,30 @@ class 协议端(OneBot端):
             self._索引脏 = False
 
     def 扫一轮(self, session_type=1):
-        """拉一次会话列表，把有新消息的会话捞出来投递。返回投递了几条。"""
+        """拉一次会话列表，把有新消息的会话捞出来投递。返回投递了几条。
+
+        **只对「有未读」的会话去拉消息**（2026-11-26 改）。
+        以前是每个会话每轮都拉一遍：6 个会话 × 每 10 秒 = 每分钟 40 多次请求，
+        B 站当场给你 -509（请求过于频繁），TLS 层也开始丢连接 —— 日志里那一片
+        `轮询出错：handshake operation timed out / Connection reset` 就是这么来的，
+        一天 1200 多次。会话列表本身只要 1 次请求，撑得住。
+
+        代价：**手机上看过的那条，未读会被清掉**。所以留个兜底 —— 每
+        `兜底全拉轮数` 轮，把记得住游标的会话无条件拉一次，漏不掉。
+        """
         会话们 = 私信.会话列表(self.cookie, session_type)
         投了 = 0
+        self._轮序 = int(getattr(self, "_轮序", 0) or 0) + 1
+        兜底 = (self._轮序 % max(1, int(getattr(self, "兜底全拉轮数", 6) or 6)) == 0)
         for 会话 in 会话们:
             talker = str(会话.get("talker_id") or "")
             if not talker:
                 continue
             未读 = int(会话.get("unread_count") or 0)
             上一轮 = int(self._游标.get(talker) or 0)
+            # 没未读就别去拉消息（省请求）；兜底那一轮例外，防止「在手机上看过了」被漏掉
+            if not 未读 and not (兜底 and 上一轮):
+                continue
             # 没未读、也没游标（第一次见这个会话）→ 只记游标种子，别把历史灌进机器人
             消息们, 数 = 私信.会话消息(self.cookie, talker, session_type,
                                        size=max(20, min(未读 or 20, 50)))
@@ -274,8 +289,12 @@ class 协议端(OneBot端):
                     self._停.wait(self.轮询秒)
             except Exception as e:                          # noqa: BLE001
                 self._种子 = True
-                日志控制.打("错误", "轮询出错：%s: %s" % (type(e).__name__, e))
-                self._停.wait(self.轮询秒)
+                # 网络/TLS 抖动（handshake timeout、connection reset…）别按原节拍硬刷：
+                # 硬刷只会让 B 站丢连接丢得更勤，稍微退一点，失败一次就慢一档。
+                self._退避 = min(max(self.轮询秒, self._退避) * 1.5, 60)
+                日志控制.打("错误", "轮询出错：%s: %s —— %.0f 秒后重试"
+                                    % (type(e).__name__, e, self._退避))
+                self._停.wait(self._退避)
 
     # ------------------------------------------------------------ 动作
     def _csrf(self):
