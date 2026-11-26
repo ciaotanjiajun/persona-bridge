@@ -67,6 +67,7 @@ import 日志控制        # noqa: E402
 import 私信            # noqa: E402
 import 登录            # noqa: E402
 import 发送            # noqa: E402   ← 发私信 / 读会话（无头浏览器那条路）
+import 刷视频          # noqa: E402   ← 推荐流 / 评论 / 弹幕（另一条无头浏览器路）
 import 名片            # noqa: E402   ← uid → 昵称 + sec_uid
 from 服务端 import OneBot端, 动作服务   # noqa: E402
 
@@ -254,6 +255,13 @@ class 协议端(OneBot端):
                 发送.桥失败.起不来: 1501,      # node / puppeteer / 显示环境没齐
                 发送.桥失败.没发出去: 1500,    # 页面没认：可以重试
                 }.get(类别, 1500)
+
+    def _刷失败(self, e):
+        """刷视频/评论/弹幕那一路没成。跟发私信一样，把「要不要重试」带给上层。"""
+        日志控制.打("错误", "刷视频没成（%s）：%s" % (e.类别, e))
+        return {"status": "failed", "retcode": self._码(e.类别),
+                "message": "%s" % e,
+                "data": {"类别": e.类别, "可重试": e.值得重试}}
 
     def 心跳(self):
         while not self._停.wait(30):
@@ -527,6 +535,107 @@ class 协议端(OneBot端):
             return {"status": "ok", "retcode": 0, "data": {"yes": False}}
         if action == "can_send_record":
             return {"status": "ok", "retcode": 0, "data": {"yes": False}}
+
+        # -------------------------------------------------- 刷视频 / 评论 / 弹幕
+        # 这一族全是「开一次浏览器」的动作：慢（十几到几十秒）、要排队，所以一律显式叫，
+        # 不偷偷跑。每一格都带 `回读`：抖音的「发出去了」只有页面回读算数。
+        if action in ("douyin_watch", "douyin_watch_state"):
+            try:
+                作品, 答 = 刷视频.看(self.账号目录, 超时=self._发送超时)
+            except 刷视频.桥失败 as e:
+                return self._刷失败(e)
+            return {"status": "ok", "retcode": 0, "data": dict(作品, 浏览器=答.get("浏览器"))}
+
+        if action in ("douyin_watch_next", "douyin_next_video"):
+            次 = int(params.get("count") or params.get("次") or 1)
+            try:
+                表, 答 = 刷视频.下一条(self.账号目录, 次=次, 超时=self._发送超时)
+            except 刷视频.桥失败 as e:
+                return self._刷失败(e)
+            return {"status": "ok", "retcode": 0,
+                    "data": {"翻了": max(0, len(表) - 1), "看到的": 表,
+                             "浏览器": 答.get("浏览器")}}
+
+        if action in ("douyin_auto_watch", "douyin_watch_auto"):
+            条数 = int(params.get("count") or params.get("条数") or 5)
+            最短 = float(params.get("min_seconds") or params.get("最短秒") or 5)
+            最长 = float(params.get("max_seconds") or params.get("最长秒") or 20)
+            最短 = max(1.0, 最短)
+            最长 = max(最短, 最长)
+            # 每条最多停「最长秒」，翻页和落页面另算 15 秒；给足，但不无限等
+            预算 = int(120 + max(1, 条数) * (最长 + 20))
+            try:
+                走过 = 刷视频.自动刷(self.账号目录, 条数=条数, 最短秒=最短, 最长秒=最长)
+            except 刷视频.桥失败 as e:
+                return self._刷失败(e)
+            return {"status": "ok", "retcode": 0,
+                    "data": {"条数": len(走过), "预算秒": 预算, "记录": 走过}}
+
+        if action in ("douyin_comment", "douyin_public_comment"):
+            文字 = params.get("text") or params.get("message") or params.get("文字") or ""
+            文字 = 文字 if isinstance(文字, str) else 私信.段们转纯文本(文字)
+            if not str(文字).strip():
+                raise ValueError("没给要评论的话（text / message / 文字）")
+            作品 = str(params.get("video_id") or params.get("作品") or "")
+            有头 = bool(params.get("headful") or params.get("有头"))
+            try:
+                答 = 刷视频.评论(self.账号目录, str(文字), 作品=作品, 有头=有头,
+                                 超时=self._发送超时)
+            except 刷视频.桥失败 as e:
+                return self._刷失败(e)
+            if 答.get("要人验证"):
+                # 短信二次验证：人来做，不是重试能解决的事
+                # 1502 = 要人验证（短信/扫码）：既不是登录态没了（1401），也不是页面没认（1500），
+                # 重试一万次也没用 —— 得让一个人去抖音里验一次。
+                return {"status": "failed", "retcode": 1502,
+                        "message": 答.get("说明") or "抖音要二次验证",
+                        "data": {"要人验证": True, "作品id": 答.get("作品id")}}
+            return {"status": "ok", "retcode": 0,
+                    "data": {"作品id": 答.get("作品id"), "回读": 答.get("回读"),
+                             "列表条数": 答.get("列表条数"), "说明": 答.get("说明")}}
+
+        if action in ("douyin_danmaku", "douyin_video_danmaku"):
+            文字 = params.get("text") or params.get("message") or params.get("文字") or ""
+            文字 = 文字 if isinstance(文字, str) else 私信.段们转纯文本(文字)
+            if not str(文字).strip():
+                raise ValueError("没给弹幕内容（text / message / 文字）")
+            try:
+                答 = 刷视频.弹幕(self.账号目录, str(文字),
+                                 作品=str(params.get("video_id") or params.get("作品") or ""),
+                                 超时=self._发送超时)
+            except 刷视频.桥失败 as e:
+                return self._刷失败(e)
+            if not 答.get("ok"):
+                return {"status": "failed", "retcode": 1500,
+                        "message": 答.get("说明") or "弹幕结果不明",
+                        "data": {"回读": 答.get("回读"), "要人验证": 答.get("要人验证")}}
+            return {"status": "ok", "retcode": 0,
+                    "data": {"作品id": 答.get("作品id"), "回读": 答.get("回读")}}
+
+        if action in ("douyin_live_rooms", "douyin_live_list"):
+            try:
+                房们, _ = 刷视频.直播间们(self.账号目录, 超时=self._发送超时)
+            except 刷视频.桥失败 as e:
+                return self._刷失败(e)
+            return {"status": "ok", "retcode": 0, "data": {"个数": len(房们), "房间们": 房们}}
+
+        if action in ("douyin_live_danmaku", "douyin_live_comment"):
+            房间 = str(params.get("room_id") or params.get("房间") or "")
+            文字 = params.get("text") or params.get("message") or params.get("文字") or ""
+            文字 = 文字 if isinstance(文字, str) else 私信.段们转纯文本(文字)
+            if not str(文字).strip():
+                raise ValueError("没给弹幕内容（text / message / 文字）")
+            if not 房间:
+                raise ValueError("没给 room_id（直播间号，先用 douyin_live_rooms 拿）")
+            try:
+                答 = 刷视频.直播弹幕(self.账号目录, 房间, str(文字), 超时=self._发送超时)
+            except 刷视频.桥失败 as e:
+                return self._刷失败(e)
+            if not 答.get("ok"):
+                return {"status": "failed", "retcode": 1500,
+                        "message": 答.get("说明") or "直播弹幕结果不明", "data": None}
+            return {"status": "ok", "retcode": 0,
+                    "data": {"房间": 房间, "房主": 答.get("房主"), "回读": 答.get("回读")}}
 
         # -------------------------------------------------- 别装懂
         raise ValueError("抖音连接没实现动作 %s" % action)
