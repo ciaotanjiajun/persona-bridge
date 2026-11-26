@@ -103,6 +103,7 @@ const 睡 = (ms) => new Promise((r) => setTimeout(r, ms))
 let 用哪个浏览器 = ''
 let 浏览器 = null
 let 发会话 = null                   // 发消息用的 CDP 会话（Input.insertText 只在那儿）
+const 回执们 = []                   // 发送接口的响应（只读抄一份，见 挂回执监听）
 const 收尾 = async () => { try { if (浏览器) await 浏览器.close() } catch { /* 关不掉就算了 */ } }
 
 /** 一条消息在 DOM 里有三层 class 都含 messageMessageBox（outer/selectableRow/contentBox），
@@ -187,15 +188,34 @@ async function 列会话(页) {
       const 键 = Object.keys(n).find((k) => k.indexOf('__reactFiber$') === 0)
       let sec = ''
       let 未读 = 0
+      let 对端 = ''
+      let 字段表 = []
       if (键) {
         let f = n[键]
         let 深 = 0
         while (f && 深 < 14) {
           const p = f.memoizedProps
-          if (p && p.conversation && p.conversation.toParticipantSecUserId) {
-            sec = String(p.conversation.toParticipantSecUserId)
+          if (p && p.conversation && typeof p.conversation === 'object') {
             未读 = Number(p.conversation.unreadCount) || 0
-            break
+            if (p.conversation.toParticipantSecUserId) {
+              sec = String(p.conversation.toParticipantSecUserId)
+            }
+            // 群聊**没有 sec_uid**（群里不是「某一个人」），但 conversation 上带着
+            // 群号（跟私信接口给的对端 uid 是同一个）。不能瞎挑第一个：
+            // 13 位的 epoch 毫秒（1795667096099）排在前面，会把它当成群号。
+            // 所以取**最长**的那串数字 —— 抖音群号/uid 是 19 位，时间戳只有 13 位。
+            const 候选 = []
+            字段表 = Object.entries(p.conversation)
+              .filter(([, v]) => typeof v === 'string' || typeof v === 'number')
+              .slice(0, 30).map(([k, v]) => k + '=' + String(v).slice(0, 24))
+            for (const [k, v] of Object.entries(p.conversation)) {
+              if (typeof v !== 'string' && typeof v !== 'number') continue
+              const 文 = String(v)
+              if (/^\d{13,25}$/.test(文)) 候选.push(文)
+            }
+            候选.sort((a, b) => b.length - a.length)
+            if (候选.length) 对端 = 候选[0]
+            if (sec) break
           }
           f = f.return
           深++
@@ -221,7 +241,8 @@ async function 列会话(页) {
         盒 = 盒.parentElement
         层++
       }
-      出.push({ 昵称: 昵称.slice(0, 40), sec_uid: sec, 未读, 在视图, 归属,
+      出.push({ 昵称: 昵称.slice(0, 40), sec_uid: sec, 对端id: 对端, 未读, 在视图, 归属,
+        字段: 字段表,
         x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) })
     })
     return JSON.stringify(出)
@@ -300,7 +321,72 @@ async function 起浏览器() {
     }
   }
   await 页.goto('https://www.douyin.com/chat', { waitUntil: 'domcontentloaded', timeout: 60000 })
+  if (模式 === '发' || 模式 === '分享' || 模式 === '读') 挂回执监听(页)
   return 页
+}
+
+/** 发送回执：抖音「发出去了」有两层答案，页面回读只是第一层。
+ *
+ *  第二层是**服务端收下并分发**：2026-11-26 之前在一个号上实测，群里发完页面看得见、
+ *  服务端回执却是 7523（自己重新登录也看得见，群里别人没收到）。回读骗得过自己，
+ *  回执骗不过。所以这里只做一件只读的事：把发送接口的响应抄下来一起报，
+ *  抓不到就当没抓（绝不影响发）。
+ */
+function 挂回执监听(页) {
+  // 抖音私信/群聊的**发送走 WebSocket**（im 长连接），不是普通 HTTP 接口：
+  // 页面上「发出去了」只是本地渲染，服务端到底收没收，要看那条长连接的收发包。
+  // 用 CDP 的 Network 域抓 —— 它连 WS 帧也抓得到（puppeteer 的 page.on('response') 抓不到）。
+  // 只读抄一份，抓不到就当没抓到，绝不影响发。
+  (async () => {
+    try {
+      const 会 = await 页.createCDPSession()
+      await 会.send('Network.enable')
+      会.on('Network.webSocketFrameSent', (e) => {
+        const 文 = String((e.response && e.response.payloadData) || '')
+        if (/send|create/i.test(文) && 回执们.length < 30) {
+          回执们.push({ 接口: '[WS 发]', 码: '', 话: 文.slice(0, 240) })
+        }
+      })
+      会.on('Network.webSocketFrameReceived', (e) => {
+        const 文 = String((e.response && e.response.payloadData) || '')
+        if (/status_code|status_msg|conversation_short_id|"send"/i.test(文) && 回执们.length < 30) {
+          回执们.push({ 接口: '[WS 收]', 码: '', 话: 文.slice(0, 240) })
+        }
+      })
+      会.on('Network.responseReceived', async (e) => {
+        try {
+          const u = String((e.response && e.response.url) || '')
+          if (!/\/im\/|message\/send/i.test(u)) return
+          if (回执们.length >= 30) return
+          const 条 = { 接口: u.replace('https://www.douyin.com', '').slice(0, 110),
+                      码: String((e.response && e.response.status) || ''), 话: '' }
+          回执们.push(条)
+          // 真正的答案在**响应体**里：HTTP 200 只说明请求送到了，
+          // `status_code` 才是服务端到底收没收（群聊那边出过 7523）。
+          if (/message\/send/.test(u)) {
+            const 取 = async () => {
+              try {
+                const r = await 会.send('Network.getResponseBody', { requestId: e.requestId })
+                const 文 = String((r && (r.body || '')) || '')
+                if (!文) return
+                // 这个接口回的是 protobuf（不是 JSON），所以抄十六进制：
+                // 服务端判不收的时候码是 7523（varint 字节 E3 3A），能一眼比出来。
+                let 十六 = ''
+                try {
+                  const 缓 = r.base64Encoded ? Buffer.from(文, 'base64') : Buffer.from(文, 'binary')
+                  十六 = 缓.subarray(0, 64).toString('hex')
+                } catch { 十六 = '' }
+                条.话 = (十六 ? 'hex ' + 十六 + ' ' : '') + 文.slice(0, 120)
+              } catch { /* 还没到能取的时候就算了 */ }
+            }
+            await 睡(60)
+            await 取()
+            if (!条.话) { await 睡(700); await 取() }
+          }
+        } catch { /* 单条算了 */ }
+      })
+    } catch { /* 挂不上不影响发 */ }
+  })()
 }
 
 /**
@@ -448,7 +534,9 @@ try {
     const 表 = await 列会话(页)
     await 收尾()
     说({ ok: true, 模式: '列', 个数: 表.length, 浏览器: 用哪个浏览器,
-      会话们: 表.map((c) => ({ 昵称: c.昵称, sec_uid: c.sec_uid, 未读: c.未读, 在视图: c.在视图, 归属: c.归属 })) })
+      会话们: 表.map((c) => ({ 昵称: c.昵称, sec_uid: c.sec_uid, 对端id: c.对端id,
+                              未读: c.未读, 在视图: c.在视图, 归属: c.归属,
+                              字段: c.字段 || [] })) })
     process.exit()
   }
 
@@ -563,11 +651,14 @@ try {
   })
   const 回了 = 后数 > 前数
   const 成了 = 回了 && Number(箱里还剩) === 0
+  // 发送接口的回执往往比页面渲染晚一步；关浏览器前留一会儿，让它有机会被抓到。
+  if (模式 === '发') await 睡(1500)
   await 收尾()
   说({ ok: 成了, 模式: '发', 发出: 成了, 到: 开.人.昵称, sec_uid: 开.人.sec_uid, 靠: 开.靠,
     浏览器: 用哪个浏览器,
     长度: String(文字).length, 回读: 回了, 我发的之前: 前数, 我发的之后: 后数,
     输入框剩余: Number(箱里还剩),
+    回执们: 回执们,
     最新: 后[0] ? { 谁: 后[0].谁, 文字: String(后[0].文字 || '').slice(0, 40) } : null,
     说明: 成了 ? '回读到了这条（我发的条数 +1，输入框也空了）'
       : (!回了 ? '回读没在「我发的」里找到这条 —— 可能没发出去' : '正文发出去了但输入框没清空，去页面看一眼') })

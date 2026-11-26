@@ -250,9 +250,13 @@ def main():
         return 1
     if 模式 == "--列":
         for c in 答.get("会话们") or []:
+            # 群聊没有 sec_uid（群里不是「某一个人」），报的是那串群号
             print("%-20s %-12s %s%s" % (c.get("昵称"), c.get("未读") and ("未读 %d" % c["未读"]) or "",
-                                        c.get("sec_uid") or "（没读出 id）",
+                                        c.get("sec_uid") or (("群号 " + c["对端id"]) if c.get("对端id")
+                                                             else "（没读出 id）"),
                                         "" if c.get("在视图", True) else "  [屏外]"))
+            if c.get("字段") and os.environ.get("DY_DEBUG"):
+                print("      字段: %s" % "; ".join(c["字段"]))
     elif 模式 == "--读":
         for m in reversed(答.get("消息们") or []):
             # 谁发的靠气泡靠左靠右判（见 浏览器桥.mjs）；判不出来就写「未知」——
@@ -266,6 +270,13 @@ def main():
         print("发到「%s」：%s（我发的条数 %s → %s，回读 %s）"
               % (答.get("到"), "成了" if 答.get("发出") else "没成",
                  答.get("我发的之前"), 答.get("我发的之后"), 答.get("回读")))
+        # 回执是**第二层**答案：页面回读只说「我这儿看得见」，群聊那边出现过
+        # 「页面有、服务端 7523、群里别人没收到」。所以有就抄出来给人看。
+        回执 = 答.get("回执们") or []
+        if 回执:
+            print("这场发送的接口流水（%d 条，看有没有 im/message/send）：" % len(回执))
+            for 条 in 回执:
+                print("  %s → 码 %s %s" % (条.get("接口"), 条.get("码"), 条.get("话") or ""))
     return 0 if 答.get("ok") else 1
 
 
