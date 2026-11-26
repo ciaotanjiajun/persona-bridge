@@ -369,6 +369,15 @@ def 测发送路():
            "写成 页.keyboard.insertText 会一条都发不出去）")
         说("keyboard.press('Enter')" in 桥源,
            "发出去还是按真回车（Enter），不是自己拼一个「发送」按钮的 class")
+        # ⑤ 三个只有真发才会暴露的坑（2026-11-26 实测，全都栽过）。只读源码就能钉：
+        说("data-发用框" in 桥源 and "sort((a, b)" in 桥源,
+           "输入框取「最靠下、最宽」那个并打标 —— 页顶还有个搜索框也是 contenteditable，"
+           "按「第一个」取会把正文打进搜索框，Enter 变成搜索，一条都发不出去")
+        说("split('\\n')" in 桥源 and "keyboard.down('Shift')" in 桥源,
+           "多行要一段一段塞 + Shift+Enter 换行（整串带 \\n 丢给 insertText，按回车发不出去）")
+        说("for (let 轮 = 0; 轮 < 8" in 桥源,
+           "回读是轮询（最多 8 秒），不是固定等 2.6 秒 —— 等太短会报「没发出去」但其实发出去了，"
+           "机器人就会重发一遍")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
