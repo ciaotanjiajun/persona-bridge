@@ -85,7 +85,7 @@ def _开锁文件(账号目录):
         return None
 
 
-def 桥(账号目录, 模式, 文字="", 作品="", 房间="", 次=1, 条数=0,
+def 桥(账号目录, 模式, 文字="", 作品="", 房间="", 次=1, 条数=0, 用户="",
       最短秒=0, 最长秒=0, 有头=False, 超时=240, 截图=""):
     """调一次桥，返回它那格 JSON。这是唯一进出的地方。"""
     资料 = 资料目录(账号目录)
@@ -104,6 +104,8 @@ def 桥(账号目录, 模式, 文字="", 作品="", 房间="", 次=1, 条数=0,
         命令 += ["--文字", str(文字)]
     if 作品:
         命令 += ["--作品", str(作品)]
+    if 用户:
+        命令 += ["--用户", str(用户)]
     if 房间:
         命令 += ["--房间", str(房间)]
     if 次 and 次 != 1:
@@ -207,6 +209,41 @@ def 删评论(账号目录, 文字, 作品="", **kw):
     raise 桥失败(答.get("说明") or "没删掉", 类别=桥失败.没发出去, 原=答)
 
 
+def 点赞(账号目录, 开=True, 作品="", **kw):
+    """给作品点赞 / 取消赞。
+
+    判据是**接口回执**（`commit/item/digg` 的 `is_digg`），不是按钮颜色 ——
+    这个版式按钮的初值不可信（实测点完显示已赞，重开又是没赞）。
+    ⚠️ 网页端那颗按钮**只发 type=1**，所以「取消赞」在网页端是断的：
+    回的是 `ok: false` + 一句实话，不假装取消成功。
+    """
+    答 = 桥(账号目录, "--点赞" if 开 else "--取消赞", 作品=作品, **kw)
+    return 答
+
+
+def 收藏(账号目录, 开=True, 作品="", **kw):
+    """收藏 / 取消收藏（`aweme/collect` 的 action=1/0，这个是真能开关的）。"""
+    return 桥(账号目录, "--收藏" if 开 else "--取消收藏", 作品=作品, **kw)
+
+
+def 关注(账号目录, 开=True, 作品="", 用户="", **kw):
+    """关注 / 取关。判据 `commit/follow/user` 的 `follow_status`。
+
+    对象：`用户` 给 sec_uid 就用它；否则从 `作品`（或推荐流当前这条）找作者。
+    """
+    答 = 桥(账号目录, "--关注" if 开 else "--取关", 作品=作品, 用户=用户, **kw)
+    # 「接口回了但没落地」也是一种答案（抖音静默风控），交给上层如实报，不当异常抛
+    return 答
+
+
+def 评论们(账号目录, 作品="", **kw):
+    """读一条作品的评论（给机器人当「大家在说什么」的上下文）。"""
+    答 = 桥(账号目录, "--评论们", 作品=作品, **kw)
+    if not 答.get("ok"):
+        raise 桥失败(答.get("说明") or "评论读不到", 类别=桥失败.没登录, 原=答)
+    return 答.get("评论们") or [], 答
+
+
 def 弹幕(账号目录, 文字, 作品="", **kw):
     """发一条视频弹幕。回读不到时如实标「结果不明」。"""
     答 = 桥(账号目录, "--弹幕", 文字=文字, 作品=作品, **kw)
@@ -299,6 +336,13 @@ def main():
     g = a.add_mutually_exclusive_group(required=True)
     g.add_argument("--看", action="store_true", help="看推荐流当前这条")
     g.add_argument("--下一条", action="store_true", help="往下翻")
+    g.add_argument("--点赞", action="store_true", help="给作品点赞（回执 is_digg）")
+    g.add_argument("--取消赞", action="store_true", help="取消赞（网页端做不到，会如实报）")
+    g.add_argument("--收藏", action="store_true", help="收藏")
+    g.add_argument("--取消收藏", action="store_true", help="取消收藏")
+    g.add_argument("--关注", action="store_true", help="关注作者 / 指定用户")
+    g.add_argument("--取关", action="store_true", help="取关")
+    g.add_argument("--评论们", action="store_true", help="读一条作品的评论")
     g.add_argument("--评论", action="store_true", help="发一条公开评论")
     g.add_argument("--删评论", action="store_true", help="删掉自己发的一条评论（按文字找）")
     g.add_argument("--弹幕", action="store_true", help="发一条视频弹幕")
@@ -307,6 +351,7 @@ def main():
     g.add_argument("--自动刷", action="store_true", help="自动往下刷 N 条并记观看记录")
     a.add_argument("--文字", default="")
     a.add_argument("--作品", default="", help="作品 id（不给就用当前推荐流那条）")
+    a.add_argument("--用户", default="", help="用户 sec_uid（关注/取关 用；不给就从作品找作者）")
     a.add_argument("--房间", default="", help="直播间号")
     a.add_argument("--次", type=int, default=1, help="下一条翻几次")
     a.add_argument("--条数", type=int, default=10, help="自动刷几条")
@@ -337,6 +382,18 @@ def main():
                 print("%d. %s ｜ %ss ｜ %s ｜ id %s"
                       % (i, w.get("作者") or "?", w.get("时长"), (w.get("文案") or "")[:44],
                          w.get("作品id")))
+        elif o.点赞 or o.取消赞 or o.收藏 or o.取消收藏:
+            模 = ("--点赞" if o.点赞 else "--取消赞" if o.取消赞 else "--收藏" if o.收藏 else "--取消收藏")
+            答 = 桥(目录, 模, 作品=o.作品, **kw)
+            print("%s：%s" % (模.lstrip('-'), 答.get("说明")))
+        elif o.关注 or o.取关:
+            模 = "--关注" if o.关注 else "--取关"
+            答 = 关注(目录, 开=o.关注, 作品=o.作品, 用户=o.用户, **kw)
+            print("%s：%s（%s → %s）" % (模.lstrip('-'), 答.get("说明"), 答.get("之前"), 答.get("之后")))
+        elif o.评论们:
+            表, 答 = 评论们(目录, 作品=o.作品, **kw)
+            for i, 行 in enumerate(表):
+                print("%d. %s" % (i, 行[:90]))
         elif o.评论:
             答 = 评论(目录, o.文字, 作品=o.作品, **kw)
             print("评论：%s（回读 %s，输入框剩余 %s）" % (答.get("说明"), 答.get("回读"), 答.get("输入框剩余")))

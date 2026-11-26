@@ -63,11 +63,19 @@ const 次 = Math.max(1, Math.min(20, Number(取('--次', '1')) || 1))
 const 条数 = Math.max(1, Math.min(200, Number(取('--条数', '10')) || 10))
 const 最短秒 = Math.max(1, Number(取('--最短秒', '5')) || 5)
 const 最长秒 = Math.max(最短秒, Number(取('--最长秒', '20')) || 20)
+const 用户指定 = 取('--用户')
 const 截图 = 取('--截图')
 // --有头：开一个能看见的窗口。抖音有时要人对一次二次验证（短信/原设备扫码），
 // 无头窗口里没人能过，所以留这个口子；平时一律无头。
 const 有头 = 有('--有头')
 const 模式 = 有('--看') ? '看'
+  : 有('--点赞') ? '点赞'
+  : 有('--取消赞') ? '取消赞'
+  : 有('--收藏') ? '收藏'
+  : 有('--取消收藏') ? '取消收藏'
+  : 有('--关注') ? '关注'
+  : 有('--取关') ? '取关'
+  : 有('--评论们') ? '评论们'
   : 有('--下一条') ? '下一条'
     : 有('--自动刷') ? '自动刷'
       : 有('--删评论') ? '删评论'
@@ -84,7 +92,8 @@ const 睡 = (ms) => new Promise((r) => setTimeout(r, ms))
 
 if (!资料目录) { 说({ ok: false, 说明: '缺 --profile（浏览器资料目录）' }); process.exit() }
 if (!模式) {
-  说({ ok: false, 说明: '缺模式：--看 / --下一条 / --自动刷 / --评论 / --删评论 / --弹幕 / --直播间们 / --直播弹幕' })
+  说({ ok: false, 说明: '缺模式：--看 / --下一条 / --自动刷 / --点赞 / --取消赞 / --收藏 / --取消收藏 / '
+    + '--关注 / --取关 / --评论们 / --评论 / --删评论 / --弹幕 / --直播间们 / --直播弹幕' })
   process.exit()
 }
 if ((模式 === '评论' || 模式 === '弹幕' || 模式 === '删评论' || 模式 === '直播弹幕') && !String(文字 || '').trim()) {
@@ -615,6 +624,279 @@ async function 发视频弹幕(页, 话) {
   }
 }
 
+/* ------------------------------------------------------------------ 互动：赞 / 收藏 / 关注 */
+
+/**
+ * 抖音这几个按钮都自带**状态属性**，不用靠数数字判断（数会四舍五入成「1.5万」，看不出来）：
+ *   · 点赞 `[data-e2e="video-player-digg"]` + `data-e2e-state`
+ *     `video-player-no-digged` ⇄ `video-player-is-digged`
+ *   · 收藏 `[data-e2e="video-player-collect"]` + `data-e2e-state`
+ *     `video-player-no-collect` ⇄ `video-player-is-collect`
+ * 关注没有 e2e，只能看按钮上的字：`关注` ⇄ `已关注` / `互相关注`。
+ *
+ * ⚠️ 作品详情页（`/video/<id>`）右边是「推荐视频」，那两个按钮在那儿是**0 宽**（挂着但没画出来），
+ * 点它等于点了个寂寞。能点的是 `?modal_id=<id>` 那个版式（会跳到 /jingxuan?modal_id=…，
+ * 但它确实是**目标作品 + 右边一竖条互动按钮**），或者推荐流当前这条。
+ */
+async function 打开可互动(页, 作品id) {
+  if (/^\d{10,30}$/.test(String(作品id || ''))) {
+    await 页.goto('https://www.douyin.com/?modal_id=' + 作品id, { waitUntil: 'domcontentloaded', timeout: 60000 })
+  } else {
+    await 页.goto(推荐页, { waitUntil: 'domcontentloaded', timeout: 60000 })
+  }
+  await 等就绪(页, 20)
+  await 睡(3000)
+  // 到底停在哪个作品上：只认 data-e2e-vid（modal 那个版式也给）
+  const 卡 = await 页.evaluate(() => {
+    const c = document.querySelector('[data-e2e="feed-active-video"]')
+    return c ? String(c.getAttribute('data-e2e-vid') || '') : ''
+  })
+  return { 作品id: 卡, 和预期一致: !作品id || 卡 === String(作品id) }
+}
+
+/** 读赞/藏这两个按钮现在的状态（取可见的那个）。 */
+async function 读互动态(页) {
+  return 页.evaluate(() => {
+    const 挑 = (e2e) => {
+      const 们 = [...document.querySelectorAll(`[data-e2e="${e2e}"]`)]
+      const 见 = 们.find((e) => { const r = e.getBoundingClientRect(); return r.width > 4 && r.height > 4 })
+      return 见 ? { 态: 见.getAttribute('data-e2e-state') || '', 文字: String(见.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 12) } : null
+    }
+    return { 赞: 挑('video-player-digg'), 藏: 挑('video-player-collect') }
+  })
+}
+
+/**
+ * 点一下赞 / 收藏，然后用**接口回执**判断成没成。
+ *
+ * 为什么不能只看按钮上那个 `data-e2e-state`：这个版式的初值不一定对，
+ * 而两件事的「真相」来源还不一样（2026-11-26 真号实测）：
+ *
+ *   · 点赞 `POST /aweme/v1/web/commit/item/digg/`  体 `type=1` 赞 / `type=0` 取消
+ *     回执 `{"status_code":0,"is_digg":1}` ← 这是**结果状态**，认它。
+ *     ⚠️ 但网页端这个按钮**只会发 type=1**（连点三次都是 1，即便按钮已经显示已赞）——
+ *     所以**「取消赞」在网页端点不出来**。这一点如实报，不假装。
+ *   · 收藏 `POST /aweme/v1/web/aweme/collect/`  体 `action=1` 藏 / `action=0` 取消
+ *     回执只有 status_code，所以认**我们发出去的那个 action** + `data-e2e-state`
+ *     （实测这个是可以开关的：`no-collect` ⇄ `is-collected`）。
+ *
+ * 还有个小坑：**第一次点击经常只是「聚焦」，不发请求**（点赞收藏都这样）——
+ * 所以「等回执」等不到时要再点一次，不能当失败。
+ */
+async function 点互动(页, 哪个, 想开) {
+  const 是赞 = 哪个 === '赞'
+  const 按钮 = 是赞 ? 'video-player-digg' : 'video-player-collect'
+  const 接口 = 是赞 ? '/commit/item/digg/' : '/aweme/collect/'
+  const 想 = 想开 ? 1 : 0
+  const 记 = { 请求体: '', 回执: null }
+  const 看请求 = (req) => { if (req.url().includes(接口)) { 记.请求体 = req.postData() || ''; 记.回执 = null } }
+  const 看回执 = async (res) => { if (res.url().includes(接口)) { try { 记.回执 = await res.json() } catch { 记.回执 = { 解析失败: true } } } }
+  页.on('request', 看请求)
+  页.on('response', 看回执)
+
+  let 结果 = { ok: false, 说明: '没点到' }
+  try {
+    for (let 次 = 1; 次 <= 3; 次++) {
+      const 位 = await 页.evaluate((选) => {
+        const 见 = [...document.querySelectorAll(`[data-e2e="${选}"]`)]
+          .find((e) => { const r = e.getBoundingClientRect(); return r.width > 4 && r.height > 4 })
+        if (!见) return null
+        const r = 见.getBoundingClientRect()
+        return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2), 态: 见.getAttribute('data-e2e-state') || '' }
+      }, 按钮)
+      if (!位) {
+        结果 = { ok: false, 说明: '这个页面上没有可点的「' + 哪个 + '」按钮（作品详情页那边是 0 宽，要用 modal 或推荐流）' }
+        break
+      }
+      记.请求体 = ''; 记.回执 = null
+      await 页.mouse.click(位.x, 位.y)
+      for (let i = 0; i < 10 && !记.回执; i++) await 睡(700)
+
+      if (!记.回执) {
+        结果 = { ok: false, 第几次: 次, 说明: '第 ' + 次 + ' 次点击没发出请求（先点是聚焦），再点一次' }
+        await 睡(600)
+        continue
+      }
+      const 状态码 = 记账码(记.回执)
+      if (状态码 !== 0) {
+        结果 = { ok: false, 第几次: 次, 回执: 记.回执, 说明: '接口回了 status_code=' + 状态码 }
+        break
+      }
+      const 发了 = 是赞 ? /(?:^|&)type=(\d)/.exec(记.请求体) : /(?:^|&)action=(\d)/.exec(记.请求体)
+      const 发了值 = 发了 ? Number(发了[1]) : null
+      const 现在态 = await 页.evaluate((选) => {
+        const 见 = [...document.querySelectorAll(`[data-e2e="${选}"]`)]
+          .find((e) => { const r = e.getBoundingClientRect(); return r.width > 4 && r.height > 4 })
+        return 见 ? (见.getAttribute('data-e2e-state') || '') : ''
+      }, 按钮)
+
+      let 成了 = 是赞 ? Number(记.回执.is_digg) === 想 : 发了值 === 想
+      if (成了) {
+        // 接口说成了，再去自己的列表里看一眼（落地校验）
+        const 作品id = await 页.evaluate(() => {
+          const c = document.querySelector('[data-e2e="feed-active-video"]')
+          return c ? String(c.getAttribute('data-e2e-vid') || '') : ''
+        })
+        const 落地 = 作品id ? await 在列表里(页, 哪个, 作品id) : false
+        if (!落地) {
+          结果 = { ok: false, 第几次: 次, 发了: 发了值, 回执: 记.回执, 落地: false,
+            说明: '接口回了' + (是赞 ? ' is_digg=' + 记.回执.is_digg : ' status_code=0') + '，但「'
+              + (是赞 ? '喜欢' : '收藏') + '」列表里没有这条 —— 抖音收下请求但**没落地**（静默风控），不算成功' }
+          break
+        }
+      }
+      if (成了) {
+        结果 = { ok: true, 第几次: 次, 发了: 发了值, 状态: 现在态, 回执: 记.回执,
+          说明: (想 ? '已' : '已取消') + 哪个 + '（' + (是赞 ? '回执 is_digg=' + 记.回执.is_digg : '这次发的 action=' + 发了值 + '，status_code=0') + '）' }
+        break
+      }
+      结果 = {
+        ok: false, 第几次: 次, 发了: 发了值, 状态: 现在态, 回执: 记.回执,
+        说明: 是赞 && 想 === 0 && 发了值 === 1
+          ? '网页端**取消不了赞**：这个按钮只会发 type=1（连点也不切）。要去手机端或「喜欢」列表里取消。'
+          : '这次发的是 ' + (发了值 === null ? '未知动作' : 发了值) + '，不是想要的那个，再点一次',
+      }
+      if (是赞 && 想 === 0 && 发了值 === 1) break          // 取消赞这条路网页端就是断的，别白点
+      await 睡(1000)
+    }
+  } finally {
+    页.off('request', 看请求)
+    页.off('response', 看回执)
+  }
+  return 结果
+}
+
+/** 回执里的状态码：digg 和 collect 都是 status_code，兜底看 statusCode。 */
+function 记账码(回) {
+  const v = 回.status_code !== undefined ? 回.status_code : 回.statusCode
+  return v === undefined ? -1 : Number(v)
+}
+
+/**
+ * 落地校验：接口说成了不算成，**去自己的列表里看得见**才算。
+ *
+ * 2026-11-26 实测（这个号 + 网页端 + 自动化浏览器）：
+ *   点赞 → 回执 `is_digg=1`，可「喜欢」列表还是空的；
+ *   关注 → 回执 `follow_status=1`、按钮变「已关注」，但关注数没变、刷新又回「关注」。
+ * 也就是说抖音这边**收下请求但不落地**（静默风控）。所以「点赞/收藏/关注」的判据多一道：
+ * 去列表页里找这条作品/这个人。
+ */
+async function 在列表里(页, 哪个, 作品id) {
+  const 址 = 哪个 === '赞'
+    ? 'https://www.douyin.com/user/self?showTab=like'
+    : 'https://www.douyin.com/user/self?showTab=favorite_collection'
+  await 页.goto(址, { waitUntil: 'domcontentloaded', timeout: 60000 })
+  await 睡(8000)
+  for (let i = 0; i < 2; i++) { await 页.mouse.move(500, 600); await 页.mouse.wheel({ deltaY: 900 }); await 睡(1200) }
+  return 页.evaluate((id) => {
+    const 链 = [...document.querySelectorAll('a[href*="/video/"]')].map((a) => a.getAttribute('href') || '')
+    if (链.some((h) => h.includes(id))) return true
+    const 文 = String(document.body.innerText || '')
+    return 文.includes(id)
+  }, 作品id)
+}
+
+/**
+ * 关注 / 取关。
+ *
+ * 只认**用户主页**那颗 `button.semi-button`：
+ * 推荐流/作品页上那个字面写着「关注」的 128px 宽块其实是**左侧导航的「关注」Tab**
+ * （class `tab-follow`）—— 点它只会切页面，一条关注请求都不会发（2026-11-26 实测踩过）。
+ *
+ * 判据：`POST /aweme/v1/web/commit/follow/user/` 回 `{"follow_status":1}`（1 关注 / 0 取关）。
+ * 关注对象：给了 `--用户 <sec_uid>` 就用它；否则从 `--作品` 那条作品页里找出作者的 sec_uid。
+ */
+async function 点关注(页, 想关注) {
+  const 记 = { 回执: null }
+  const 看回执 = async (res) => {
+    if (!res.url().includes('/commit/follow/user/')) return
+    try { 记.回执 = await res.json() } catch { 记.回执 = { 解析失败: true } }
+  }
+  const 读按钮 = () => 页.evaluate(() => {
+    const 钮 = [...document.querySelectorAll('button.semi-button')]
+      .filter((e) => /^(关注|已关注|互相关注|回关)$/.test(String(e.textContent || '').trim()))
+      .map((e) => { const r = e.getBoundingClientRect(); return { e, r } })
+      .filter((x) => x.r.width > 30 && x.r.height > 12)
+    if (!钮.length) return null
+    const r = 钮[0].r
+    return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2), 文字: String(钮[0].e.textContent || '').trim() }
+  })
+
+  页.on('response', 看回执)
+  try {
+    /* 主页刚打开时按钮先渲染成「关注」，一会儿才按真实关注状态改成「已关注」——
+       读早了就会把「已经关注着」当成「没关注」（2026-11-26 实测踩过：
+       刚关注完立刻去取关，页面上读到的还是「关注」，于是「没动」，人还是被关注着）。
+       所以等文字**连续两次一样**才算稳定。 */
+    let 前 = await 读按钮()
+    for (let i = 0; i < 12; i++) {
+      await 睡(1000)
+      const 再 = await 读按钮()
+      if (再 && 前 && 再.文字 === 前.文字) { 前 = 再; break }
+      前 = 再 || 前
+    }
+    if (!前) return { ok: false, 说明: '页面上没有「关注」按钮（不在用户主页 / 没登录 / 改版）' }
+    const 已 = /^(已关注|互相关注|回关)$/.test(前.文字)
+    if (已 === 想关注 && 已) return { ok: true, 之前: 前.文字, 说明: '本来就关注着，没动' }
+    if (!想关注 && !已) return { ok: true, 之前: 前.文字, 说明: '本来就没关注，没动' }
+
+    await 页.mouse.click(前.x, 前.y)
+    // 取关可能弹「不再关注？」确认框
+    await 睡(1200)
+    const 确认 = await 页.evaluate(() => {
+      const 候 = [...document.querySelectorAll('button,div,span')]
+        .filter((e) => /^(取消关注|不再关注|确定|确认)$/.test(String(e.textContent || '').trim()))
+        .map((e) => ({ e, r: e.getBoundingClientRect() }))
+        .filter((x) => x.r.width > 20 && x.r.width < 200 && x.r.height > 12)
+      if (!候.length) return null
+      const r = 候[0].r
+      return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }
+    })
+    if (确认) { await 页.mouse.click(确认.x, 确认.y); await 睡(1200) }
+
+    for (let i = 0; i < 12 && !记.回执; i++) await 睡(700)
+    const 后 = await 读按钮()
+    const 后文字 = 后 ? 后.文字 : ''
+    if (!记.回执) return { ok: false, 之前: 前.文字, 之后: 后文字, 说明: '点了但没有 follow 接口回执（可能被浮层挡住），没重试' }
+    const 状态码 = 记账码(记.回执)
+    let 成了 = 状态码 === 0 && Number(记.回执.follow_status) === (想关注 ? 1 : 0)
+    let 落地 = null
+    if (成了) {
+      // 落地校验：刷新这一页再看按钮 —— 关注数/状态没变说明抖音没认
+      await 页.reload({ waitUntil: 'domcontentloaded', timeout: 60000 })
+      await 睡(10000)
+      const 刷后 = await 读按钮()
+      const 刷后文字 = 刷后 ? 刷后.文字 : ''
+      落地 = /^(已关注|互相关注|回关)$/.test(刷后文字) === 想关注
+      if (!落地) {
+        return { ok: false, 之前: 前.文字, 之后: 后文字, 刷新后: 刷后文字, 回执: 记.回执, 落地: false,
+          说明: '接口回了 follow_status=' + 记.回执.follow_status + '、按钮也变了，但**刷新后又回到「'
+            + 刷后文字 + '」** —— 抖音收下请求但没落地（静默风控），不算成功' }
+      }
+    }
+    return {
+      ok: 成了, 之前: 前.文字, 之后: 后文字, 刷新后: undefined, 回执: 记.回执, 落地,
+      说明: 成了
+        ? (想关注 ? '关注上了（follow_status=1，按钮变成「' + 后文字 + '」）' : '取关好了（follow_status=0，按钮变回「' + 后文字 + '」）')
+        : '接口回执不对（status_code=' + 状态码 + '，follow_status=' + (记.回执.follow_status) + '）',
+    }
+  } finally {
+    页.off('response', 看回执)
+  }
+}
+
+/** 从作品页里找出作者的 sec_uid（`a[href*="/user/MS4w…"]`，要排除 /user/self 那种）。 */
+async function 找作者sec(页) {
+  return 页.evaluate(() => {
+    const 见 = [...document.querySelectorAll('a[href]')].map((a) => a.getAttribute('href') || '')
+    for (const h of 见) {
+      const m = /\/user\/(MS4w[A-Za-z0-9_-]{20,})/.exec(h)
+      if (m) return m[1]
+    }
+    return ''
+  })
+}
+
 /* ------------------------------------------------------------------ 直播间 */
 
 async function 读直播(页) {
@@ -781,6 +1063,50 @@ try {
     process.exit()
   }
 
+  // ---------------------------------------------------------------- 赞 / 藏 / 关注
+  if (['点赞', '取消赞', '收藏', '取消收藏'].includes(模式)) {
+    const 落 = await 打开可互动(页, 作品指定)
+    if (作品指定 && !落.和预期一致) {
+      await 收尾()
+      说({ ok: false, 模式, 浏览器: 用哪个浏览器, 说明: '打开的不是指定作品（当前 ' + (落.作品id || '空') + '）',
+        想要: 作品指定 })
+      process.exit()
+    }
+    const 答 = await 点互动(页, 模式.endsWith('赞') ? '赞' : '藏', !模式.startsWith('取消'))
+    const 态 = await 读互动态(页)
+    if (截图) { try { await 页.screenshot({ path: 截图 }) } catch { /* */ } }
+    await 收尾()
+    说({ ...答, 模式, 浏览器: 用哪个浏览器, 作品id: 落.作品id, 现在: 态 })
+    process.exit()
+  }
+
+  if (模式 === '关注' || 模式 === '取关') {
+    // 关注只走「用户主页」：推荐流上那个写着「关注」的大块是左侧导航 Tab，点它没用。
+    let sec = 用户指定
+    let 落 = { 作品id: '' }
+    if (!sec) {
+      if (/^\d{10,30}$/.test(String(作品指定 || ''))) {
+        await 页.goto('https://www.douyin.com/video/' + 作品指定, { waitUntil: 'domcontentloaded', timeout: 60000 })
+      } else {
+        落 = await 打开可互动(页, '')
+      }
+      await 睡(4000)
+      sec = await 找作者sec(页)
+      if (!sec) {
+        await 收尾()
+        说({ ok: false, 模式, 说明: '找不到这条作品的作者 sec_uid —— 用 --用户 <sec_uid> 直接指定' })
+        process.exit()
+      }
+    }
+    await 页.goto('https://www.douyin.com/user/' + sec, { waitUntil: 'domcontentloaded', timeout: 60000 })
+    await 睡(6000)
+    const 答 = await 点关注(页, 模式 === '关注')
+    if (截图) { try { await 页.screenshot({ path: 截图 }) } catch { /* */ } }
+    await 收尾()
+    说({ ...答, 模式, 浏览器: 用哪个浏览器, 作品id: 落.作品id || '', sec_uid: sec })
+    process.exit()
+  }
+
   // 评论 / 弹幕都要先落到「作品页」—— 只有那一页评论列表和弹幕框同时齐整
   let 作品 = await 读推荐流(页)
   let 目标id = 作品指定 || 作品.作品id
@@ -792,6 +1118,35 @@ try {
   await 页.goto('https://www.douyin.com/video/' + 目标id, { waitUntil: 'domcontentloaded', timeout: 60000 })
   await 等就绪(页, 20)
   await 睡(3500)
+
+  if (模式 === '评论们') {
+    // 读评论列表：给机器人当「这条视频大家在说什么」的上下文。
+    // 抖音按热度排，首屏 5 条，滚几次能再多拿一些 —— 默认拿两屏就够，不贪。
+    for (let i = 0; i < 6; i++) {
+      const 条 = await 页.evaluate(() => document.querySelectorAll('[data-e2e="comment-item"]').length)
+      if (条 >= 3) break
+      await 睡(1000)
+    }
+    const 前 = await 读评论(页, 30)
+    if (前.length < 12) {
+      const 区 = await 页.evaluate(() => {
+        const 列 = document.querySelector('[data-e2e="comment-list"]')
+        const r = 列 ? 列.getBoundingClientRect() : null
+        if (!r) return null
+        return { x: Math.round(r.x + Math.min(200, r.width / 2)), y: Math.round(Math.min(innerHeight - 60, Math.max(60, r.y + 40))) }
+      })
+      if (区) {
+        for (let i = 0; i < 2; i++) { await 页.mouse.move(区.x, 区.y); await 页.mouse.wheel({ deltaY: 900 }); await 睡(1500) }
+      }
+    }
+    const 列表 = await 读评论(页, 30)
+    if (截图) { try { await 页.screenshot({ path: 截图 }) } catch { /* */ } }
+    await 收尾()
+    说({ ok: 列表.length > 0, 模式, 浏览器: 用哪个浏览器, 作品id: 目标id,
+      条数: 列表.length, 评论们: 列表,
+      说明: 列表.length ? '抖音按热度排，只给这一屏能读到的' : '评论列表没读到（没登录/关评论/改版）' })
+    process.exit()
+  }
 
   if (模式 === '删评论') {
     const 答 = await 删评论(页, 文字)
