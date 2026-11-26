@@ -41,6 +41,7 @@
  */
 
 import { createRequire } from 'node:module'
+import { readFileSync } from 'node:fs'
 
 import { 找浏览器, 启动选项 } from './找浏览器.mjs'
 
@@ -57,6 +58,8 @@ const 文字 = 取('--文字')
 const 模式 = 有('--列') ? '列' : (有('--读') ? '读' : (有('--发') ? '发' : ''))
 const 等列表秒 = Math.max(3, Number(取('--等列表', '25')) || 25)
 const 截图路径 = 取('--截图')
+// --cookie <json 文件>：账号信息.yaml 里那份已验有效的 cookie（由 发送.py 传）。
+const cookie文件 = 取('--cookie')
 
 const 说 = (o) => {
   console.log(JSON.stringify(o, null, 1))            // stdout 只有这一行：调用方按 JSON 解
@@ -270,6 +273,25 @@ async function 起浏览器() {
   const 页 = (await 浏览器.pages())[0] || await 浏览器.newPage()
   await 页.setUserAgent?.('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
     '(KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36')
+  // 每次起浏览器把登录态注一遍：sessionid 是会话 cookie，关窗就从库里消失
+  // （2026-11-26 实测两次）。不注的话这里看到的是「会话列表没画出来（没登录？）」。
+  if (cookie文件) {
+    let 原 = {}
+    try { 原 = JSON.parse(readFileSync(cookie文件, 'utf8')) } catch { 原 = {} }
+    const 要 = Object.entries(原).filter(([, v]) => v)
+    if (要.length) {
+      await 页.goto('https://www.douyin.com/', { waitUntil: 'domcontentloaded', timeout: 60000 })
+      const 到点 = Math.floor(Date.now() / 1000) + 30 * 86400
+      for (const [名, 值] of 要) {
+        for (const 域 of ['.douyin.com', 'www.douyin.com']) {
+          try {
+            await 浏览器.setCookie({ name: 名, value: String(值), domain: 域, path: '/',
+              secure: true, httpOnly: true, sameSite: 'Lax', expires: 到点 })
+          } catch { /* 单条失败不影响其它 */ }
+        }
+      }
+    }
+  }
   await 页.goto('https://www.douyin.com/chat', { waitUntil: 'domcontentloaded', timeout: 60000 })
   return 页
 }

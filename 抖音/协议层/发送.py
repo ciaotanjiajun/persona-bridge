@@ -38,7 +38,8 @@ for _p in (本层, os.path.join(连接根, "OneBot")):
         sys.path.insert(0, _p)
 
 import 层路径          # noqa: E402
-import 扫码登录        # noqa: E402   ← 找 node / 找 puppeteer 用它那一份，别抄第二份
+import 扫码登录
+import 浏览器登录态        # noqa: E402   ← 找 node / 找 puppeteer 用它那一份，别抄第二份
 
 脚本 = os.path.join(本层, "浏览器桥.mjs")
 
@@ -115,10 +116,19 @@ def 桥(账号目录, 模式, 到="", 文字="", 超时=180, 等列表秒=25, �
         命令 += ["--截图", 截图]
     环境 = dict(os.environ, DOUYIN_PUPPETEER=puppeteer)
 
+    # 登录态：私信也走同一份浏览器资料，同样「每次注一遍」（见 刷视频.py 里那段）。
+    cookie柄 = 浏览器登录态.cookie临时文件(账号目录)
+
     fcntl_柄 = _开锁文件(账号目录)
     开抢 = time.time()
     有了进程内锁 = _进程内锁.acquire(timeout=max(1, 超时))
     if not 有了进程内锁:
+        if cookie柄:
+            try:
+                cookie柄.close()
+                os.unlink(cookie柄.name)
+            except OSError:
+                pass
         raise 桥失败("这个号的浏览器正被本进程的另一件事用着，等了 %d 秒没等到" % 超时,
                    类别=桥失败.被占用)
     try:
@@ -132,12 +142,20 @@ def 桥(账号目录, 模式, 到="", 文字="", 超时=180, 等列表秒=25, �
                         raise 桥失败("这个号的浏览器资料正被另一个进程占着（扫码窗口？），"
                                    "等了 %d 秒没等到" % 超时, 类别=桥失败.被占用) from None
                     time.sleep(1)
+        if cookie柄:
+            命令 += ["--cookie", cookie柄.name]
         结果 = subprocess.run(命令, capture_output=True,
                             timeout=max(60, min(超时, 300) + 60), env=环境)
     except subprocess.TimeoutExpired:
         raise 桥失败("桥超时（%d 秒没回话）—— 页面卡住或被风控" % 超时,
                    类别=桥失败.没发出去) from None
     finally:
+        if cookie柄:
+            try:
+                cookie柄.close()
+                os.unlink(cookie柄.name)
+            except OSError:
+                pass
         if fcntl_柄:
             try:
                 fcntl.flock(fcntl_柄, fcntl.LOCK_UN)
