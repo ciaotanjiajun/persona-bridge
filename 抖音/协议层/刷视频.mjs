@@ -68,10 +68,15 @@ const 用户指定 = 取('--用户')
 const 截图 = 取('--截图')
 // --cookie <json 文件>：账号信息.yaml 里那份**已验证有效**的 cookie，由 刷视频.py 传进来。
 const cookie文件 = 取('--cookie')
+// --抽帧：把作品采样成几张画面（给模型看）。--张/--质量/--到 是它的旋钮。
+const 帧张数 = Math.max(2, Math.min(8, Number(取('--张', '4')) || 4))
+const 帧质量 = Math.max(40, Math.min(90, Number(取('--质量', '70')) || 70))
+const 帧目录 = 取('--到', '/tmp')
 // --有头：开一个能看见的窗口。抖音有时要人对一次二次验证（短信/原设备扫码），
 // 无头窗口里没人能过，所以留这个口子；平时一律无头。
 const 有头 = 有('--有头')
-const 模式 = 有('--看') ? '看'
+const 模式 = 有('--抽帧') ? '抽帧'
+  : 有('--看') ? '看'
   : 有('--点赞') ? '点赞'
   : 有('--取消赞') ? '取消赞'
   : 有('--收藏') ? '收藏'
@@ -125,6 +130,9 @@ if (!模式) {
 }
 if ((模式 === '评论' || 模式 === '弹幕' || 模式 === '删评论' || 模式 === '直播弹幕') && !String(文字 || '').trim()) {
   说({ ok: false, 说明: '缺 --文字（要说的话）' }); process.exit()
+}
+if (模式 === '抽帧' && !/^\d{10,30}$/.test(作品指定)) {
+  说({ ok: false, 说明: '缺 --作品（抽帧要指名道姓抽哪一条）' }); process.exit()
 }
 if (模式 === '直播弹幕' && !/^\d{4,30}$/.test(房间)) {
   说({ ok: false, 说明: '缺 --房间（直播间号，一串数字；先用 --直播间们 拿）' }); process.exit()
@@ -1112,6 +1120,74 @@ try {
   if (!就绪) {
     await 收尾()
     说({ ok: false, 说明: '推荐流没起来（没登录？被风控？页面改版？）—— 先跑一次 扫码登录.py 看看', 浏览器: 用哪个浏览器 })
+    process.exit()
+  }
+
+  // ---------------------------------------------------------------- 抽帧（看懂视频）
+  // 参考 LockyBee/dsh-douyin-agent 的做法：**采样真实画面**交给模型，不下载视频。
+  // 我们这边 `--看` 只能读到文案/作者/评论数，等于没看过 —— 这一支补上画面。
+  if (模式 === '抽帧') {
+    const 帧们 = []
+    const 出 = { ok: false, 作品id: 作品指定, 帧们 }
+    try {
+      if (!/^\d{10,30}$/.test(作品指定)) {
+        出.说明 = '缺 --作品（作品 id，一串数字）'
+      } else {
+        await 页.goto('https://www.douyin.com/?modal_id=' + 作品指定,
+          { waitUntil: 'domcontentloaded', timeout: 60000 })
+        await 睡(7000)
+        const 基本 = await 页.evaluate(() => {
+          const v = [...document.querySelectorAll('video')]
+            .filter((x) => x.getBoundingClientRect().width > 200)
+            .sort((a, b) => b.getBoundingClientRect().width - a.getBoundingClientRect().width)[0]
+          const 数 = (s) => { const e = document.querySelector(s); return e ? String(e.innerText || '').replace(/\s+/g, ' ').trim() : '' }
+          if (!v) return null
+          const r = v.getBoundingClientRect()
+          return { 时长: Number(v.duration || 0), 宽: Math.round(r.width), 高: Math.round(r.height),
+            x: Math.round(r.x), y: Math.round(r.y),
+            作者: 数('[data-e2e="video-player-nickname"]') || 数('[data-e2e="feed-video-nickname"]'),
+            文案: 数('[data-e2e="video-desc"]').slice(0, 300) }
+        })
+        if (!基本) throw new Error('页面上没有可截的视频元素（图文/直播/广告位？）')
+        出.作者 = 基本.作者
+        出.文案 = 基本.文案
+        出.时长 = Math.round(基本.时长)
+        if (!(基本.时长 >= 1)) throw new Error('读不到视频时长（' + 基本.时长 + '）')
+        // 裁掉右侧按钮列和底部文案条，只留画面
+        const 边 = { x: 基本.x, y: 基本.y,
+          width: Math.max(80, 基本.宽 - 90), height: Math.max(80, 基本.高 - 110) }
+        出.裁剪 = 边
+        for (let i = 0; i < 帧张数; i++) {
+          const 秒 = Math.round(基本.时长 * (0.08 + 0.84 * (i / Math.max(1, 帧张数 - 1))) * 10) / 10
+          await 页.evaluate(async (t) => {
+            const v = [...document.querySelectorAll('video')]
+              .filter((x) => x.getBoundingClientRect().width > 200)
+              .sort((a, b) => b.getBoundingClientRect().width - a.getBoundingClientRect().width)[0]
+            if (!v) return
+            v.pause()
+            await new Promise((r) => {
+              let 完 = false
+              const 收 = () => { if (!完) { 完 = true; r() } }
+              v.addEventListener('seeked', 收, { once: true })
+              v.currentTime = t
+              setTimeout(收, 2500)                 // 有的流 seek 很慢，别死等
+            })
+            await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+          }, 秒)
+          await 睡(350)
+          const 路 = 帧目录 + '/抖音帧_' + 作品指定 + '_' + (i + 1) + '.jpg'
+          await 页.screenshot({ path: 路, type: 'jpeg', quality: 帧质量, clip: 边 })
+          帧们.push({ 路, 秒, 宽: 边.width, 高: 边.height })
+        }
+        出.ok = 帧们.length > 0
+        出.说明 = '抽了 ' + 帧们.length + ' 帧'
+      }
+    } catch (e) {
+      出.说明 = String(e && e.message || e).slice(0, 200)
+    }
+    if (截图) { try { await 页.screenshot({ path: 截图 }) } catch { /* */ } }
+    await 收尾()
+    说({ ...出, 模式, 浏览器: 用哪个浏览器 })
     process.exit()
   }
 

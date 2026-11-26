@@ -87,7 +87,8 @@ def _开锁文件(账号目录):
 
 
 def 桥(账号目录, 模式, 文字="", 作品="", 房间="", 次=1, 条数=0, 用户="",
-      最短秒=0, 最长秒=0, 有头=False, 超时=240, 截图=""):
+      最短秒=0, 最长秒=0, 有头=False, 超时=240, 截图="",
+      张=0, 质量=0, 到=""):
     """调一次桥，返回它那格 JSON。这是唯一进出的地方。"""
     资料 = 资料目录(账号目录)
     if not os.path.isdir(资料):
@@ -119,6 +120,12 @@ def 桥(账号目录, 模式, 文字="", 作品="", 房间="", 次=1, 条数=0, 
         命令 += ["--最长秒", str(float(最长秒))]
     if 有头:
         命令 += ["--有头"]
+    if 张:
+        命令 += ["--张", str(int(张))]
+    if 质量:
+        命令 += ["--质量", str(int(质量))]
+    if 到:
+        命令 += ["--到", str(到)]
     if 截图:
         命令 += ["--截图", 截图]
     环境 = dict(os.environ, DOUYIN_PUPPETEER=puppeteer)
@@ -228,6 +235,20 @@ def 删评论(账号目录, 文字, 作品="", **kw):
     if 答.get("ok") and 答.get("删了"):
         return 答
     raise 桥失败(答.get("说明") or "没删掉", 类别=桥失败.没发出去, 原=答)
+
+
+def 抽帧(账号目录, 作品="", 张=4, 质量=70, 到="/tmp", **kw):
+    """把作品采样成几张画面（JPEG），给视觉模型看。
+
+    参考 LockyBee/dsh-douyin-agent：**采样真实画面**，不下载视频、不读音轨。
+    返回 {ok, 作者, 文案, 时长, 帧们:[{路, 秒, 宽, 高}]}。
+    """
+    if not str(作品 or "").strip():
+        raise 桥失败("抽帧要给作品 id：一条视频抽哪一条，不能猜")
+    答 = 桥(账号目录, "--抽帧", 作品=作品, 张=张, 质量=质量, 到=到, **kw)
+    if not 答.get("ok"):
+        raise 桥失败(答.get("说明") or "抽帧没成", 类别=桥失败.没发出去, 原=答)
+    return 答
 
 
 def 点赞(账号目录, 开=True, 作品="", **kw):
@@ -357,6 +378,10 @@ def main():
     g = a.add_mutually_exclusive_group(required=True)
     g.add_argument("--看", action="store_true", help="看推荐流当前这条")
     g.add_argument("--下一条", action="store_true", help="往下翻")
+    g.add_argument("--抽帧", action="store_true", help="把作品采样成几张画面（给模型看）")
+    a.add_argument("--张", type=int, default=4, help="抽几帧（2-8）")
+    a.add_argument("--质量", type=int, default=70, help="JPEG 质量（40-90）")
+    a.add_argument("--到", default="/tmp", help="帧存到哪个目录")
     g.add_argument("--点赞", action="store_true", help="给作品点赞（回执 is_digg）")
     g.add_argument("--取消赞", action="store_true", help="取消赞（网页端做不到，会如实报）")
     g.add_argument("--收藏", action="store_true", help="收藏")
@@ -403,6 +428,13 @@ def main():
                 print("%d. %s ｜ %ss ｜ %s ｜ id %s"
                       % (i, w.get("作者") or "?", w.get("时长"), (w.get("文案") or "")[:44],
                          w.get("作品id")))
+        elif o.抽帧:
+            答 = 抽帧(目录, 作品=o.作品, 张=o.张, 质量=o.质量, 到=o.到, **kw)
+            print("抽了 %d 帧 ｜ %s ｜ %s ｜ 时长 %ss"
+                  % (len(答.get("帧们") or []), 答.get("作者") or "?",
+                     (答.get("文案") or "")[:40], 答.get("时长")))
+            for f in 答.get("帧们") or []:
+                print("  %ss  %s" % (f.get("秒"), f.get("路")))
         elif o.点赞 or o.取消赞 or o.收藏 or o.取消收藏:
             模 = ("--点赞" if o.点赞 else "--取消赞" if o.取消赞 else "--收藏" if o.收藏 else "--取消收藏")
             答 = 桥(目录, 模, 作品=o.作品, **kw)

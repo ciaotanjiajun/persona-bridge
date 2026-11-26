@@ -88,7 +88,7 @@ def _开锁文件(账号目录):
         return None
 
 
-def 桥(账号目录, 模式, 到="", 文字="", 超时=180, 等列表秒=25, 截图=""):
+def 桥(账号目录, 模式, 到="", 文字="", 作品="", 超时=180, 等列表秒=25, 截图=""):
     """调一次桥，返回它那格 JSON。**这是唯一进出的地方。**
 
     排队逻辑：先拿进程内锁（同一进程里两个线程），再拿文件锁（跨进程），
@@ -107,11 +107,13 @@ def 桥(账号目录, 模式, 到="", 文字="", 超时=180, 等列表秒=25, �
                    类别=桥失败.起不来)
 
     命令 = [node, 脚本, "--profile", 资料, "--等列表", str(int(等列表秒))]
-    命令.append({"--列": "--列", "--读": "--读", "--发": "--发"}[模式])
+    命令.append({"--列": "--列", "--读": "--读", "--发": "--发", "--分享": "--分享"}[模式])
     if 到:
         命令 += ["--到", str(到)]
     if 文字:
         命令 += ["--文字", str(文字)]
+    if 作品:
+        命令 += ["--作品", str(作品)]
     if 截图:
         命令 += ["--截图", 截图]
     环境 = dict(os.environ, DOUYIN_PUPPETEER=puppeteer)
@@ -225,8 +227,10 @@ def main():
     g.add_argument("--列", action="store_true", help="列出会话（昵称 + sec_uid）")
     g.add_argument("--读", action="store_true", help="读某个会话的消息")
     g.add_argument("--发", action="store_true", help="给某个人发一条")
+    g.add_argument("--分享", action="store_true", help="把一条作品当卡片分享给某个会话（要 --作品 + --到）")
     a.add_argument("--到", default="", help="sec_uid（首选）或唯一昵称")
     a.add_argument("--文字", default="", help="要发的话")
+    a.add_argument("--作品", default="", help="作品 id（--分享 用）")
     a.add_argument("--截图", default="", help="把页面截成 PNG（排查用）")
     a.add_argument("--超时", type=int, default=180)
     o = a.parse_args()
@@ -235,9 +239,12 @@ def main():
     if not 目录:
         print("找不到账号目录：连接/账号/抖音/%s/账号信息.yaml" % o.账号)
         return 2
-    模式 = "--列" if o.列 else ("--读" if o.读 else "--发")
+    模式 = "--列" if o.列 else ("--读" if o.读 else ("--分享" if o.分享 else "--发"))
+    if 模式 == "--分享" and not o.作品:
+        print("--分享 要给 --作品 <作品 id>")
+        return 2
     try:
-        答 = 桥(目录, 模式, 到=o.到, 文字=o.文字, 超时=o.超时, 截图=o.截图)
+        答 = 桥(目录, 模式, 到=o.到, 文字=o.文字, 作品=o.作品, 超时=o.超时, 截图=o.截图)
     except 桥失败 as e:
         print("没成（%s）：%s" % (e.类别, e))
         return 1
@@ -252,6 +259,9 @@ def main():
             # 抖音的「我们已互相关注…」这类系统提示既不在左也不在右，以前显示成一个「?」
             名 = {"me": "我", "them": "他"}.get(m.get("谁"), "未知")
             print("%s：%s" % (名, m.get("文字")))
+    elif 模式 == "--分享":
+        print("分享到「%s」：%s\n面板提示：%s" % (答.get("发到") or o.到, 答.get("说明"),
+                                          (答.get("面板提示") or {}).get("命中") or "（没有明确提示）"))
     else:
         print("发到「%s」：%s（我发的条数 %s → %s，回读 %s）"
               % (答.get("到"), "成了" if 答.get("发出") else "没成",

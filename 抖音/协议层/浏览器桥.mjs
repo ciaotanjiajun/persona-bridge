@@ -55,9 +55,13 @@ const 有 = (k) => argv.includes(k)
 const 资料目录 = 取('--profile')
 const 到 = 取('--到')
 const 文字 = 取('--文字')
-const 模式 = 有('--列') ? '列' : (有('--读') ? '读' : (有('--发') ? '发' : ''))
+const 模式 = 有('--列') ? '列'
+  : 有('--读') ? '读'
+    : 有('--发') ? '发'
+      : 有('--分享') ? '分享' : ''
 const 等列表秒 = Math.max(3, Number(取('--等列表', '25')) || 25)
 const 截图路径 = 取('--截图')
+const 作品 = 取('--作品')
 // --cookie <json 文件>：账号信息.yaml 里那份已验有效的 cookie（由 发送.py 传）。
 const cookie文件 = 取('--cookie')
 
@@ -69,6 +73,9 @@ const 说 = (o) => {
 if (!资料目录) { 说({ ok: false, 说明: '缺 --profile（浏览器资料目录）' }); process.exit() }
 if (!模式) { 说({ ok: false, 说明: '缺模式：--列 / --读 / --发 三选一' }); process.exit() }
 if (模式 !== '列' && !到) { 说({ ok: false, 说明: '缺 --到（sec_uid 或唯一昵称）' }); process.exit() }
+if (模式 === '分享' && !/^\d{10,30}$/.test(作品)) {
+  说({ ok: false, 说明: '缺 --作品（作品 id，一串数字；分享要指名道姓发哪一条）' }); process.exit()
+}
 if (模式 === '发' && !String(文字 || '').trim()) {
   说({ ok: false, 说明: '缺 --文字（要发的话）' }); process.exit()
 }
@@ -296,6 +303,75 @@ async function 起浏览器() {
   return 页
 }
 
+/**
+ * 把一条作品**当卡片**发给某个私信会话（2026-11-26 探到的路）。
+ *
+ * 抖音电脑版的分享面板里就有一段「分享给朋友」：列出最近的私信会话，
+ * **每一行后面跟着一颗「分享」按钮**（`DIV.otFjqQEX` 那一行，文字形如「漓凪 分享」）。
+ * 点它 = 用抖音自己的分享链路把作品卡片发出去，收件人在私信里看到的是**作品卡片**
+ * 而不是一串链接 —— 这正是 LockyBee/dsh-douyin-agent 说的「通过官方面板发送作品卡片」。
+ *
+ * 为什么不自己拼卡片消息发：抖音私信发卡片要走 app 侧的消息类型，网页没有对应入口；
+ * 而面板这条路本来就是给人用的，点一下就是官方行为，不需要伪造任何东西。
+ *
+ * 判据：点完读面板文字有没有出现「已发送/分享成功」；再回私信里核对最新一条
+ * 是不是卡片（由调用方用 --读 去核，这里只回面板说了什么）。
+ */
+async function 分享作品(页, 作品id, 目标) {
+  await 页.goto('https://www.douyin.com/?modal_id=' + 作品id, { waitUntil: 'domcontentloaded', timeout: 60000 })
+  await 睡(8000)
+  const 钮 = await 页.evaluate(() => {
+    const 见 = [...document.querySelectorAll('[data-e2e="video-player-share"]')]
+      .find((e) => { const r = e.getBoundingClientRect(); return r.width > 4 && r.height > 4 })
+    if (!见) return null
+    const r = 见.getBoundingClientRect()
+    return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }
+  })
+  if (!钮) return { ok: false, 说明: '这条作品上没有「分享」按钮（可能是图文/直播/广告位）' }
+  await 页.mouse.move(钮.x, 钮.y, { steps: 6 })
+  await 睡(300)
+  await 页.mouse.click(钮.x, 钮.y)
+  await 睡(4000)
+
+  const 行们 = await 页.evaluate((昵称) => {
+    const 出 = []
+    for (const e of document.querySelectorAll('div')) {
+      const t = String(e.innerText || '').replace(/\s+/g, ' ').trim()
+      if (!t.includes('分享') || t.length > 40) continue
+      if (昵称 && !t.includes(昵称)) continue
+      const 分享钮 = [...e.querySelectorAll('*')].find((x) => String(x.innerText || '').trim() === '分享')
+      if (!分享钮) continue
+      const r = (分享钮 || e).getBoundingClientRect()
+      if (r.width < 4 || r.height < 4) continue
+      出.push({ 行文: t, x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) })
+    }
+    // 去掉重复（外层容器也会命中），只留坐标不同的
+    const 见 = []
+    for (const x of 出) if (!见.some((y) => Math.abs(y.x - x.x) < 4 && Math.abs(y.y - x.y) < 4)) 见.push(x)
+    return 见
+  }, 目标)
+
+  if (!行们.length) {
+    return { ok: false, 说明: '分享面板里没有「' + 目标 + '」这一行（面板只列最近的私信会话；先跟他聊过一句才会出现）',
+      面板: await 页.evaluate(() => String(document.body.innerText || '').replace(/\s+/g, ' ').slice(0, 200)) }
+  }
+  const 目标行 = 行们[0]
+  await 页.mouse.move(目标行.x, 目标行.y, { steps: 5 })
+  await 睡(250)
+  await 页.mouse.click(目标行.x, 目标行.y)
+  await 睡(3500)
+
+  const 提示 = await 页.evaluate(() => {
+    const 文 = String(document.body.innerText || '')
+    const 命中 = ['已发送', '发送成功', '分享成功', '已分享', '操作频繁', '失败'].filter((k) => 文.includes(k))
+    return { 命中, 片段: 文.replace(/\s+/g, ' ').slice(0, 240) }
+  })
+  await 页.keyboard.press('Escape')
+  await 睡(600)
+  return { ok: true, 发到: 目标行.行文, 面板提示: 提示,
+    说明: '点了「' + 目标 + '」那一行的分享（面板回：' + (提示.命中.join('/') || '没有明确提示，要靠私信里核对') + '）' }
+}
+
 /** 点开一个会话。只在「sec_uid 对得上」或「昵称唯一」时才点 —— 重名一律不猜。 */
 async function 打开会话(页, 目标) {
   const 表 = await 列会话(页)
@@ -348,6 +424,15 @@ async function 打开会话(页, 目标) {
 
 try {
   const 页 = await 起浏览器()
+
+  if (模式 === '分享') {
+    const 答 = await 分享作品(页, 作品, 到)
+    if (截图路径) { try { await 页.screenshot({ path: 截图路径 }) } catch { /* */ } }
+    await 收尾()
+    说({ ...答, 模式, 浏览器: 用哪个浏览器, 作品, 到 })
+    process.exit()
+  }
+
   const 个数 = await 等列表(页, 等列表秒)
   if (截图路径) { try { await 页.screenshot({ path: 截图路径 }) } catch { /* 截图只是为了排查 */ } }
 

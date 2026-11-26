@@ -603,6 +603,48 @@ class 协议端(OneBot端):
                     "data": {"作品id": 答.get("作品id"), "回读": 答.get("回读"),
                              "列表条数": 答.get("列表条数"), "说明": 答.get("说明")}}
 
+        if action in ("douyin_frames", "douyin_screenshot", "douyin_storyboard"):
+            # 把作品采样成几张画面（JPEG）交给上层视觉模型 —— 「看懂视频」的那一半。
+            # 参考 LockyBee/dsh-douyin-agent：采样真实画面，不下载视频、不读音轨。
+            作品 = str(params.get("video_id") or params.get("作品") or "")
+            if not 作品:
+                raise ValueError("没给 video_id（要抽哪条作品的画面）")
+            张 = int(params.get("count") or params.get("张") or 4)
+            张 = max(2, min(8, 张))
+            质量 = int(params.get("quality") or params.get("质量") or 70)
+            到 = str(params.get("dir") or params.get("到") or "/tmp")
+            try:
+                答 = 刷视频.抽帧(self.账号目录, 作品=作品, 张=张, 质量=质量, 到=到,
+                                 超时=self._发送超时)
+            except 刷视频.桥失败 as e:
+                return self._刷失败(e)
+            return {"status": "ok", "retcode": 0,
+                    "data": {"作品id": 答.get("作品id"), "作者": 答.get("作者"),
+                             "文案": 答.get("文案"), "时长": 答.get("时长"),
+                             "帧们": 答.get("帧们"), "说明": 答.get("说明")}}
+
+        if action in ("douyin_share_video", "douyin_share"):
+            # 把一条作品**当卡片**分享给某个私信会话（走抖音自己的分享面板，
+            # 面板里就有「分享给朋友 → 会话列表 → 每行一个『分享』」）。
+            作品 = str(params.get("video_id") or params.get("作品") or "")
+            到 = str(params.get("to") or params.get("到") or params.get("user_id") or "")
+            if not 作品:
+                raise ValueError("没给 video_id（要分享哪条作品）")
+            if not 到:
+                raise ValueError("没给 to（分享给谁：sec_uid 或唯一昵称）")
+            try:
+                答 = 发送.桥(self.账号目录, "--分享", 到=到, 作品=作品,
+                            超时=self._发送超时)
+            except 发送.桥失败 as e:
+                return {"status": "failed", "retcode": 1500, "message": "%s" % e,
+                        "data": {"类别": e.类别, "可重试": e.值得重试}}
+            if not 答.get("ok"):
+                return {"status": "failed", "retcode": 1500,
+                        "message": 答.get("说明") or "分享没成", "data": 答.get("面板")}
+            return {"status": "ok", "retcode": 0,
+                    "data": {"作品id": 作品, "到": 答.get("发到"),
+                             "面板提示": 答.get("面板提示"), "说明": 答.get("说明")}}
+
         if action in ("douyin_like", "douyin_digg"):
             取消 = bool(params.get("cancel") or params.get("取消"))
             作品 = str(params.get("video_id") or params.get("作品") or "")
