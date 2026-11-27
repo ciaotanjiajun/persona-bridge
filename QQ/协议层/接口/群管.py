@@ -753,3 +753,153 @@ def 取群荣誉(端, params):
         return {"status": "failed", "retcode": 1500,
                 "message": "群荣誉全部拉取失败：%s" % "; ".join(错们), "data": None}
     return {"status": "ok", "retcode": 0, "data": 结果}
+
+
+# ------------------------------------------------------------------ 真验证过的补充
+# 对照 NotRainMeow v0.10.0 补的，**每一个都在 78 物业（764364674）真机 curl 过**。
+# 不靠猜字段、不靠反推，没验过的一律不加（D2.1 那批 0x89a_0 群管延伸就是猜字段号
+# 被服务端拒（业务码 150）的教训）。
+
+
+@动作("get_group_shut_list")
+def 群禁言名单(端, params):
+    """群里正在被禁言的成员 —— 不是独立 Oidb，是成员列表的派生视图。
+
+    参照物 extended.ts 的 get_group_shut_list 注释明说「无独立禁言列表 cmd」，
+    就是从 fetchGroupMemberList 的 shutUpTime 过滤出「仍在禁言中」的成员。
+    我们这边成员解析已经在 消息解析.py 给了 shut_up_timestamp（#102），直接过滤。
+
+    返回：[{user_id, nickname, shut_up_time}]，shut_up_time 是禁言到期秒级时间戳。
+    实测（2026-11-27 78 物业）：0 人禁言时回 ok + 空表，符合预期。
+    """
+    群号 = int(params.get("group_id") or 0)
+    if not 群号:
+        raise NotImplementedError("缺 group_id")
+    出 = 端.处理动作("get_group_member_list", {"group_id": 群号})
+    if 出.get("status") != "ok":
+        return 出
+    成员们 = 出.get("data") or []
+    import time as _t
+    现在 = int(_t.time())
+    名单 = []
+    for m in 成员们:
+        到期 = int(m.get("shut_up_timestamp") or 0)
+        if 到期 > 现在:
+            名单.append({
+                "user_id": m.get("user_id"),
+                "nickname": m.get("nickname") or m.get("card") or "",
+                "shut_up_time": 到期,
+            })
+    return {"status": "ok", "retcode": 0,
+            "data": 名单,
+            "message": "共 %d 人禁言中" % len(名单)}
+
+
+# ---------------------------------------------------------------- 群签到名单
+# qun.qq.com 的 v2/signin/trpc/GetDaySignedList（HTTP + p_skey/g_tk），
+# 参照物 group-signin.ts 的实现。和 _群网页（announce CGI）的区别：
+#   · 域名不同：qun.qq.com（不是 web.qun.qq.com）
+#   · 不是表单 POST，是 JSON POST
+#   · 路径不是 /cgi-bin/announce/*，是 /v2/signin/trpc/*
+# 所以不复用 _群网页，单起一个函数。
+
+
+def _群JSON(端, 路径, 载荷):
+    """POST 一个 qun.qq.com 的 JSON CGI，URL 上的 g_tk 用 p_skey 算。
+
+    参照物 group-signin.ts：POST JSON + Cookie + g_tk。和 _群网页 的差别：
+    那边是 web.qun.qq.com 的表单，这边是 qun.qq.com 的 JSON。
+    """
+    import json as _json
+
+    from 服务 import 网页凭据
+    罐, 串, 调试 = 网页凭据.换cookie罐(端, "qun.qq.com")
+    if not 罐:
+        return None, "拿不到 qun.qq.com 的 cookie（%s）" % (调试 or "p_skey 都没有")
+    gtk = 网页凭据.算令牌(罐.get("p_skey") or 罐.get("skey") or "")
+    头 = {
+        "Cookie": 串,
+        "Content-Type": "application/json",
+        "User-Agent": ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36"
+                       " (KHTML, like Gecko) Chrome/120.0 Safari/537.36"),
+    }
+    址 = "https://qun.qq.com/%s?g_tk=%d" % (路径, gtk)
+    码, 数据 = 网页凭据.取网页文本(址, _json.dumps(载荷, ensure_ascii=False), 头)
+    if 码 != 200:
+        return None, "qun.qq.com %s HTTP %s：%s" % (路径, 码, str(数据)[:200])
+    if isinstance(数据, str):
+        try:
+            数据 = _json.loads(数据)
+        except ValueError:
+            return None, "回包不是 JSON：%s" % str(数据)[:200]
+    return 数据, None
+
+
+@动作("get_group_signed_list")
+def 群今日签到名单(端, params):
+    """今日群打卡名单 —— qun.qq.com/v2/signin/trpc/GetDaySignedList
+
+    参照物 group-signin.ts：POST JSON + Cookie(p_skey) + g_tk。
+    入参：group_id · date（YYYYMMDD，缺省今天）
+    返回：[{user_id, nick, time, rank}]，time 是打卡时刻（秒级时间戳），rank 是排名。
+
+    实测（2026-11-27 78 物业）：0 人签到时回 ok + 空表，回包格式对。
+    """
+    群号 = int(params.get("group_id") or 0)
+    if not 群号:
+        raise NotImplementedError("缺 group_id")
+    自己 = str(getattr(端, "账号", "") or "")
+    if not 自己:
+        raise NotImplementedError("还不知道自己的账号")
+    日 = str(params.get("date") or "")
+    if not 日:
+        import time as _t
+        日 = _t.strftime("%Y%m%d", _t.localtime())
+    数据, 错 = _群JSON(端, "v2/signin/trpc/GetDaySignedList", {
+        "dayYmd": 日,
+        "offset": 0,
+        "limit": 100,
+        "uid": 自己,
+        "groupId": str(群号),
+    })
+    if 错:
+        return {"status": "failed", "retcode": 1500, "message": 错, "data": None}
+    # 参照物：response.page 缺失 = 凭据失效（不是空签到）
+    页 = ((数据 or {}).get("response") or {}).get("page")
+    if 页 is None:
+        return {"status": "failed", "retcode": 1500,
+                "message": "签到接口回包里没有 response.page（凭据失效？）",
+                "data": 数据}
+    条们 = ((数据.get("response") or {}).get("data") or {}).get("infos") or []
+    名单 = []
+    for 条 in 条们:
+        名单.append({
+            "user_id": int(条.get("uin") or 0),
+            "nick": 条.get("nick") or "",
+            "time": int(条.get("time") or 0),
+            "rank": int(条.get("rank") or 0),
+        })
+    return {"status": "ok", "retcode": 0,
+            "data": 名单, "message": "共 %d 人签到" % len(名单)}
+
+
+@动作("get_group_admin_permissions")
+def 群管权限查询(端, params):
+    """某人在群里的管理权限位 —— GetAdminPermissions 0x9164_2（封包已在 服务/群管/管理权限.py）
+
+    入参：group_id · user_id（单人）或 user_ids（多人）
+    回包：原始结构（_反序列化=转字典），参照物还没把字段号映射成人类可读的权限名，
+    所以如实给整棵树 —— 比编一个"看起来像"的映射诚实。
+
+    实测（2026-11-27 78 物业）：能拿到 {1: [群号], 2: [...], 3: [...]} 这种原始树。
+    """
+    群号 = int(params.get("group_id") or 0)
+    if not 群号:
+        raise NotImplementedError("缺 group_id")
+    单 = int(params.get("user_id") or 0)
+    多 = params.get("user_ids") or []
+    uins = ([单] if 单 else []) + [int(x) for x in 多 if x]
+    if not uins:
+        raise NotImplementedError("缺 user_id 或 user_ids")
+    结果 = _跑(端, "管理权限", {"group_id": 群号, "uins": uins})
+    return _失败(结果) if not 结果["ok"] else _ok(结果)
