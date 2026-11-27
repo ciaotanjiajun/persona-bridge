@@ -1621,19 +1621,31 @@
    "类别": "消息",
    "通路": "trpc",
    "确认度": "待验证",
-   "说明": "发 LightApp 卡片（小程序/分享/图文）\n封包：Elem{51: LightApp{1: data}}，data = 0x01 + zlib(JSON)。\n与解析端（消息解析.py:409）对称。"
+   "说明": "取推荐联系人/群的 Ark JSON payload（**不发消息**）\n群：0x8b7_5，好友：0x12b6_0"
   },
   "send_tuwen_ark": {
    "类别": "消息",
    "通路": "trpc",
    "确认度": "待验证",
-   "说明": "= send_ark_share 的别名"
+   "说明": "发图文 URL 分享卡 —— OidbSvcTrpcTcp.0xdc2_34\nappId=100446242，字段号来自 proto-defs/oidb-actions/contact-ark.ts"
   },
   "send_group_ark_share": {
    "类别": "消息",
    "通路": "trpc",
    "确认度": "待验证",
-   "说明": "= send_ark_share 的别名"
+   "说明": "= send_ark_share 群版"
+  },
+  "send_json_card": {
+   "类别": "消息",
+   "通路": "trpc",
+   "确认度": "待验证",
+   "说明": "发 LightApp 卡片（MessageSvc.PbSendMsg + Elem{51}）\nmeta 必须是业务真实 schema，不然对方显示「发送者版本过低」"
+  },
+  "share_group_ex": {
+   "类别": "消息",
+   "通路": "trpc",
+   "确认度": "待验证",
+   "说明": "= send_ark_share 群版"
   }
  }
 }

@@ -166,16 +166,17 @@ def 发合并转发(端, params):
 # schema 校验 —— 给什么 JSON 就压什么发出去，发不出去服务端会拒、我们如实回。
 
 
-@动作("send_ark_share", "send_tuwen_ark", "send_group_ark_share")
-def 发卡片(端, params):
-    """发 LightApp 卡片（小程序 / 分享卡片 / 图文卡片）。
+@动作("send_json_card")
+def 发LightApp卡片(端, params):
+    """发 LightApp 卡片（小程序 / 结构化分享卡）—— **不冒充 NapCat 的 send_ark_share**。
 
-    入参（OneBot v11 的 NapCat 同款形状）：
-      · group_id 或 user_id（发到哪）
-      · json（dict 或字符串，卡片的 LightApp JSON 载荷）
+    这条走 MessageSvc.PbSendMsg + Elem{51: LightApp{1: data}}，data = 0x01 + zlib(JSON)。
+    能发**结构化分享卡**（QQ 音乐、小程序等），但 **meta 必须是业务真实 schema**，
+    不然对方显示「发送者版本过低，无法展示内容」（2026-11-27 78 物业实测）。
+    所以只推荐在**已知 meta 真实结构**时用（比如从别人那里原样复制一份）。
 
-    实现：调 消息构造.卡片元素 把 JSON 压成 Elem{51: LightApp{1: data}}，
-    再走 构造请求多段 + MessageSvc.PbSendMsg（和发文本/图片同一条路）。
+    想发**图文 URL 分享卡**走 send_tuwen_ark（0xdc2_34，专用封包）；
+    想拿**推荐联系人/群的 Ark JSON** 走 send_ark_share（0x8b7_5 / 0x12b6_0）。
     """
     from 编解码 import 消息构造 as _造
 
@@ -215,5 +216,181 @@ def 发卡片(端, params):
                 "data": None}
     序号 = int(回执.get("群序号") or 回执.get("私聊序号") or 0)
     return {"status": "ok", "retcode": 0,
-            "message": "已发卡片",
+            "message": "已发 LightApp 卡片",
             "data": {"message_id": 序号, "message_seq": 序号}}
+
+
+# ------------------------------------------------------------------ 图文 Ark 卡片
+# NapCat 的 send_tuwen_ark —— 发图文 URL 分享卡（不是 LightApp）。
+# 走 OidbSvcTrpcTcp.0xdc2_34 专用封包，字段号来自
+# proto-defs/oidb-actions/contact-ark.ts（RE 自 QQ Android 9.3.25 抓包）。
+#
+#   appInfo #1 {
+#     appId #1 = 100446242,
+#     field2 #2 = 1, field3 #3 = 0, field5 #5 { field1 #1 = 1 },
+#     targetId #11 = <群号/用户号>,
+#     content #12 { flag #1 = 1, title #10, desc #11, summary #12,
+#                    jumpUrl #13, previewUrl #14 }
+#   }
+#   meta #2 { peerType #1 = 0|1, targetId #2 = <同上> }
+#
+# 回包：results #1[]{ errorCode #4, errorMessage #5 }，任一 errorCode 非 0 即失败。
+
+
+def _图文ark封包(目标, 私聊, 标题, 描述, 摘要, 跳转, 预览):
+    from 编解码 import 消息构造 as _造
+    内容 = b"".join([
+        _造._变长(1, 1),
+        _造._字节(10, str(标题).encode("utf-8")),
+        _造._字节(11, str(描述).encode("utf-8")),
+        _造._字节(12, str(摘要).encode("utf-8")),
+        _造._字节(13, str(跳转).encode("utf-8")),
+        _造._字节(14, str(预览).encode("utf-8")),
+    ])
+    卡 = b"".join([
+        _造._变长(1, 100446242),       # appId（图文 Ark 固定）
+        _造._变长(2, 1),
+        _造._变长(3, 0),
+        _造._字节(5, _造._变长(1, 1)),
+        _造._变长(11, int(目标)),
+        _造._字节(12, 内容),
+    ])
+    元 = b"".join([
+        _造._字节(1, 卡),
+        _造._字节(2, _造._变长(1, 0 if 私聊 else 1)
+                 + _造._变长(2, int(目标))),
+    ])
+    return _造.构造Oidb(3522, 34, 元)   # 0xdc2 = 3522
+
+
+@动作("send_tuwen_ark")
+def 发图文ark(端, params):
+    """发图文 URL 分享卡片 —— OidbSvcTrpcTcp.0xdc2_34（NapCat 同款）。
+
+    入参：group_id 或 user_id · title · desc · summary（默认 [分享]）
+          · jump_url · preview_url（默认 QQ 通用缩略图）
+    """
+    群号 = int(params.get("group_id") or 0)
+    用户号 = int(params.get("user_id") or 0)
+    if not (群号 or 用户号):
+        raise NotImplementedError("缺 group_id 或 user_id")
+    标题 = params.get("title") or ""
+    if not 标题:
+        raise NotImplementedError("缺 title")
+    跳转 = params.get("jump_url") or ""
+    if not 跳转:
+        raise NotImplementedError("缺 jump_url")
+    描述 = params.get("desc") or ""
+    摘要 = params.get("summary") or "[分享]"
+    预览 = params.get("preview_url") or (
+        "https://tangram-1251316161.file.myqcloud.com/files/20210721/"
+        "e50a8e37e08f29bf1ffc7466e1950690.png")
+
+    目标 = 群号 or 用户号
+    私聊 = bool(用户号)
+    命令, 外壳 = _图文ark封包(目标, 私聊, 标题, 描述, 摘要, 跳转, 预览)
+    起 = time.time()
+    端.钩子.发包(命令, 外壳, 想要回包=False)
+    应答 = 端._等应答(命令, 12.0, 起=起)
+    if not 应答:
+        return {"status": "failed", "retcode": 1500,
+                "message": "0xdc2_34 无应答", "data": None}
+    from 编解码.线格式层 import 线消息, WireType_LengthDelimited
+    裸 = 应答[1] if isinstance(应答, tuple) else 应答
+    根 = 线消息.decode(裸 or b"")
+    业务码, 正文 = 0, b""
+    for f in (根.全部字段 if 根 is not None else []):
+        if f.字段号 == 3 and f.类型 != WireType_LengthDelimited:
+            业务码 = f.整数
+        elif f.字段号 == 4 and f.类型 == WireType_LengthDelimited:
+            正文 = f.字节 or b""
+    if 业务码:
+        return {"status": "failed", "retcode": int(业务码),
+                "message": "0xdc2_34 被拒（服务端业务码=%s）" % 业务码, "data": None}
+    结果树 = 线消息.decode(正文)
+    错 = []
+    for f in (结果树.全部字段 if 结果树 is not None else []):
+        if f.字段号 == 1 and f.类型 == WireType_LengthDelimited:
+            条 = 线消息.decode(f.字节 or b"")
+            码, 文 = 0, ""
+            for g in (条.全部字段 if 条 is not None else []):
+                if g.字段号 == 4 and g.类型 != WireType_LengthDelimited:
+                    码 = g.整数
+                elif g.字段号 == 5 and g.类型 == WireType_LengthDelimited:
+                    文 = (g.字节 or b"").decode("utf-8", "replace")
+            if 码:
+                错.append({"errorCode": 码, "errorMessage": 文})
+    if 错:
+        return {"status": "failed", "retcode": 1500,
+                "message": "图文卡片被拒：%s" % 错, "data": {"results": 错}}
+    return {"status": "ok", "retcode": 0,
+            "message": "已发图文 ark 卡片", "data": None}
+
+
+# ------------------------------------------------------------------ 推荐联系人 Ark
+# NapCat 的 send_ark_share —— 不是发卡片，是**返回**服务端生成的推荐联系人/群
+# Ark JSON 字符串。返回的是 payload，调用方拿到之后可以再用 send_json_card 发。
+#
+#   群：0x8b7_5  {1: reqType=1, 2: groupCode, 5: flag=1}  → 回 {5: arkJson}
+#   好友：0x12b6_0  {1: uin, 2: phone, 3: jump_url}        → 回 {1: ark}
+
+
+@动作("send_ark_share", "send_group_ark_share", "share_group_ex")
+def 取ark推荐卡(端, params):
+    """生成推荐联系人/群的 Ark 卡片 JSON —— **不发消息**，只返回 payload。
+
+    NapCat 的 send_ark_share 语义就是这个：服务端造好 JSON 字符串给你，
+    你自己决定要不要再用 send_json_card 发出去。
+
+    入参：group_id（群卡）或 user_id（好友卡）· phone_number / jump_url（可选）
+    """
+    群号 = int(params.get("group_id") or 0)
+    用户号 = int(params.get("user_id") or 0)
+    if not (群号 or 用户号):
+        raise NotImplementedError("缺 group_id 或 user_id")
+    from 编解码 import 消息构造 as _造
+    if 群号:
+        # 0x8b7_5 GetGroupRecommendArk { 1: reqType=1, 2: groupCode, 5: flag=1 }
+        体 = b"".join([
+            _造._变长(1, 1),
+            _造._变长(2, 群号),
+            _造._变长(5, 1),
+        ])
+        命令, 外壳 = _造.构造Oidb(2231, 5, 体)   # 0x8b7 = 2231
+        目标字段 = 5
+    else:
+        # 0x12b6_0 GetBuddyRecommendArk { 1: uin, 2: phone, 3: jump_url }
+        体 = b"".join([
+            _造._变长(1, 用户号),
+            _造._字节(2, str(params.get("phone_number") or "").encode("utf-8")),
+            _造._字节(3, str(params.get("jump_url") or "").encode("utf-8")),
+        ])
+        命令, 外壳 = _造.构造Oidb(4790, 0, 体)   # 0x12b6 = 4790
+        目标字段 = 1
+    起 = time.time()
+    端.钩子.发包(命令, 外壳, 想要回包=False)
+    应答 = 端._等应答(命令, 12.0, 起=起)
+    if not 应答:
+        return {"status": "failed", "retcode": 1500,
+                "message": "%s 无应答" % 命令, "data": None}
+    from 编解码.线格式层 import 线消息, WireType_LengthDelimited
+    裸 = 应答[1] if isinstance(应答, tuple) else 应答
+    根 = 线消息.decode(裸 or b"")
+    业务码, 正文 = 0, b""
+    for f in (根.全部字段 if 根 is not None else []):
+        if f.字段号 == 3 and f.类型 != WireType_LengthDelimited:
+            业务码 = f.整数
+        elif f.字段号 == 4 and f.类型 == WireType_LengthDelimited:
+            正文 = f.字节 or b""
+    if 业务码:
+        return {"status": "failed", "retcode": int(业务码),
+                "message": "取 ark 被拒（服务端业务码=%s）" % 业务码, "data": None}
+    内 = 线消息.decode(正文)
+    JSON串 = ""
+    for f in (内.全部字段 if 内 is not None else []):
+        if f.字段号 == 目标字段 and f.类型 == WireType_LengthDelimited:
+            JSON串 = (f.字节 or b"").decode("utf-8", "replace")
+            break
+    return {"status": "ok", "retcode": 0,
+            "message": "已生成 ark payload（不发送）",
+            "data": {"arkMsg": JSON串}}
