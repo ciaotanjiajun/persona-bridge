@@ -68,8 +68,19 @@ class 持久化:
                 内容     TEXT,
                 消息类型 TEXT DEFAULT 'message'
             );
+            CREATE TABLE IF NOT EXISTS 请求表 (
+                flag      TEXT PRIMARY KEY,
+                kind      TEXT NOT NULL,      -- 'friend' / 'group'
+                sub_type  TEXT DEFAULT '',
+                user_id   INTEGER DEFAULT 0,
+                group_id  INTEGER DEFAULT 0,
+                comment   TEXT DEFAULT '',
+                time      INTEGER DEFAULT 0,
+                状态      TEXT DEFAULT 'pending'   -- pending / approved / rejected
+            );
             CREATE INDEX IF NOT EXISTS idx_历史_群号 ON 消息历史(群号);
             CREATE INDEX IF NOT EXISTS idx_历史_时间 ON 消息历史(时间);
+            CREATE INDEX IF NOT EXISTS idx_请求_状态 ON 请求表(状态);
         """)
         self._db.commit()
 
@@ -244,9 +255,62 @@ class 持久化:
                 uid数 = self._db.execute("SELECT COUNT(*) FROM uid表").fetchone()[0]
                 索引数 = self._db.execute("SELECT COUNT(*) FROM 消息索引").fetchone()[0]
                 历史数 = self._db.execute("SELECT COUNT(*) FROM 消息历史").fetchone()[0]
-            return {"uid数": uid数, "索引数": 索引数, "历史数": 历史数}
+                请求 = self._db.execute("SELECT COUNT(*) FROM 请求表 WHERE 状态='pending'").fetchone()[0]
+            return {"uid数": uid数, "索引数": 索引数, "历史数": 历史数, "待处理请求": 请求}
         except Exception:
             return {}
+
+    # ---------------------------------------------------------- 请求表
+    def 存请求(self, flag, kind, sub_type="", user_id=0, group_id=0,
+              comment="", 时间=0):
+        """记一条 friend/group request（OneBot request 事件）。重复 flag 用 OR IGNORE。"""
+        if not self._db or not flag:
+            return
+        try:
+            with self._锁:
+                self._db.execute(
+                    "INSERT OR IGNORE INTO 请求表"
+                    "(flag,kind,sub_type,user_id,group_id,comment,time,状态) "
+                    "VALUES(?,?,?,?,?,?,?,'pending')",
+                    (str(flag), str(kind), str(sub_type or ""),
+                     int(user_id or 0), int(group_id or 0), str(comment or ""),
+                     int(时间 or 0)))
+                self._db.commit()
+        except Exception as e:  # noqa: BLE001
+            日志控制.打("详细", "存请求 失败：%s" % e)
+
+    def 查请求(self, kind=None, 状态="pending", 条数=50):
+        """拉请求列表。kind='friend' / 'group' / None=全部。"""
+        if not self._db:
+            return []
+        条件 = ["状态=?"]
+        参数 = [str(状态 or "pending")]
+        if kind:
+            条件.append("kind=?")
+            参数.append(str(kind))
+        where = " WHERE " + " AND ".join(条件)
+        try:
+            with self._锁:
+                rows = self._db.execute(
+                    "SELECT flag,kind,sub_type,user_id,group_id,comment,time "
+                    "FROM 请求表%s ORDER BY time DESC LIMIT ?" % where,
+                    tuple(参数) + (int(条数),)).fetchall()
+            return [{"flag": r[0], "kind": r[1], "sub_type": r[2], "user_id": r[3],
+                     "group_id": r[4], "comment": r[5], "time": r[6]} for r in rows]
+        except Exception:
+            return []
+
+    def 清请求(self, flag, 状态="approved"):
+        """把一条请求标成 approved / rejected。"""
+        if not self._db or not flag:
+            return
+        try:
+            with self._锁:
+                self._db.execute("UPDATE 请求表 SET 状态=? WHERE flag=?",
+                                 (str(状态), str(flag)))
+                self._db.commit()
+        except Exception as e:  # noqa: BLE001
+            日志控制.打("详细", "清请求 失败：%s" % e)
 
     def close(self):
         if self._db:
