@@ -414,3 +414,24 @@ def 设QQ头像(端, params):
                 "message": f"设头像失败：{e}", "data": None}
     return {"status": "ok" if ok else "failed",
             "retcode": 0 if ok else 1500, "data": {"ok": bool(ok)}}
+
+
+@动作("request_decrypt_key")
+def 解密钥匙(端, params):
+    """解密钥匙（0xcde_2）：拿 NT 数据库的 SQLCipher dbKey。"""
+    取 = params.get
+    salt = str(取("db_salt") or "")
+    if not salt:
+        return {"status": "failed", "retcode": 1400,
+                "message": "request_decrypt_key 要 db_salt", "data": None}
+    info = 消息构造._字节(1, salt.encode())
+    body = 消息构造._字节(2, info)
+    if 取("session_data"):
+        body += 消息构造._字节(10, bytes.fromhex(str(取("session_data"))))
+    cmd, oidb = 消息构造.构造Oidb(0xcde, 2, body)
+    码, 正文, 文 = _发包(端, cmd, oidb)
+    if 码:
+        return {"status": "failed", "retcode": int(码),
+                "message": f"拿解密钥匙被拒：{文}", "data": None}
+    return {"status": "ok", "retcode": 0,
+            "data": _解析.转字典(正文 or b"") or {}}

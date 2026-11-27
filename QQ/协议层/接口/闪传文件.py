@@ -157,3 +157,50 @@ def _摊下载信息(正文):
                        "index": 首("5") or 0, "size": 首("11") or 0,
                        "原始": 信息})
     return {"files": 出, "条数": len(出), "结构": 树}
+
+
+# ============================================================================
+# 2026-11-27 补：闪传文件 删 / 改名
+# ============================================================================
+
+@动作("delete_flash_file")
+def 删闪传文件(端, params):
+    """删闪传文件（0x9407_1）。参数：fileset_uuid。"""
+    uuid = str(params.get("fileset_uuid") or "")
+    if not uuid:
+        return {"status": "failed", "retcode": 1400,
+                "message": "delete_flash_file 要 fileset_uuid", "data": None}
+    body = b"".join([
+        消息构造._字节(1, uuid.encode()),
+        消息构造._字节(2, b""),
+        消息构造._变长(3, 7),
+    ])
+    码, 正文 = _发(端, 0x9407, 1, body)
+    文 = ""
+    if 码:
+        return {"status": "failed", "retcode": int(码),
+                "message": f"删闪传文件被拒：{文}", "data": None}
+    return {"status": "ok", "retcode": 0, "data": {"fileset_uuid": uuid, "deleted": True}}
+
+
+@动作("rename_flash_file")
+def 改闪传文件(端, params):
+    """改闪传文件名（0x9427_0）。参数：fileset_uuid, new_name。"""
+    uuid = str(params.get("fileset_uuid") or "")
+    新名 = str(params.get("new_name") or params.get("newName") or "")
+    if not uuid or not 新名:
+        return {"status": "failed", "retcode": 1400,
+                "message": "rename_flash_file 要 fileset_uuid 和 new_name", "data": None}
+    name = 消息构造._字节(1, 新名.encode()) + 消息构造._字节(2, 新名.encode())
+    body = b"".join([
+        消息构造._字节(1, uuid.encode()),
+        消息构造._字节(2, name),
+        消息构造._字节(3, 消息构造._变长(1, 0)),
+    ])
+    码, 正文 = _发(端, 0x9427, 0, body)
+    文 = ""
+    if 码:
+        return {"status": "failed", "retcode": int(码),
+                "message": f"改闪传文件被拒：{文}", "data": None}
+    return {"status": "ok", "retcode": 0,
+            "data": {"fileset_uuid": uuid, "new_name": 新名}}
