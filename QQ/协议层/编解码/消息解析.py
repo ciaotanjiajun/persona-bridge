@@ -1012,6 +1012,10 @@ def 转字典(体, 深度=0, 最多层=8):
 
     补查询类接口时不用一个个写解析器：先看它长什么样，再决定要不要精细解析。
     嵌套太深就停下（返回 None），不会因为一个畸形字段把整棵树炸掉。
+
+    2026-11-27 修 string→sub-message 误判：先试 UTF-8 解，能解成字符串就当字符串。
+    原逻辑无条件递归，`name` 字段（"78物业"这种 UTF-8 字符串）被当成 sub-message
+    解出来 `{}`（因为"78物业"的字节没有完整字段，decode 返回空 dict 也算成功）。
     """
     if not 体 or 深度 > 最多层:
         return None
@@ -1023,13 +1027,20 @@ def 转字典(体, 深度=0, 最多层=8):
         if f.类型 == 0:
             值 = f.整数
         elif f.类型 == WireType_LengthDelimited:
-            子 = 转字典(f.字节, 深度 + 1, 最多层)
-            if 子 is not None:
-                值 = 子
-            else:
-                try:
-                    值 = f.字节.decode("utf-8")
-                except UnicodeDecodeError:
+            # 先试 UTF-8（短字符串优先），能当字符串就别递归
+            try:
+                s = f.字节.decode("utf-8")
+                # 空字符串或含可打印字符就当字符串；有控制字符或空就试递归
+                if s == "" or all(32 <= ord(c) < 127 or ord(c) >= 160 for c in s):
+                    值 = s
+                else:
+                    子 = 转字典(f.字节, 深度 + 1, 最多层)
+                    值 = 子 if 子 is not None else s
+            except UnicodeDecodeError:
+                子 = 转字典(f.字节, 深度 + 1, 最多层)
+                if 子 is not None:
+                    值 = 子
+                else:
                     值 = f.字节.hex()[:120]
         else:
             值 = None
