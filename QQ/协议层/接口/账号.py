@@ -307,20 +307,23 @@ def 设输入状态(端, params):
             "data": _解析.转字典(正文 or b"") or {}}
 
 
-@动作("send_like", "friend_poke")
+@动作("send_like", "friend_poke", "group_poke")
 def 点赞或戳一戳(端, params):
     """名片点赞（SendLike 0x7e5_104）或戳一戳（0x6a6 —— 让 QQ 顶一下）。
 
-    两个共用入口，靠 action 名分流：
+    三个共用入口，靠 action 名分流：
       send_like   → 构造点赞(uid, 次数)
-      friend_poke → 构造戳(uid)
+      friend_poke → 构造戳一戳(uin) 私聊戳
+      group_poke  → 构造戳一戳(uin, 群号=...) 群戳（必须带 group_id）
     """
     动作名 = params.get("_action") or "send_like"
     编 = getattr(端, "编解码", None)
     目标 = int(params.get("user_id") or 0)
     if not 目标:
         raise NotImplementedError("要 user_id")
-    if 动作名 == "friend_poke":
+    if 动作名 in ("friend_poke", "group_poke"):
+        if 动作名 == "group_poke" and not params.get("group_id"):
+            raise NotImplementedError("group_poke 缺 group_id")
         # 戳一戳按 uin 走（不是 uid），群戳要带 群号
         cmd, body = _构造.构造戳一戳(目标, 群号=params.get("group_id"))
     else:

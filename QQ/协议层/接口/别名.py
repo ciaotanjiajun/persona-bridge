@@ -82,3 +82,21 @@ def 能发图(端, params):
 def 能发语音(端, params):
     """恒 true —— 语音 PTT 已实测（commandId 群 1008 私聊 1007）。"""
     return {"status": "ok", "retcode": 0, "data": {"yes": True}}
+
+
+@动作("get_web_credentials")
+def 网页凭据(端, params):
+    """NRM 那边叫 get_web_credentials，我们叫 get_cookies —— 名字不一样能力一样。
+
+    platform: qzone / qun / default（NRM 的 Nrm-web-credentials 的参数）
+    我们的 _网页凭据(端, 域名) 直接按域名取，这里做映射。
+    """
+    平台 = str(params.get("platform") or params.get("domain") or "default").lower()
+    域名 = {"qzone": "qzone.qq.com", "qun": "qun.qq.com"}.get(平台, "qun.qq.com")
+    return _转(端, "get_cookies", {"domain": 域名})
+
+
+@动作("get_qzone_feed")
+def 空间说说列表(端, params):
+    """NRM 的 qzone_list / get_qzone_feed，= get_qzone_feeds（列表，不是详情）。"""
+    return _转(端, "get_qzone_feeds", params)
