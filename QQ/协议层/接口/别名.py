@@ -106,10 +106,26 @@ def 空间说说列表(端, params):
 def 加群请求列表(端, params):
     """机器侧 `get_group_requests`（数据/伊蕾娜/自定义动作/请求审批.py）。
 
-    我们叫 get_group_system_msg（0x10c0_1 主收件箱 / 0x10c0_2 低优先级），
-    走同一个 handler。机器侧期望的 data 是 `[{nickname, user_id, group_id, flag}]`，
-    转成机器侧格式后返回。
+    两路合并：
+      1. SQLite 请求表（OneBot request 事件到达时 _记请求 记的）—— 简单稳
+      2. OIDB 0x10c0（主收件箱 / 低优先级）—— 服务端兜底，没事件也能拉到
     """
+    转 = []
+    持 = getattr(端, "持久", None)
+    if 持:
+        for r in 持.查请求(kind="group", 状态="pending",
+                          条数=int(params.get("count") or 50)):
+            转.append({
+                "flag": r.get("flag") or "",
+                "user_id": r.get("user_id") or 0,
+                "nickname": r.get("comment") or "",
+                "group_id": r.get("group_id") or 0,
+                "sub_type": r.get("sub_type") or "add",
+                "time": r.get("time") or 0,
+            })
+    if 转:
+        return {"status": "ok", "retcode": 0, "data": 转, "来源": "请求表"}
+    # 走 OIDB 兜底（service get_group_system_msg）
     r = _转(端, "get_group_system_msg", params)
     if r.get("status") != "ok":
         return r
@@ -149,4 +165,36 @@ def 加群请求列表(端, params):
             "invitor_nickname": 取(邀, "2"),
             "comment": 取(条, "10"),
         })
+        # 顺手记 uid 映射，方便后续 set_group_add_request 能用
+        编 = getattr(端, "编解码", None)
+        if 编 and isinstance(目标uid, str) and 目标uid.startswith("u_"):
+            编.记uid(目标uin if isinstance(目标uin, int) else 0, 目标uid)
     return {"status": "ok", "retcode": 0, "data": 转, "raw": 原}
+
+
+@动作("get_friend_requests")
+def 好友申请列表(端, params):
+    """从 SQLite 请求表拉 pending 的 friend request（OneBot request 事件到达时记的）。
+
+    参照物 NRM **没有主动拉的 OIDB**（QQ 只在 friend_request 事件到达时推）。
+    我们就把事件记到 请求表（528/35 好友申请 → _好友申请事件 → _记请求），
+    这里再读出来。没数据就空列表 —— 不假装有。
+    """
+    持 = getattr(端, "持久", None)
+    if not 持:
+        return {"status": "failed", "retcode": 1500,
+                "message": "持久化没起来（协议端.db 没建）", "data": []}
+    行 = 持.查请求(kind="friend", 状态="pending",
+                  条数=int(params.get("count") or 50))
+    # 机器侧 期望的 data 是 [{nickname, user_id, flag}, ...]
+    out = []
+    for r in 行:
+        out.append({
+            "flag": r.get("flag") or "",
+            "user_id": r.get("user_id") or 0,
+            "nickname": r.get("comment") or "",
+            "comment": r.get("comment") or "",
+            "sub_type": r.get("sub_type") or "add",
+            "time": r.get("time") or 0,
+        })
+    return {"status": "ok", "retcode": 0, "data": out}

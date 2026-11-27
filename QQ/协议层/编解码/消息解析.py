@@ -608,6 +608,27 @@ def 解消息包(消息):
     }
 
 
+def _好友申请事件(d, 自号):
+    """528/35 好友申请 → OneBot request 事件。
+
+    参照 OneBot v11 request 事件格式（机器人侧 好友申请.py 认这个）：
+      post_type="request"  request_type="friend"  sub_type="add"
+    flag 暂用 msgId/seq（机器侧 审批 用它调 set_friend_add_request）。
+    """
+    return {
+        "post_type": "request",
+        "request_type": "friend",
+        "sub_type": "add",
+        "time": d.get("时间") or 0,
+        "self_id": 自号 or 0,
+        "user_id": d.get("发送者") or 0,
+        "comment": "",
+        "flag": str(d.get("msgId") or d.get("seq") or ""),
+        "_原始": {"类型号": 528, "子类型号": 35,
+                 "发送者uid": d.get("发送者uid")},
+    }
+
+
 def _群申请事件(d, 自号, 类):
     """群邀请/入群申请 → OneBot request 事件。
 
@@ -672,6 +693,9 @@ def 包成事件(d, 自号=0):
         # 机器人根本不知道有群邀请（2026-11-26 用户：「我刚刚邀请了群，你看看有没有处理」）。
         if 类 in (84, 85, 87, 525):
             return _群申请事件(d, 自号, 类)
+        # 528/35 = 好友申请（有人想加我为好友）
+        if 类 == 528 and 子 == 35:
+            return _好友申请事件(d, 自号)
         # 82/166/141/208/529 之外的都不是聊天消息：输入状态(528/277)、群灰条(732/20)、
         # 群成员变动、好友申请…… 一律不往对话里塞。
         # 以后要把它们变成事件，就在这张表上加分派，别再用「字符串像什么」去猜。

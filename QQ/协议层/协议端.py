@@ -578,6 +578,25 @@ class 协议端(OneBot端):
                             内容,
                             私聊)
 
+    def _记请求(self, 事件):
+        """把 OneBot request 事件（friend/group）记进 SQLite 请求表。
+        get_friend_requests / get_group_requests 就从这张表拉。"""
+        if 事件.get("post_type") != "request":
+            return
+        kind = 事件.get("request_type") or ""
+        if kind not in ("friend", "group"):
+            return
+        flag = 事件.get("flag") or ""
+        if not flag or not self.持久:
+            return
+        self.持久.存请求(
+            flag, kind,
+            事件.get("sub_type") or "",
+            事件.get("user_id") or 0,
+            事件.get("group_id") or 0,
+            事件.get("comment") or "",
+            事件.get("time") or 0)
+
     def _最新序号(self, 群号):
         """本地索引里这个群最新的消息序号。"""
         if self.持久:
@@ -1119,6 +1138,7 @@ class 协议端(OneBot端):
             if 发.get("uid"):
                 self.编解码.记uid(发.get("user_id"), 发.get("uid"))
             self._记消息(事件)
+            self._记请求(事件)
             self._本地化at(事件)
             self._本地化引用(事件)
             if os.environ.get("QQBOT_观望") == "1":
