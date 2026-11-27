@@ -367,3 +367,89 @@ def 详情(端, tid):
     动 = (数据.get("feed") or {}).get("feed") or {}
     return {"tid": tid, "raw": 数据, "feed": 动,
             "comments": ((动.get("cell_comment") or {}).get("comments") or [])}
+
+
+# ---------------------------------------------------------------------------
+# 改说说权限（emotion_cgi_msgdetail_v6 + emotion_cgi_update，抄 php-qzone 的 updateRight）
+# 两步：
+#   1. GET emotion_cgi_msgdetail_v6?tid=... 拿当前说说全文（content / pic / richval …）
+#   2. 重建全量 publish-shaped body，覆盖 ugc_right + allow_uins，POST emotion_cgi_update
+# 为什么全量：CGI 不做部分 patch（少了 content 或 pic 就把它抹掉）。
+# ---------------------------------------------------------------------------
+
+_详情口 = "https://h5.qzone.qq.com/proxy/domain/taotao.qq.com/cgi-bin/emotion_cgi_msgdetail_v6"
+_改口 = "https://h5.qzone.qq.com/proxy/domain/taotao.qzone.qq.com/cgi-bin/emotion_cgi_update"
+
+
+def 改权限(端, tid, ugc_right, 目标=None):
+    """改自己的说说的查看权限（1 所有人 / 4 好友 / 16 部分可见 / 64 仅自己 / 128 部分不可见）。"""
+    tid = str(tid or "").strip()
+    if not tid:
+        raise ValueError("缺 tid")
+    权 = int(ugc_right or 1)
+    if 权 not in 权限值:
+        raise ValueError("ugc_right 只能是 1 / 4 / 16 / 64 / 128")
+    名单 = ""
+    if 权 in (16, 128):
+        名单 = "|".join(str(x) for x in (目标 or []) if str(x).isdigit())
+        if not 名单:
+            raise ValueError("ugc_right=16/128 时必须给 target_uins")
+
+    凭据 = 网页凭据.取凭据(端, "qzone.qq.com")
+    if not 凭据:
+        raise RuntimeError("拿不到 p_skey，空间接口用不了")
+    uin = str(凭据["uin"])
+
+    # 第一步：拿详情（域名是 taotao.qq.com，**不带 qzone**，参照物 fetchQzoneMsgDetail 里写死）
+    详情体 = {"tid": tid, "uin": uin, "t1_source": "1",
+              "not_trunc_con": "1", "need_right": "1", "not_adapt_outpic": "1",
+              "g_tk": str(凭据["bkn"])}
+    状态1, 详 = 网页凭据.取网页文本(
+        "%s?%s" % (_详情口, urllib.parse.urlencode(详情体)), None,
+        网页凭据.请求头(凭据, uin, "https://user.qzone.qq.com/%s" % uin))
+    if 状态1 != 200:
+        raise RuntimeError("拉详情被拒：HTTP %s" % 状态1)
+    码1 = 详.get("code") if isinstance(详, dict) else None
+    if isinstance(码1, int) and 码1 != 0:
+        raise RuntimeError("拉详情被拒：code=%s %s" % (码1, 详.get("message") or ""))
+    内容 = 详.get("conlist") or []
+    正文 = "".join(c.get("con") or "" for c in 内容 if isinstance(c, dict))
+    图 = 详.get("pic") or []
+    签 = []
+    for p in 图:
+        pid = str(p.get("pic_id") or "")
+        if not pid:
+            continue
+        段 = pid.split(",")
+        if len(段) >= 3 and 段[1] and 段[2]:
+            签.append(pid)
+    图文 = "\t".join(签)
+
+    # 第二步：重建全量 body（对齐参照物 buildQzoneUpdatePayload 的必需字段）
+    体 = {
+        "syn_tweet_verson": "1", "paramstr": "1",
+        "pic_template": str(详.get("pic_template") or ""),
+        "richtype": str(详.get("richtype") or (1 if 签 else "")),
+        "richval": 图文,
+        "special_url": str(详.get("special_url") or ""),
+        "subrichtype": str(详.get("subrichtype") or ""),
+        "con": 正文, "feedversion": "1", "ver": "1",
+        "ugc_right": str(权), "to_sign": "0", "who": "1",
+        "hostuin": uin, "code_version": "1", "format": "json",
+        "qzreferrer": "https://user.qzone.qq.com/%s" % uin,
+        "tid": tid,
+    }
+    if 名单:
+        体["allow_uins"] = 名单
+    状态2, 回 = 网页凭据.取网页文本(
+        _带令牌(_改口, 凭据["bkn"]), 体,
+        网页凭据.请求头(凭据, uin, "https://user.qzone.qq.com/%s" % uin))
+    if 状态2 != 200:
+        raise RuntimeError("改权限被拒：HTTP %s" % 状态2)
+    副 = 回.get("subcode") if isinstance(回, dict) else None
+    if isinstance(副, int) and 副 != 0:
+        raise RuntimeError("改权限被拒：subcode=%s %s" % (副, 回.get("message") or 回.get("msg") or ""))
+    码 = 回.get("code") if isinstance(回, dict) else None
+    if isinstance(码, int) and 码 != 0:
+        raise RuntimeError("改权限被拒：code=%s %s" % (码, 回.get("message") or 回.get("msg") or ""))
+    return {"tid": tid, "ugc_right": int(回.get("ugc_right") or 权)}
