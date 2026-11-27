@@ -100,3 +100,53 @@ def 网页凭据(端, params):
 def 空间说说列表(端, params):
     """NRM 的 qzone_list / get_qzone_feed，= get_qzone_feeds（列表，不是详情）。"""
     return _转(端, "get_qzone_feeds", params)
+
+
+@动作("get_group_requests")
+def 加群请求列表(端, params):
+    """机器侧 `get_group_requests`（数据/伊蕾娜/自定义动作/请求审批.py）。
+
+    我们叫 get_group_system_msg（0x10c0_1 主收件箱 / 0x10c0_2 低优先级），
+    走同一个 handler。机器侧期望的 data 是 `[{nickname, user_id, group_id, flag}]`，
+    转成机器侧格式后返回。
+    """
+    r = _转(端, "get_group_system_msg", params)
+    if r.get("status") != "ok":
+        return r
+    原 = r.get("data") or {}
+    # 转字典是通用 protobuf→dict，#1 重复 → {1: [...], 2: cursor, ...}
+    # #1 是 requests 数组，每个 item #4 群 / #5 目标 / #6 邀请人
+    转 = []
+    请求 = []
+    if isinstance(原, dict):
+        for k, v in 原.items():
+            if k in ("1", 1) and isinstance(v, list):
+                请求 = v
+    elif isinstance(原, list):
+        请求 = 原
+    for 条 in 请求:
+        if not isinstance(条, dict):
+            continue
+        取 = lambda d, k: ((d.get(k) or [None])[0] if isinstance(d, dict) else None)
+        群 = 取(条, "4") or {}
+        目标 = 取(条, "5") or {}
+        邀 = 取(条, "6") or {}
+        # 目标 #1 是 uid（u_xxx），机器侧期望 user_id 是 uin —— 用 编解码.取uin 映射
+        目标uid = 取(目标, "1")
+        目标uin = 目标uid
+        编 = getattr(端, "编解码", None)
+        if 编 and isinstance(目标uid, str) and 目标uid.startswith("u_"):
+            目标uin = 编.取uin(目标uid) or 目标uid
+        转.append({
+            "sequence": 取(条, "1"),
+            "event_type": 取(条, "2"),
+            "group_id": 取(群, "1"),
+            "group_name": 取(群, "2"),
+            "user_id": 目标uin,
+            "uid": 目标uid,
+            "nickname": 取(目标, "2"),
+            "invitor_id": 取(邀, "1"),
+            "invitor_nickname": 取(邀, "2"),
+            "comment": 取(条, "10"),
+        })
+    return {"status": "ok", "retcode": 0, "data": 转, "raw": 原}
