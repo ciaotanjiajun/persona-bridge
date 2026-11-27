@@ -8,8 +8,11 @@
 import time as _t
 
 from .注册 import 动作
+from ._跑 import _发包 as _发包_别名
 from 编解码 import 消息构造, 消息解析
 from 编解码.线格式层 import WireType_LengthDelimited
+_解析 = 消息解析
+_发包 = _发包_别名
 
 
 @动作("get_at_all_remain")
@@ -1246,3 +1249,28 @@ def 语音转文字(端, params):
     except Exception as e:  # noqa: BLE001
         return {"status": "failed", "retcode": 1500, "message": str(e), "data": None}
     return {"status": "ok", "retcode": 0, "data": 结果}
+
+
+@动作("translate_en2zh", "en2zh")
+def 英翻中(端, params):
+    """英文翻译成中文（0x990_2）。"""
+    words = params.get("words") or [params.get("text")]
+    words = [w for w in words if w]
+    if not words:
+        return {"status": "failed", "retcode": 1400, "message": "缺 words/text", "data": None}
+    翻译体 = b"".join([
+        消息构造._字节(1, b"en"),
+        消息构造._字节(2, b"zh"),
+        *[消息构造._字节(3, w.encode()) for w in words],
+    ])
+    body = b"".join([
+        消息构造._字节(2, 翻译体),
+        消息构造._变长(10, 1),
+        消息构造._变长(12, 1),
+    ])
+    cmd, oidb = 消息构造.构造Oidb(0x990, 2, body)
+    码, 正文, 文 = _发包(端, cmd, oidb)
+    if 码:
+        return {"status": "failed", "retcode": int(码), "message": f"翻译被拒：{文}", "data": None}
+    return {"status": "ok", "retcode": 0,
+            "data": _解析.转字典(正文 or b"") or {}}

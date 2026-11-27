@@ -1098,3 +1098,146 @@ def 设群搜索开关(端, params):
     if not 结果["ok"]:
         return _失败(结果)
     return {"status": "ok", "retcode": 0, "data": 结果["数据"]}
+
+
+# ============================================================================
+# 2026-11-27 补缺的 @动作：群分类 / 群管理员接验证 / 群待办 CRUD / 群相册
+# ============================================================================
+
+@动作("add_group_tag", "oidb_add_group_tag")
+def 加群分类标签(端, params):
+    """加群分类标签（0x967d）。参数：group_id, name, group_class(默认1)。"""
+    群号 = int(params.get("group_id") or 0)
+    名 = str(params.get("name") or "")
+    if not 群号 or not 名:
+        raise NotImplementedError("缺 group_id / name")
+    结果 = _跑(端, "加群分类标签", {
+        "group_id": 群号,
+        "name": 名,
+        "group_class": int(params.get("group_class") or 1),
+    })
+    if not 结果["ok"]:
+        return _失败(结果)
+    return {"status": "ok", "retcode": 0, "data": 结果["数据"]}
+
+
+@动作("delete_group_tag", "oidb_delete_group_tag")
+def 删群分类标签(端, params):
+    """删群分类标签（0x967e）。参数同上。"""
+    群号 = int(params.get("group_id") or 0)
+    名 = str(params.get("name") or "")
+    if not 群号 or not 名:
+        raise NotImplementedError("缺 group_id / name")
+    结果 = _跑(端, "删群分类标签", {
+        "group_id": 群号, "name": 名,
+        "group_class": int(params.get("group_class") or 1),
+    })
+    if not 结果["ok"]:
+        return _失败(结果)
+    return {"status": "ok", "retcode": 0, "data": 结果["数据"]}
+
+
+@动作("set_group_admin_receive_verify", "oidb_set_group_admin_receive_verify")
+def 设管理员接验证(端, params):
+    """设群管理员能不能看进群申请（0x904_1）。参数：group_id, user_id, enable。"""
+    群号 = int(params.get("group_id") or 0)
+    用户号 = int(params.get("user_id") or 0)
+    if not 群号 or not 用户号:
+        raise NotImplementedError("缺 group_id / user_id")
+    结果 = _跑(端, "群管理员接验证", {
+        "group_id": 群号, "user_id": 用户号,
+        "enable": bool(params.get("enable", True)),
+    })
+    if not 结果["ok"]:
+        return _失败(结果)
+    return {"status": "ok", "retcode": 0, "data": 结果["数据"]}
+
+
+# ============================================================================
+# 群待办 CRUD（0xf90_{1,2,3}）
+# ============================================================================
+
+def _群待办(端, params, 子命令):
+    群号 = int(params.get("group_id") or 0)
+    序号 = int(params.get("message_seq") or params.get("sequence") or 0)
+    if not 群号 or not 序号:
+        raise NotImplementedError("缺 group_id / message_seq")
+    body = 消息构造._变长(1, 群号) + 消息构造._变长(2, 序号)
+    cmd, oidb = 消息构造.构造Oidb(0xf90, 子命令, body)
+    码, 正文, 文 = _发包(端, cmd, oidb)
+    if 码:
+        return {"status": "failed", "retcode": int(码),
+                "message": f"群待办被拒：{文}", "data": None}
+    return {"status": "ok", "retcode": 0,
+            "data": {"group_id": 群号, "message_seq": 序号}}
+
+
+@动作("set_group_todo", "oidb_set_group_todo")
+def 设群待办(端, params):
+    return _群待办(端, params, 1)
+
+
+@动作("complete_group_todo", "oidb_complete_group_todo")
+def 完成群待办(端, params):
+    return _群待办(端, params, 2)
+
+
+@动作("cancel_group_todo", "oidb_cancel_group_todo")
+def 取消群待办(端, params):
+    return _群待办(端, params, 3)
+
+
+# ============================================================================
+# 群相册列表（web CGI）
+# ============================================================================
+
+@动作("get_group_album_list", "get_qun_album_list")
+def 取群相册(端, params):
+    """群相册列表（走 web CGI qun_list_album_v2）。"""
+    try:
+        from 服务.群相册.群相册列表 import 取列表
+        结果 = 取列表(端, params)
+    except Exception as e:
+        return {"status": "failed", "retcode": 1500,
+                "message": f"取群相册失败：{e}", "data": None}
+    return {"status": "ok", "retcode": 0, "data": 结果}
+
+
+# ============================================================================
+# 空友爱看（qzone-public）
+# ============================================================================
+
+@动作("get_qzone_public_feeds")
+def 取空友爱看(端, params):
+    """拉空友爱看推荐流（trpc over HTTPS）。"""
+    try:
+        from 服务.空间.空友爱看 import 拉推荐
+        结果 = 拉推荐(端, params)
+    except Exception as e:
+        return {"status": "failed", "retcode": 1500,
+                "message": f"拉推荐失败：{e}", "data": None}
+    return {"status": "ok", "retcode": 0, "data": 结果}
+
+
+@动作("set_qzone_public_like")
+def 空友点赞(端, params):
+    """点赞/取消赞推荐动态。"""
+    try:
+        from 服务.空间.空友爱看 import 点赞
+        结果 = 点赞(端, params)
+    except Exception as e:
+        return {"status": "failed", "retcode": 1500,
+                "message": f"点赞失败：{e}", "data": None}
+    return {"status": "ok", "retcode": 0, "data": 结果}
+
+
+@动作("comment_qzone_public_feed")
+def 空友评论(端, params):
+    """评论推荐动态。"""
+    try:
+        from 服务.空间.空友爱看 import 评论
+        结果 = 评论(端, params)
+    except Exception as e:
+        return {"status": "failed", "retcode": 1500,
+                "message": f"评论失败：{e}", "data": None}
+    return {"status": "ok", "retcode": 0, "data": 结果}

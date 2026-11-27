@@ -6,7 +6,7 @@
 删除：    opType=2，body{ 1 emojiId }
 """
 
-from 服务.规格定义 import 服务, 取变长, 取字节
+from 服务.规格定义 import 服务
 from 编解码 import 消息构造
 from 编解码.线格式层 import 线消息, WireType_LengthDelimited
 
@@ -50,7 +50,7 @@ def _反序列化(正文):
                 if g.字段号 == 1 and g.类型 == WireType_LengthDelimited:
                     ids.append((g.字节 or b"").decode("utf-8", "ignore"))
                 if g.字段号 == 4:
-                    总数 = g.变长
+                    总数 = g.整数
     return {"emoji_ids": ids, "total_count": 总数}
 
 

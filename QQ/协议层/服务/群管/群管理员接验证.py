@@ -32,7 +32,7 @@ def 反序列化(正文):
         结果 = 线消息.decode(f.字节 or b"")
         for g in (结果.全部字段 if 结果 else []):
             if g.字段号 == 1:
-                成功.append(g.变长)
+                成功.append(g.整数)
     return {"successful_uins": 成功}
 
 
