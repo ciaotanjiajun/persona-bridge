@@ -1598,6 +1598,24 @@
     "file"
    ],
    "说明": "改群头像：纯 highway 上传，扩展 GroupAvatarExtra{1:101, 2:群号, 3:{1:1}, 5:3, 6:1}，传完即生效"
+  },
+  "get_group_shut_list": {
+   "类别": "群查询",
+   "通路": "local",
+   "确认度": "实证",
+   "说明": "从 get_group_member_list 的 shut_up_timestamp 过滤（零新协议）\n2026-11-27 78 物业实测：0 人禁言回 ok+空表"
+  },
+  "get_group_signed_list": {
+   "类别": "群查询",
+   "通路": "qzone",
+   "确认度": "实证",
+   "说明": "qun.qq.com/v2/signin/trpc/GetDaySignedList（HTTP+p_skey/g_tk）\n2026-11-27 78 物业实测：0 人签到回 ok+空表，回包格式对"
+  },
+  "get_group_admin_permissions": {
+   "类别": "群管",
+   "通路": "trpc",
+   "确认度": "实证",
+   "说明": "GetAdminPermissions 0x9164_2（封包在 服务/群管/管理权限.py）\n2026-11-27 78 物业实测：能拿到 {1:[群号],2:[...],3:[...]} 原始树"
   }
  }
 }
