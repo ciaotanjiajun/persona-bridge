@@ -481,3 +481,146 @@ def uid由uin(端, uin):
                         器.记uid(uin, uid)      # 顺手记进表，下次不用再问
                     return uid
     return ""
+
+
+# ============================================================================
+# 2026-11-27 重构：从 编解码/造包/好友.py 迁来（删掉编解码/造包/ 那层）
+# 这 7 个：备注、分组、删好友、清备注、好友申请、陌生申请列表/处理
+# ============================================================================
+
+from ._跑 import _发包
+
+
+@动作("set_friend_remark")
+def 设好友备注(端, params):
+    号 = int(params.get("user_id") or 0)
+    uid = 编解码器(端).取uid(号)
+    if not uid:
+        raise NotImplementedError("不知道 user_id=%s 的 uid" % 号)
+    cmd, body = 消息构造.构造设好友备注(
+        号, uid, params.get("remark") or params.get("备注") or "")
+    try:
+        码, _, 文 = _发包(端, cmd, body)
+    except (RuntimeError, TimeoutError) as e:
+        return {"status": "failed", "retcode": 1500, "message": str(e), "data": None}
+    if 码:
+        return {"status": "failed", "retcode": int(码),
+                "message": "设好友备注被拒：%s" % 文, "data": None}
+    return {"status": "ok", "retcode": 0, "data": {"done": True}}
+
+
+@动作("set_friends_category")
+def 设好友分组(端, params):
+    uid = 编解码器(端).取uid(params.get("user_id"))
+    if not uid:
+        raise NotImplementedError("不知道 user_id 的 uid")
+    cmd, body = 消息构造.构造设好友分组(uid, int(params.get("category_id") or 0))
+    try:
+        码, _, 文 = _发包(端, cmd, body)
+    except (RuntimeError, TimeoutError) as e:
+        return {"status": "failed", "retcode": 1500, "message": str(e), "data": None}
+    if 码:
+        return {"status": "failed", "retcode": int(码),
+                "message": "设好友分组被拒：%s" % 文, "data": None}
+    return {"status": "ok", "retcode": 0, "data": {"done": True}}
+
+
+@动作("delete_friend")
+def 删好友(端, params):
+    目标 = params.get("user_id")
+    if not 目标:
+        raise NotImplementedError("删好友缺 user_id")
+    uid = 编解码器(端).取uid(int(目标))
+    if not uid:
+        raise NotImplementedError("不知道 user_id=%s 的 uid" % 目标)
+    cmd, body = 消息构造.构造删好友(uid)
+    try:
+        码, _, 文 = _发包(端, cmd, body)
+    except (RuntimeError, TimeoutError) as e:
+        return {"status": "failed", "retcode": 1500, "message": str(e), "data": None}
+    if 码:
+        return {"status": "failed", "retcode": int(码),
+                "message": "删好友被拒：%s" % 文, "data": None}
+    return {"status": "ok", "retcode": 0, "data": {"done": True}}
+
+
+@动作("clear_friend_remark")
+def 清好友备注(端, params):
+    目标 = params.get("user_id")
+    if not 目标:
+        raise NotImplementedError("清备注缺 user_id")
+    uid = 编解码器(端).取uid(int(目标))
+    if not uid:
+        raise NotImplementedError("不知道 user_id=%s 的 uid" % 目标)
+    cmd, body = 消息构造.构造清好友备注(uid)
+    try:
+        码, _, 文 = _发包(端, cmd, body)
+    except (RuntimeError, TimeoutError) as e:
+        return {"status": "failed", "retcode": 1500, "message": str(e), "data": None}
+    if 码:
+        return {"status": "failed", "retcode": int(码),
+                "message": "清备注被拒：%s" % 文, "data": None}
+    return {"status": "ok", "retcode": 0, "data": {"done": True}}
+
+
+@动作("set_friend_add_request")
+def 好友申请处理(端, params):
+    uid = 编解码器(端).取uid(params.get("user_id") or params.get("flag"))
+    if not uid:
+        raise NotImplementedError(
+            "不知道要处理谁的申请：flag 里没有 uid，user_id 也查不到")
+    cmd, body = 消息构造.构造好友申请处理(uid, bool(params.get("approve", True)))
+    try:
+        码, _, 文 = _发包(端, cmd, body)
+    except (RuntimeError, TimeoutError) as e:
+        return {"status": "failed", "retcode": 1500, "message": str(e), "data": None}
+    if 码:
+        return {"status": "failed", "retcode": int(码),
+                "message": "好友申请处理被拒：%s" % 文, "data": None}
+    return {"status": "ok", "retcode": 0,
+            "data": {"done": True, "approve": bool(params.get("approve", True))}}
+
+
+@动作("get_doubt_friends_add_request")
+def 陌生申请列表(端, params):
+    """陌生人申请（可能认识的人）。
+
+    以前这里报"应答是 trpc-sso 密文"是**错的** —— 我们请求构造得不对
+    （少了外层 #1=1），服务端只回空 body，我们当成密文。按 NRM 的
+    GetDoubtBuddyReq 重写（0xd69_0）后能拿到结构化的列表。
+    """
+    cmd, body = 消息构造.构造陌生申请列表(
+        int(params.get("count") or 20), params.get("cookie") or b"")
+    try:
+        码, 正文, 文 = _发包(端, cmd, body)
+    except (RuntimeError, TimeoutError) as e:
+        return {"status": "failed", "retcode": 1500, "message": str(e), "data": None}
+    if 码:
+        return {"status": "failed", "retcode": int(码),
+                "message": "陌生申请列表被拒：%s" % 文, "data": None}
+    解 = 消息构造.解陌生申请列表(正文 or b"")
+    return {"status": "ok", "retcode": 0,
+            "data": {"requests": 解["列表"], "reason": 解["理由"],
+                     "状态": 解["状态"],
+                     "字节数": len(正文 or b"")}}
+
+
+@动作("set_doubt_friends_add_request")
+def 陌生申请处理(端, params):
+    uid = params.get("flag") or params.get("user_id")
+    if not uid:
+        raise NotImplementedError("缺 flag 或 user_id")
+    同意 = bool(params.get("approve", True))
+    if 同意:
+        cmd, body = 消息构造.构造陌生申请同意(uid)
+    else:
+        cmd, body = 消息构造.构造陌生申请拒绝(uid)
+    try:
+        码, _, 文 = _发包(端, cmd, body)
+    except (RuntimeError, TimeoutError) as e:
+        return {"status": "failed", "retcode": 1500, "message": str(e), "data": None}
+    if 码:
+        return {"status": "failed", "retcode": int(码),
+                "message": "陌生申请处理被拒：%s" % 文, "data": None}
+    return {"status": "ok", "retcode": 0,
+            "data": {"done": True, "approve": 同意}}

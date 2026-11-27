@@ -50,3 +50,28 @@ def 删说说(端, params):
 # 说说列表与好友动态都在 协议端.py 的内建分支里（那边参数更全、还带 legacy 路由）。
 # 这两个名字**不要再在注册表里重复实现** —— 分发先命中内建，注册表这份永远不执行，
 # 只会让人以为"改了没生效"。同一件事一份实现就够了。
+
+
+@动作("like_qzone", "unlike_qzone")
+def 赞说说(端, params):
+    """给别人（或自己）的说说点/取消赞。
+
+    参数：
+      user_id / target_uin   说说主人的 uin
+      tid                    说说 id（get_qzone_feeds / get_qzone_msg_list 回来有）
+      abstime / created_time 那条说说的发布时间（秒，不知道就 0）
+    """
+    目标 = str(params.get("user_id") or params.get("target_uin") or "").strip()
+    tid = str(params.get("tid") or params.get("id") or "").strip()
+    if not 目标 or not tid:
+        return {"status": "failed", "retcode": 1400,
+                "message": "赞说说要 user_id（说说主人）和 tid", "data": None}
+    开 = params.get("_action") != "unlike_qzone"
+    try:
+        结果 = 空间说说.点赞(
+            端, 目标, tid, 开=开,
+            发布时间=int(params.get("abstime") or params.get("created_time") or 0),
+        )
+    except Exception as e:  # noqa: BLE001
+        return {"status": "failed", "retcode": 1500, "message": str(e), "data": None}
+    return {"status": "ok", "retcode": 0, "data": 结果}

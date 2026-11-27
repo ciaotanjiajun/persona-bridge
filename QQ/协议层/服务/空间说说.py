@@ -246,3 +246,46 @@ def 摊成说说(回):
         "like_count": int(条.get("likenum") or 0),
         "is_private": bool(int(条.get("secret") or 0)),
     } for 条 in (回.get("msglist") or [])]
+
+
+# ---------------------------------------------------------------------------
+# 点赞 / 取消赞（internal_dolike_app / internal_unlike_app）
+# 抄参照物 packages/protocol/src/web/qzone.ts 的 setQzoneLike。
+# unikey 形态是 `http://user.qzone.qq.com/<targetUin>/mood/<tid>` —— http，不带 s。
+# appid=311 是「说说」；fupdate=1 让服务端即时刷新计数。
+# ---------------------------------------------------------------------------
+
+_点赞口 = "https://h5.qzone.qq.com/proxy/domain/w.qzone.qq.com/cgi-bin/likes"
+_赞动作 = {"like": "internal_dolike_app", "unlike": "internal_unlike_app"}
+
+
+def 点赞(端, 目标uin, tid, 开=True, 发布时间=0):
+    """给别人的说说点/取消赞。需要给 abstime（那条说说的发布时间，秒），不知道就 0。"""
+    目标uin = str(目标uin or "").strip()
+    tid = str(tid or "").strip()
+    if not 目标uin or not tid:
+        raise ValueError("点赞要 uin 和 tid")
+    凭据 = 网页凭据.取凭据(端, "qzone.qq.com")
+    if not 凭据:
+        raise RuntimeError("拿不到 p_skey，空间接口用不了")
+    opuin = str(凭据["uin"])
+    unikey = "http://user.qzone.qq.com/%s/mood/%s" % (目标uin, tid)
+    体 = {
+        "qzreferrer": "https://user.qzone.qq.com/%s" % opuin,
+        "opuin": opuin, "unikey": unikey, "curkey": unikey,
+        "appid": "311", "typeid": "0",
+        "abstime": str(int(发布时间 or 0)), "fid": tid,
+        "from": "1", "active": "0", "fupdate": "1", "format": "json",
+    }
+    状态, 回 = 网页凭据.取网页文本(
+        "%s/%s?g_tk=%s" % (_点赞口, _赞动作["like" if 开 else "unlike"], 凭据["bkn"]),
+        体, 网页凭据.请求头(凭据, opuin))
+    if 状态 != 200:
+        raise RuntimeError("点赞被拒：HTTP %s" % 状态)
+    码 = 回.get("code") if isinstance(回, dict) else None
+    if isinstance(码, int) and 码 != 0:
+        raise RuntimeError("点赞被拒：code=%s %s" % (码, 回.get("message") or ""))
+    副 = 回.get("subcode") if isinstance(回, dict) else None
+    if isinstance(副, int) and 副 != 0:
+        raise RuntimeError("点赞被拒：subcode=%s %s" % (副, 回.get("message") or ""))
+    return {"tid": tid, "op": "like" if 开 else "unlike", "code": 码 or 0}

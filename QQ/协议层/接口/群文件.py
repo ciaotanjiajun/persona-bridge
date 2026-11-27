@@ -1194,3 +1194,64 @@ def 转存群文件(端, params):
                 "message": "转存被拒：%s（业务码=%s）" % (说明 or "无说明", 码),
                 "data": {"group_id": 群号, "file_id": 文件id}}
     return {"status": "ok", "retcode": 0, "data": {"group_id": 群号, "file_id": 文件id}}
+
+
+# ============================================================================
+# 2026-11-27 重构：从 编解码/造包/群文件.py 迁来（删掉编解码/造包/ 那层）
+# 这 3 个 q_raw_* 是「拿到原始 Oidb 结构」的旁路，给调试/联调用
+# ============================================================================
+
+from ._跑 import _发包
+from 编解码 import 消息解析 as _解析
+from 编解码 import 消息构造 as _构造
+
+
+@动作("q_raw_share_link", "get_group_share_link")
+def 群分享链接(端, params):
+    群号 = int(params.get("group_id") or 0)
+    if not 群号:
+        raise NotImplementedError("缺 group_id")
+    cmd, body = _构造.构造群分享链接(群号)
+    try:
+        码, 正文, 文 = _发包(端, cmd, body)
+    except (RuntimeError, TimeoutError) as e:
+        return {"status": "failed", "retcode": 1500, "message": str(e), "data": None}
+    if 码:
+        return {"status": "failed", "retcode": int(码),
+                "message": "群分享链接被拒：%s" % 文, "data": None}
+    return {"status": "ok", "retcode": 0,
+            "data": {"结构": _解析.转字典(正文 or b"") or {},
+                     "字节数": len(正文 or b"")}}
+
+
+@动作("get_group_tags", "q_raw_tags")
+def 群标签(端, params):
+    cmd, body = _构造.构造群标签(int(params.get("group_class") or 0))
+    try:
+        码, 正文, 文 = _发包(端, cmd, body)
+    except (RuntimeError, TimeoutError) as e:
+        return {"status": "failed", "retcode": 1500, "message": str(e), "data": None}
+    if 码:
+        return {"status": "failed", "retcode": int(码),
+                "message": "群标签被拒：%s" % 文, "data": None}
+    return {"status": "ok", "retcode": 0,
+            "data": {"结构": _解析.转字典(正文 or b"") or {},
+                     "字节数": len(正文 or b"")}}
+
+
+@动作("get_group_todo_list", "q_raw_todo")
+def 群待办(端, params):
+    群号 = int(params.get("group_id") or 0)
+    if not 群号:
+        raise NotImplementedError("缺 group_id")
+    cmd, body = _构造.构造群待办(群号)
+    try:
+        码, 正文, 文 = _发包(端, cmd, body)
+    except (RuntimeError, TimeoutError) as e:
+        return {"status": "failed", "retcode": 1500, "message": str(e), "data": None}
+    if 码:
+        return {"status": "failed", "retcode": int(码),
+                "message": "群待办被拒：%s" % 文, "data": None}
+    return {"status": "ok", "retcode": 0,
+            "data": {"结构": _解析.转字典(正文 or b"") or {},
+                     "字节数": len(正文 or b"")}}

@@ -1069,3 +1069,159 @@ def AI语音合成(端, params):
     信息["voice_id"] = 声音
     信息["备注"] = "只拿到媒体索引；要真把 amr 取回来还得走 0x12a9_200 下载（node 已附在返回里）"
     return {"status": "ok", "retcode": 0, "data": 信息}
+
+
+# ============================================================================
+# 2026-11-27 重构：从 编解码/造包/查询.py 迁来（删掉编解码/造包/ 那层）
+# 这 6 个：群历史 / 撤回 / 库密钥 / 合并转发
+# ============================================================================
+
+from ._跑 import _发包
+from 编解码.线格式层 import WireType_LengthDelimited as _WT, 线消息 as _线
+
+
+@动作("get_group_msg_history")
+def 取群历史(端, params):
+    """拉群历史 0x10c0_？：要 message_seq（末位），先查最近序号。"""
+    群号 = int(params.get("group_id") or 0)
+    if not 群号:
+        raise NotImplementedError("拉历史缺 group_id")
+    末 = int(params.get("message_seq") or 0)
+    if not 末:
+        末 = 端._最新序号(群号) if hasattr(端, "_最新序号") else 0
+    if not 末:
+        raise NotImplementedError(
+            "不知道这个群的消息序号（先让群里有人说句话，或直接带 message_seq）")
+    条数 = int(params.get("count") or 20)
+    cmd, body = 消息构造.构造拉群历史(群号, max(1, 末 - 条数), 末)
+    try:
+        码, 正文, 文 = _发包(端, cmd, body)
+    except (RuntimeError, TimeoutError) as e:
+        return {"status": "failed", "retcode": 1500, "message": str(e), "data": None}
+    if 码:
+        return {"status": "failed", "retcode": int(码),
+                "message": "群历史被拒：%s" % 文, "data": None}
+    自号 = int(端.取自己账号() or 0)
+    消息们 = 消息解析.历史转事件(正文 or b"", 自号=自号) if 自号 else []
+    return {"status": "ok", "retcode": 0,
+            "data": {"messages": 消息们,
+                     "原始": (正文 or b"").hex(),
+                     "字节数": len(正文 or b"")}}
+
+
+@动作("delete_msg")
+def 撤回(端, params):
+    """群撤回：group_id + message_seq，或 message_id（自动查索引换）。
+
+    私聊撤回要四元组（随机/客户端序号/时间/序号）——
+    只有本机发出去的才有，收到的消息撤不了（OneBot 也这么规定）。
+    """
+    群号 = params.get("group_id")
+    序号 = params.get("message_seq")
+    mid = params.get("message_id")
+    记 = None
+    if not (群号 and 序号) and mid:
+        记 = 端._查消息(mid) if hasattr(端, "_查消息") else None
+        if not 记:
+            raise NotImplementedError(
+                "撤回不了：message_id=%s 不在本地索引里；"
+                "也可以直接给 group_id + message_seq" % mid)
+        群号 = 记.get("群号")
+        序号 = 记.get("序号")
+        if 记.get("私聊"):
+            # 私聊撤回要 (对方uid, 序号, mid, 随机, 时间, 客户端序号)
+            if not 记.get("随机"):
+                raise NotImplementedError(
+                    "这条私聊不是本机发的（收到的消息不带 随机/客户端序号），撤回不了")
+            编 = getattr(端, "编解码", None)
+            对方uid = 编.取uid(int(记.get("用户号") or 0)) if 编 else ""
+            if not 对方uid:
+                raise NotImplementedError("私聊撤回还不知道对方 uid（先让 TA 发条消息）")
+            cmd, body = 消息构造.构造私聊撤回(
+                对方uid, int(记.get("序号") or 0), int(mid),
+                int(记["随机"]), int(记.get("时间") or 0),
+                int(记.get("客户端序号") or 0))
+            try:
+                码, _, 文 = _发包(端, cmd, body)
+            except (RuntimeError, TimeoutError) as e:
+                return {"status": "failed", "retcode": 1500, "message": str(e), "data": None}
+            if 码:
+                return {"status": "failed", "retcode": int(码),
+                        "message": "私聊撤回被拒：%s" % 文, "data": None}
+            return {"status": "ok", "retcode": 0, "data": {"done": True}}
+    if not (群号 and 序号):
+        raise NotImplementedError("撤回不了：缺 group_id 或 message_seq（或给 message_id）")
+    cmd, body = 消息构造.构造群撤回(int(群号), int(序号))
+    try:
+        码, _, 文 = _发包(端, cmd, body)
+    except (RuntimeError, TimeoutError) as e:
+        return {"status": "failed", "retcode": 1500, "message": str(e), "data": None}
+    if 码:
+        return {"status": "failed", "retcode": int(码),
+                "message": "撤回被拒：%s" % 文, "data": None}
+    return {"status": "ok", "retcode": 0, "data": {"done": True}}
+
+
+@动作("get_db_key", "q_raw_dbkey")
+def 取库密钥(端, params):
+    """从 nt_db 头部抠 KDF salt，再问 QQ 要 dbKey。"""
+    路 = params.get("db_path") or 消息构造.默认消息库路径() \
+        if hasattr(消息构造, "默认消息库路径") else params.get("db_path") or ""
+    if not 路:
+        raise NotImplementedError("缺 db_path")
+    try:
+        salt = 消息构造.取库盐(路)
+    except OSError as e:
+        return {"status": "failed", "retcode": 1404,
+                "message": "读不到库文件 %s：%s" % (路, e), "data": None}
+    if not salt:
+        return {"status": "failed", "retcode": 1404,
+                "message": "%s 头部偏移 47 处不是 128 字符 hex 盐" % 路, "data": None}
+    cmd, body = 消息构造.构造取库密钥(salt)
+    try:
+        码, 正文, 文 = _发包(端, cmd, body, 要头=False)
+    except (RuntimeError, TimeoutError) as e:
+        return {"status": "failed", "retcode": 1500, "message": str(e), "data": None}
+    if 码:
+        return {"status": "failed", "retcode": int(码),
+                "message": "0xcde_2 应答说不行：%s" % 文, "data": None}
+    # 应答体里 #4 是 { 2: { 1: dbKey } }，两层 #2 / #1 才到 hex 字符串
+    密钥 = ""
+    内 = _线.decode(正文 or b"")
+    for f in (内.全部字段 if 内 is not None else []):
+        if f.字段号 != 2 or f.类型 != _WT:
+            continue
+        层 = _线.decode(f.字节 or b"")
+        for g in (层.全部字段 if 层 is not None else []):
+            if g.字段号 == 1 and g.类型 == _WT and g.字节:
+                try:
+                    密钥 = g.字节.decode("ascii")
+                except UnicodeDecodeError:
+                    密钥 = ""
+    return {"status": "ok", "retcode": 0,
+            "data": {"db_key": 密钥, "salt": salt}}
+
+
+@动作("get_forward_msg", "q_raw_forward")
+def 取合并转发(端, params):
+    res = params.get("id") or params.get("res_id") or ""
+    自己uid = 编解码器(端).取uid(端.取自己账号() or 0) \
+        if hasattr(端, "取自己账号") else ""
+    if not (res and 自己uid):
+        raise NotImplementedError("合并转发缺 res_id 或自己的 uid")
+    cmd, body = 消息构造.构造取合并转发(res, 自己uid)
+    try:
+        码, 正文, 文 = _发包(端, cmd, body)
+    except (RuntimeError, TimeoutError) as e:
+        return {"status": "failed", "retcode": 1500, "message": str(e), "data": None}
+    if 码:
+        return {"status": "failed", "retcode": int(码),
+                "message": "取合并转发被拒：%s" % 文, "data": None}
+    解 = 端._解合并转发(正文) if hasattr(端, "_解合并转发") else None
+    return {"status": "ok", "retcode": 0,
+            "data": 解 if 解 is not None else {"原始": (正文 or b"").hex(),
+                                              "字节数": len(正文 or b"")}}
+
+
+def 编解码器(端):
+    return getattr(端, "编解码", None) or 端

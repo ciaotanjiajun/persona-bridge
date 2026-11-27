@@ -541,22 +541,96 @@ def 构造好友申请处理(目标uid, 同意):
 
 
 def 构造陌生申请列表(条数=20, uk=b""):
-    """拉「可能认识的人 / 陌生人申请」列表。uk 是翻页游标，第一次给空。"""
+    """拉「可能认识的人 / 陌生人申请」列表（0xd69_0，NRM 的 GetDoubtBuddyReq）。
+
+    请求包：{ 1: 1, 2: { 1: num, 2: uk } }
+    （注意是**两层**：外层 #1=1，内层 #1=条数、#2=翻页游标。我之前少一层，
+      服务端只回了个空 body，就以为是"trpc-sso 密文"，其实是我们问得不对。）
+    """
     内 = b"".join([_变长(1, int(条数)), _字节(2, uk or b"")])
-    体 = _字节(2, 内)
+    体 = _变长(1, 1) + _字节(2, 内)
     return 构造Oidb(3433, 0, 体)
 
 
+def 解陌生申请列表(正文):
+    """解 0xd69_0 应答（NRM 的 OidbDoubtGetResp）。
+
+    响应：{ 1: status, 2: { 1: [item...], 2: reason } }
+    item：{ 1: uid(str) | uin(num), 2: nick, 3: age, 4: sex, 5: msg, 6: source,
+            7: reason, 8: reqTime, 9: groupCode, 10: commFriendNum }
+
+    注意：item 的 #1 在不同 QQ 版本里**类型不一样**（有的 string uid，有的
+    varint uin），NRM 是先解 string 形状、再解 numeric 形状，逐条 merge。
+    """
+    from 编解码.线格式层 import 线消息, WireType_LengthDelimited as LD
+
+    def _解一层(字节):
+        return 线消息.decode(字节 or b"") if 字节 else None
+
+    根 = _解一层(正文)
+    if 根 is None:
+        return {"状态": 0, "理由": "", "列表": []}
+    状态, 理由 = 0, ""
+    项字节们 = []
+    for f in 根.全部字段:
+        if f.类型 == LD:
+            if f.字段号 == 2:
+                内 = _解一层(f.字节)
+                for g in (内.全部字段 if 内 is not None else []):
+                    if g.类型 == LD:
+                        if g.字段号 == 1:
+                            项字节们.append(g.字节 or b"")   # repeated #1
+                        elif g.字段号 == 2:
+                            理由 = (g.字节 or b"").decode("utf-8", "ignore")
+        elif f.字段号 == 1:
+            状态 = f.整数
+
+    # 每个 #1 都是一个 item，decode 后逐个翻
+    项们 = []
+    for 字节 in 项字节们:
+        节点 = _解一层(字节)
+        项 = {}
+        for f in (节点.全部字段 if 节点 is not None else []):
+            if f.类型 == LD:
+                if f.字段号 == 1:
+                    项["uid"] = (f.字节 or b"").decode("utf-8", "ignore")
+                elif f.字段号 == 2:
+                    项["nick"] = (f.字节 or b"").decode("utf-8", "ignore")
+                elif f.字段号 == 5:
+                    项["msg"] = (f.字节 or b"").decode("utf-8", "ignore")
+                elif f.字段号 == 6:
+                    项["source"] = (f.字节 or b"").decode("utf-8", "ignore")
+                elif f.字段号 == 7:
+                    项["reason"] = (f.字节 or b"").decode("utf-8", "ignore")
+            else:
+                if f.字段号 == 1:
+                    项["user_id"] = f.整数        # 部分版本把 uin 放 #1 varint
+                elif f.字段号 == 3:
+                    项["age"] = f.整数
+                elif f.字段号 == 4:
+                    项["sex"] = f.整数
+                elif f.字段号 == 8:
+                    项["reqTime"] = f.整数
+                elif f.字段号 == 9:
+                    项["group_code"] = f.整数
+                elif f.字段号 == 10:
+                    项["comm_friend_num"] = f.整数
+        if 项:
+            项们.append(项)
+    return {"状态": 状态, "理由": 理由, "列表": 项们}
+
+
 def 构造陌生申请拒绝(uid):
-    体 = _字节(2, _字节(1, str(uid).encode("utf-8")))
+    """NRM 的 reject-doubt-buddy-req：{ 1: 1, 3: { 1: uid } }（cmd=3433 sub=0）"""
+    体 = _变长(1, 1) + _字节(3, _字节(1, str(uid).encode("utf-8")))
     return 构造Oidb(3433, 0, 体)
 
 
 def 构造陌生申请同意(uid):
-    体 = b"".join([
-        _字节(1, b""),
-        _字节(2, str(uid).encode("utf-8")),
-    ])
+    """NRM 的 approve-doubt-buddy-req：{ 1: selfUid, 2: targetUid }（cmd=3442 sub=0）"""
+    自己 = _字节(1, b"")         # selfUid 用空串，让服务端按当前登录号
+    目标 = _字节(2, str(uid).encode("utf-8"))
+    体 = 自己 + 目标
     return 构造Oidb(3442, 0, 体)
 
 
@@ -646,13 +720,19 @@ def 构造清好友备注(目标uid):
 
 
 def 构造群分享链接(群号):
-    """OidbGroupShareLinkRequest 0x9060_3 { 1: type(=1), 2: { 1: groupCode, 2: 附加, 3: 短链 } }"""
+    """OidbGroupShareLinkRequest 0x9060_3（NRM 的 GetGroupShareLink）。
+
+    请求：{ 1: type, 12: { 1: groupCode, 3: additionalParam, 4: needShortUrl } }
+    （**group 在 #12**，不是 #2 —— NRM 的 proto-def 写得很清楚。
+      group 内字段是 1/3/4，跳过 #2。之前我用 2 + 1/2/3，服务端一直拒。）
+    type=2，uinForm=1（保留位）。
+    """
     体 = b"".join([
-        _变长(1, 1),
-        _字节(2, b"".join([_变长(1, int(群号)),
-                          _字节(2, b""), _变长(3, 1)])),
+        _变长(1, 2),                                    # type=2
+        _字节(12, b"".join([_变长(1, int(群号)),
+                           _字节(3, b""), _变长(4, 1)])),
     ])
-    return 构造Oidb(36960, 3, 体)
+    return 构造Oidb(36960, 3, 体, 保留=1)
 
 
 def 构造群标签(群类型=0):
