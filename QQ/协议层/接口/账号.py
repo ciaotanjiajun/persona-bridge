@@ -213,3 +213,130 @@ def 取凭据(端, params):
         "csrf_token": 网页凭据.算令牌(罐.get("skey") or ""),
         "bkn_p_skey": 网页凭据.算令牌(罐.get("p_skey") or ""),
         "调试": 调试}}
+
+
+# ============================================================================
+# 2026-11-27 重构：从 编解码/造包/账号.py 迁来（删掉编解码/造包/ 那层）
+# get_profile_like 是 OneBot 标准动作：查名片获赞数
+# ============================================================================
+
+from ._跑 import _发包
+from 编解码 import 消息构造 as _构造, 消息解析 as _解析
+
+
+@动作("get_profile_like")
+def 取获赞(端, params):
+    """名片获赞：自己用 sub=13、查别人用 sub=12（GetLike 0x7ed）。"""
+    号 = int(params.get("user_id") or 0)
+    自己 = int(端.取自己账号() or 0)
+    编 = getattr(端, "编解码", None)
+    uid = 编.取uid(号 or 自己) if 编 else ""
+    if not uid:
+        raise NotImplementedError("不知道这个人的 uid")
+    cmd, body = _构造.构造取获赞(uid, int(params.get("start") or 0),
+                            int(params.get("count") or 10),
+                            查自己=(not 号) or 号 == 自己)
+    try:
+        码, 正文, 文 = _发包(端, cmd, body)
+    except (RuntimeError, TimeoutError) as e:
+        return {"status": "failed", "retcode": 1500, "message": str(e), "data": None}
+    if 码:
+        return {"status": "failed", "retcode": int(码),
+                "message": "获赞查询被拒：%s" % 文, "data": None}
+    return {"status": "ok", "retcode": 0,
+            "data": _解析.转字典(正文 or b"") or {}}
+
+
+# ============================================================================
+# 2026-11-27 补真缺口：机器侧真的在调、我们还没包的 @动作。
+# 三个都用现成的 构造Xxx（消息构造.py 里早写好了），只是没暴露成 OneBot 动作。
+# ============================================================================
+
+
+@动作("set_self_longnick")
+def 设个性签名(端, params):
+    """改自己的个性签名（tag=102）。
+
+    `构造改昵称(自己uin, 内容)` 名字起得有歧义（它做的是 0x112a_2 的 tag 102
+    = 个性签名），所以这里按 OneBot 动作名写成 set_self_longnick —— 参照物里
+    这个动作也是改签名的。
+    """
+    内容 = params.get("long_nick") or params.get("longnick") or params.get("content")
+    if 内容 is None:
+        raise NotImplementedError("set_self_longnick 缺 long_nick")
+    自己 = int(端.取自己账号() or 0)
+    if not 自己:
+        raise NotImplementedError("还不知道自己的账号")
+    cmd, body = _构造.构造改昵称(自己, str(内容))
+    try:
+        码, 正文, 文 = _发包(端, cmd, body)
+    except (RuntimeError, TimeoutError) as e:
+        return {"status": "failed", "retcode": 1500, "message": str(e), "data": None}
+    if 码:
+        return {"status": "failed", "retcode": int(码),
+                "message": "改签名被拒：%s" % 文, "data": None}
+    return {"status": "ok", "retcode": 0,
+            "data": _解析.转字典(正文 or b"") or {}}
+
+
+@动作("set_input_status")
+def 设输入状态(端, params):
+    """告诉对方我在打字（0xcd4_1）。**必须先拿 uid**（构造要 uid 不是 uin）。
+
+    chat_type：1=私聊，2=群；event_type：1=正在输入，2=正在录音（参照物这么标）。
+    """
+    uid = None
+    编 = getattr(端, "编解码", None)
+    目标 = int(params.get("user_id") or 0)
+    if 编 and 目标:
+        uid = 编.取uid(目标)
+    if not uid:
+        raise NotImplementedError("不知道 user_id=%s 的 uid（先让 TA 发条消息）"
+                                  % params.get("user_id"))
+    聊天类型 = 2 if params.get("group_id") else 1
+    事件 = int(params.get("event_type") or 1)
+    cmd, body = _构造.构造输入状态(uid, 聊天类型=聊天类型, 事件=事件)
+    try:
+        码, 正文, 文 = _发包(端, cmd, body)
+    except (RuntimeError, TimeoutError) as e:
+        return {"status": "failed", "retcode": 1500, "message": str(e), "data": None}
+    if 码:
+        return {"status": "failed", "retcode": int(码),
+                "message": "输入状态被拒：%s" % 文, "data": None}
+    return {"status": "ok", "retcode": 0,
+            "data": _解析.转字典(正文 or b"") or {}}
+
+
+@动作("send_like", "friend_poke")
+def 点赞或戳一戳(端, params):
+    """名片点赞（SendLike 0x7e5_104）或戳一戳（0x6a6 —— 让 QQ 顶一下）。
+
+    两个共用入口，靠 action 名分流：
+      send_like   → 构造点赞(uid, 次数)
+      friend_poke → 构造戳(uid)
+    """
+    动作名 = params.get("_action") or "send_like"
+    编 = getattr(端, "编解码", None)
+    目标 = int(params.get("user_id") or 0)
+    if not 目标:
+        raise NotImplementedError("要 user_id")
+    if 动作名 == "friend_poke":
+        # 戳一戳按 uin 走（不是 uid），群戳要带 群号
+        cmd, body = _构造.构造戳一戳(目标, 群号=params.get("group_id"))
+    else:
+        if not 编:
+            raise NotImplementedError("协议端没绑编解码器")
+        uid = 编.取uid(目标)
+        if not uid:
+            raise NotImplementedError("不知道 user_id=%s 的 uid（先让 TA 发条消息）" % 目标)
+        次数 = int(params.get("count") or params.get("times") or 1)
+        cmd, body = _构造.构造点赞(uid, 次数)
+    try:
+        码, 正文, 文 = _发包(端, cmd, body)
+    except (RuntimeError, TimeoutError) as e:
+        return {"status": "failed", "retcode": 1500, "message": str(e), "data": None}
+    if 码:
+        return {"status": "failed", "retcode": int(码),
+                "message": "%s 被拒：%s" % (动作名, 文), "data": None}
+    return {"status": "ok", "retcode": 0,
+            "data": _解析.转字典(正文 or b"") or {}}

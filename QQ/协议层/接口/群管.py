@@ -903,3 +903,198 @@ def 群管权限查询(端, params):
         raise NotImplementedError("缺 user_id 或 user_ids")
     结果 = _跑(端, "管理权限", {"group_id": 群号, "uins": uins})
     return _失败(结果) if not 结果["ok"] else _ok(结果)
+
+
+# ============================================================================
+# 2026-11-27 重构：从 编解码/造包/群管.py 迁来（删掉编解码/造包/ 那层）
+# 这 4 个：群详情 / 群成员列表（原始）/ 群申请列表 / 群申请处理
+# ============================================================================
+
+from ._跑 import _发包
+from 编解码 import 消息解析 as _解析
+from 编解码 import 消息构造 as _构造
+
+
+@动作("get_group_member_list_raw")
+def 群成员列表原始(端, params):
+    """0xfe7_3 的**原始结构**，给调试用；常规的 get_group_member_list 走快照。"""
+    群号 = int(params.get("group_id") or 0)
+    if not 群号:
+        raise NotImplementedError("缺 group_id")
+    cmd, body = _构造.构造群成员列表(群号)
+    try:
+        码, 正文, 文 = _发包(端, cmd, body)
+    except (RuntimeError, TimeoutError) as e:
+        return {"status": "failed", "retcode": 1500, "message": str(e), "data": None}
+    if 码:
+        return {"status": "failed", "retcode": int(码),
+                "message": "群成员列表被拒：%s" % 文, "data": None}
+    return {"status": "ok", "retcode": 0,
+            "data": _解析.转字典(正文 or b"") or {}}
+
+
+@动作("get_group_system_msg")
+def 群申请列表(端, params):
+    """FetchGroupRequests 0x10c0_1：入群申请。"""
+    cmd, body = _构造.构造群申请列表(int(params.get("count") or 50),
+                                 int(params.get("cursor") or 0))
+    try:
+        码, 正文, 文 = _发包(端, cmd, body)
+    except (RuntimeError, TimeoutError) as e:
+        return {"status": "failed", "retcode": 1500, "message": str(e), "data": None}
+    if 码:
+        return {"status": "failed", "retcode": int(码),
+                "message": "群申请列表被拒：%s" % 文, "data": None}
+    return {"status": "ok", "retcode": 0,
+            "data": _解析.转字典(正文 or b"") or {}}
+
+
+@动作("set_group_add_request")
+def 群申请处理(端, params):
+    """SetGroupNotification 0x10c8_1：同意 / 拒绝入群申请。"""
+    cmd, body = _构造.构造群申请处理(
+        int(params.get("group_id") or 0),
+        int(params.get("sequence") or 0),
+        bool(params.get("approve")),
+        int(params.get("type") or 1),
+        params.get("reason") or "")
+    try:
+        码, _, 文 = _发包(端, cmd, body)
+    except (RuntimeError, TimeoutError) as e:
+        return {"status": "failed", "retcode": 1500, "message": str(e), "data": None}
+    if 码:
+        return {"status": "failed", "retcode": int(码),
+                "message": "群申请处理被拒：%s" % 文, "data": None}
+    return {"status": "ok", "retcode": 0,
+            "data": {"done": True,
+                     "approve": bool(params.get("approve"))}}
+
+
+# ============================================================================
+# 2026-11-27 参考 NRM 补：群成员权限（0x89a_0 的 settings #23/#24 形状）
+# ============================================================================
+
+@动作("set_group_member_permission", "oidb_set_member_permission")
+def 设成员权限(端, params):
+    """改群成员的「上传相册 / 临时会话 / 创建群」三个能力之一（NRM 的 SetMemberPermission）。
+
+    permission: "upload_album" | "create_group" | "temporary_session"
+    allow: true=允许（清 deny 位）、false=禁止（置 deny 位）
+    current_privilege_flag: 群当前的 appPrivilegeFlag（从 群扩展信息 里查）。
+    QQ 服务端一次只改一位 —— 改多个就依次调（NRM 也是这么写的）。
+    """
+    群号 = int(params.get("group_id") or 0)
+    if not 群号:
+        raise NotImplementedError("缺 group_id")
+    参数 = {"group_id": 群号,
+            "permission": params.get("permission") or "",
+            "allow": bool(params.get("allow", True)),
+            "current_privilege_flag": int(params.get("current_privilege_flag") or 0)}
+    结果 = _跑(端, "成员权限", 参数)
+    if not 结果["ok"]:
+        return _失败(结果)
+    return {"status": "ok", "retcode": 0, "data": 结果["数据"]}
+
+
+@动作("set_group_admin_permissions", "oidb_set_admin_permissions")
+def 设管理员细分权限(端, params):
+    """给某个管理员细调权限（0x9c1c_2）—— 撤回群员消息 / 踢人（含每日上限）。
+
+    和 set_group_admin（0x1096_1，设/取消管理员）**不是一回事**。
+    kick_member 启用时 kick_member_per_day 必填：0/5/10/20/50/100/200。
+    """
+    群号 = int(params.get("group_id") or 0)
+    用户 = int(params.get("user_id") or 0)
+    if not 群号 or not 用户:
+        raise NotImplementedError("缺 group_id / user_id")
+    参数 = {"group_id": 群号, "user_id": 用户,
+            "recall_member_message": params.get("recall_member_message"),
+            "kick_member": params.get("kick_member"),
+            "kick_member_per_day": params.get("kick_member_per_day")}
+    结果 = _跑(端, "管理员权限", 参数)
+    if not 结果["ok"]:
+        return _失败(结果)
+    return {"status": "ok", "retcode": 0, "data": 结果["数据"]}
+
+
+# ============================================================================
+# 2026-11-27 参考 NRM 补：入群方式（0x89a_0 的 settings #16 形状）
+# ============================================================================
+
+@动作("set_group_add_option", "oidb_set_add_option")
+def 设入群方式(端, params):
+    """设入群方式（0x89a_0）。
+
+    参数：
+        group_id: 群号
+        add_type: 0 允许任何人 / 1 验证问题 / 2 答对问题 / 3 群主审批 /
+                  4 答对问题（带 answer） / 5 或 55 只发问题
+        group_question: 问题（add_type 是 1/2/4/5/55 时用）
+        group_answer: 答案（add_type=4 时用；5/55 自动清空）
+    """
+    群号 = int(params.get("group_id") or 0)
+    if not 群号:
+        raise NotImplementedError("缺 group_id")
+    类型 = int(params.get("add_type") or 0)
+    if 类型 not in (0, 1, 2, 3, 4, 5, 55):
+        raise NotImplementedError("add_type 只能是 0/1/2/3/4/5/55")
+    参数 = {"group_id": 群号, "add_type": 类型,
+            "group_question": params.get("group_question") or "",
+            "group_answer": params.get("group_answer") or ""}
+    结果 = _跑(端, "入群方式", 参数)
+    if not 结果["ok"]:
+        return _失败(结果)
+    return {"status": "ok", "retcode": 0, "data": 结果["数据"]}
+
+
+# ============================================================================
+# 2026-11-27 参考 NRM 补：新成员可看历史（0x89a_0 的 settings #42/#43）
+# ============================================================================
+
+@动作("set_new_member_history_visibility", "oidb_set_new_member_history_visibility")
+def 设新成员可看历史(端, params):
+    """设新成员入群后能不能看历史消息。
+
+    参数：
+        group_id: 群号
+        visible: True 允许 / False 禁止
+        current_group_flag_ext4: 当前的 groupFlagExt4（位掩码）；
+            不知道就传 0（只改这一位，其他位不动）
+    """
+    群号 = int(params.get("group_id") or 0)
+    if not 群号:
+        raise NotImplementedError("缺 group_id")
+    参数 = {"group_id": 群号,
+            "visible": bool(params.get("visible", True)),
+            "current_group_flag_ext4": int(params.get("current_group_flag_ext4") or 0)}
+    结果 = _跑(端, "新成员历史", 参数)
+    if not 结果["ok"]:
+        return _失败(结果)
+    return {"status": "ok", "retcode": 0, "data": 结果["数据"]}
+
+
+# ============================================================================
+# 2026-11-27 参考 NRM 补：群搜索开关（0x89a_0 的 settings #35/#36）
+# ============================================================================
+
+@动作("set_group_search", "oidb_set_group_search")
+def 设群搜索开关(端, params):
+    """设群的"被搜索方式"。
+
+    参数：
+        group_id: 群号
+        no_finger_open: 0/1，关键词/群指纹搜索（None=不改）
+        no_code_finger_open: 0/1，群号搜索（None=不改）
+    """
+    群号 = int(params.get("group_id") or 0)
+    if not 群号:
+        raise NotImplementedError("缺 group_id")
+    参数 = {"group_id": 群号}
+    if params.get("no_finger_open") is not None:
+        参数["no_finger_open"] = int(params["no_finger_open"])
+    if params.get("no_code_finger_open") is not None:
+        参数["no_code_finger_open"] = int(params["no_code_finger_open"])
+    结果 = _跑(端, "搜索开关", 参数)
+    if not 结果["ok"]:
+        return _失败(结果)
+    return {"status": "ok", "retcode": 0, "data": 结果["数据"]}
