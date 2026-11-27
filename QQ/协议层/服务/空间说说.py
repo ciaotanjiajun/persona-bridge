@@ -289,3 +289,81 @@ def 点赞(端, 目标uin, tid, 开=True, 发布时间=0):
     if isinstance(副, int) and 副 != 0:
         raise RuntimeError("点赞被拒：subcode=%s %s" % (副, 回.get("message") or ""))
     return {"tid": tid, "op": "like" if 开 else "unlike", "code": 码 or 0}
+
+
+# ---------------------------------------------------------------------------
+# 详情（0x97b1_1 / GetFeedDetail，走 h5 的 http2rpc gotrpc）
+# 抄参照物 packages/protocol/src/web/qzone-public.ts 的 getQzoneFeedDetail。
+# 不是 trpc 直连 —— 是 h5.qzone.qq.com 的 HTTP JSON 转发：
+#   POST https://h5.qzone.qq.com/http2rpc/gotrpc/v1/{service}/{method}
+#   x-oidb 头是 JSON 字符串 {"uint32_command":"0x97b1","uint32_service_type":"1"}
+# ugc_id 是 protobuf（appId=311, uin, publishTime, tid），然后 base64。
+# tid 是 24 位 hex = 12 字节，前 4 字节 LE 是 uin、4-8 字节 LE 是 publishTime。
+# ---------------------------------------------------------------------------
+
+_详情口 = "https://h5.qzone.qq.com/http2rpc/gotrpc/v1/GetFeedDetail/GetFeedDetail"
+
+
+def _编码ugc(tid):
+    """24 位 hex tid → base64 protobuf ugc_id。"""
+    import base64
+    import struct
+    try:
+        raw = bytes.fromhex(tid)
+    except ValueError:
+        raise ValueError("tid 必须是 24 位十六进制")
+    if len(raw) != 12:
+        raise ValueError("tid 必须是 24 位十六进制（12 字节）")
+    uin = struct.unpack("<I", raw[0:4])[0]
+    时间 = struct.unpack("<I", raw[4:8])[0]
+    变长 = lambda n, v: bytes([(n << 3) | 0]) + _变长bytes(v)
+    字节 = lambda n, s: bytes([(n << 3) | 2]) + _变长bytes(len(s)) + s
+    out = b"".join([
+        变长(1, 311), 字节(2, b"") if False else 变长(2, uin),
+        变长(3, 时间),
+        字节(4, b""), 字节(5, b""), 字节(6, b"0"),
+        字节(8, tid.encode("ascii")),
+    ])
+    return base64.b64encode(out).decode("ascii")
+
+
+def _变长bytes(v):
+    out = b""
+    v = int(v)
+    while v > 0x7F:
+        out += bytes([(v & 0x7F) | 0x80])
+        v >>= 7
+    return out + bytes([v & 0x7F])
+
+
+def 详情(端, tid):
+    """某条说说的详情（含评论）。tid 必须 24 位 hex。"""
+    tid = str(tid or "").strip().lower()
+    ugc = _编码ugc(tid)
+    凭据 = 网页凭据.取凭据(端, "qzone.qq.com")
+    if not 凭据:
+        raise RuntimeError("拿不到 p_skey，空间接口用不了")
+    头 = dict(网页凭据.请求头(凭据, 凭据["uin"],
+                          "https://h5.qzone.qq.com/pc-qzone/index.html"))
+    头["Content-Type"] = "application/json"
+    头["x-web-qua"] = "V1_HT5_QZ_9.9.32_001_IDC_B"
+    头["x-oidb"] = '{"uint32_command":"0x97b1","uint32_service_type":"1"}'
+    体 = {
+        "union_id": {"feed_id": tid, "ugc_id": ugc, "adv_id": None},
+        "feed_action_domain_type": 1,
+        "from_page": 1,
+    }
+    import json as _j
+    状态, 回 = 网页凭据.取网页文本(
+        "%s?g_tk=%s" % (_详情口, 凭据["bkn"]),
+        _j.dumps(体), 头)
+    if 状态 != 200:
+        raise RuntimeError("详情被拒：HTTP %s" % 状态)
+    if not isinstance(回, dict) or 回.get("retcode") not in (0, None):
+        raise RuntimeError("详情被拒：retcode=%s %s"
+                           % (回.get("retcode") if isinstance(回, dict) else "?",
+                              回.get("message") if isinstance(回, dict) else ""))
+    数据 = (回.get("data") or {})
+    动 = (数据.get("feed") or {}).get("feed") or {}
+    return {"tid": tid, "raw": 数据, "feed": 动,
+            "comments": ((动.get("cell_comment") or {}).get("comments") or [])}

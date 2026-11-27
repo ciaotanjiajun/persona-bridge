@@ -75,3 +75,17 @@ def 赞说说(端, params):
     except Exception as e:  # noqa: BLE001
         return {"status": "failed", "retcode": 1500, "message": str(e), "data": None}
     return {"status": "ok", "retcode": 0, "data": 结果}
+
+
+@动作("get_qzone_detail")
+def 看说说详情(端, params):
+    """某条说说的详情（含评论）。tid 必须是 24 位十六进制。"""
+    tid = str(params.get("tid") or params.get("id") or "").strip()
+    if not tid:
+        return {"status": "failed", "retcode": 1400,
+                "message": "看详情要 tid", "data": None}
+    try:
+        结果 = 空间说说.详情(端, tid)
+    except Exception as e:  # noqa: BLE001
+        return {"status": "failed", "retcode": 1500, "message": str(e), "data": None}
+    return {"status": "ok", "retcode": 0, "data": 结果}
