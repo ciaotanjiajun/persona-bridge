@@ -89,3 +89,21 @@ def 看说说详情(端, params):
     except Exception as e:  # noqa: BLE001
         return {"status": "failed", "retcode": 1500, "message": str(e), "data": None}
     return {"status": "ok", "retcode": 0, "data": 结果}
+
+
+@动作("set_qzone_right")
+def 改说说权限(端, params):
+    """改说说的查看权限（1/4/16/64/128）。ugc_right=16/128 时要 target_uins。"""
+    tid = str(params.get("tid") or params.get("id") or "").strip()
+    if not tid:
+        return {"status": "failed", "retcode": 1400,
+                "message": "改权限要 tid", "data": None}
+    try:
+        结果 = 空间说说.改权限(
+            端, tid,
+            int(params.get("ugc_right") or 1),
+            目标=params.get("target_uins") or params.get("allow_uins") or [],
+        )
+    except Exception as e:  # noqa: BLE001
+        return {"status": "failed", "retcode": 1500, "message": str(e), "data": None}
+    return {"status": "ok", "retcode": 0, "data": 结果}
