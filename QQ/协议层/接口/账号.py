@@ -17,6 +17,10 @@ import os
 import subprocess
 
 from .注册 import 动作
+from ._跑 import _发包
+from 编解码 import 消息构造
+from 编解码 import 消息构造 as _构造
+from 编解码 import 消息解析 as _解析
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # 协议层
 QQ根 = os.path.dirname(ROOT)                                          # 连接/QQ
@@ -220,8 +224,7 @@ def 取凭据(端, params):
 # get_profile_like 是 OneBot 标准动作：查名片获赞数
 # ============================================================================
 
-from ._跑 import _发包
-from 编解码 import 消息构造 as _构造, 消息解析 as _解析
+# 已 import：_发包 / 消息构造 / _解析（在文件顶部）
 
 
 @动作("get_profile_like")
@@ -364,3 +367,50 @@ def 取状态(端, params):
     return {"status": "ok", "retcode": 0,
             "data": {"online": 连, "good": 连,
                      "status": "online" if 连 else "offline"}}
+
+
+# ============================================================================
+# 2026-11-27 补：set_qq_profile / set_qq_avatar
+# ============================================================================
+
+@动作("set_qq_profile")
+def 设QQ资料(端, params):
+    """设 QQ 资料（0x112a_2）：昵称 / 个人说明 / 性别。"""
+    取 = params.get
+    串表 = b""
+    for 号, 名 in [(20002, "nickname"), (102, "personal_note")]:
+        if 取(名) is not None:
+            条 = 消息构造._变长(1, 号) + 消息构造._字节(2, str(取(名)).encode())
+            串表 += 消息构造._字节(2, 条)
+    整表 = b""
+    if 取("sex") is not None:
+        条 = 消息构造._变长(1, 31000) + 消息构造._变长(2, int(取("sex")))
+        整表 += 消息构造._字节(3, 条)
+    body = 消息构造._变长(1, int(取("user_id") or 0)) + 串表 + 整表
+    cmd, oidb = 消息构造.构造Oidb(0x112a, 2, body)
+    码, 正文, 文 = _发包(端, cmd, oidb)
+    if 码:
+        return {"status": "failed", "retcode": int(码),
+                "message": f"设资料被拒：{文}", "data": None}
+    return {"status": "ok", "retcode": 0,
+            "data": {"user_id": 取("user_id"),
+                     "nickname": 取("nickname"),
+                     "personal_note": 取("personal_note")}}
+
+
+@动作("set_qq_avatar")
+def 设QQ头像(端, params):
+    """设 QQ 头像 —— highway 上传（cmdId=90）。参数：file（本地图片路径）。"""
+    路 = str(params.get("file") or params.get("path") or "").strip()
+    if not 路 or not os.path.isfile(路):
+        return {"status": "failed", "retcode": 1400,
+                "message": "set_qq_avatar 要本地图片 file", "data": None}
+    try:
+        from 服务.账号.设头像 import 设头像
+        图片字节 = open(路, "rb").read()
+        ok = 设头像(端, 图片字节)
+    except Exception as e:
+        return {"status": "failed", "retcode": 1500,
+                "message": f"设头像失败：{e}", "data": None}
+    return {"status": "ok" if ok else "failed",
+            "retcode": 0 if ok else 1500, "data": {"ok": bool(ok)}}

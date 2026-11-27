@@ -35,7 +35,7 @@ def 反序列化(正文):
 def 取变长(根, 号):
     for f in (根.全部字段 if 根 else []):
         if f.字段号 == 号 and f.类型 == 0:
-            return f.变长
+            return f.整数
     return 0
 
 

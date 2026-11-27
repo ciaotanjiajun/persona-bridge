@@ -17,6 +17,8 @@ add/move/order 等真机跑通了再补。
 
 from .注册 import 动作
 from ._跑 import _发包
+from 编解码 import 消息构造
+from 编解码 import 消息解析 as _解析
 from 编解码.线格式层 import WireType_LengthDelimited as _LD, 线消息 as _线
 from 编解码 import 消息构造 as _构造
 
@@ -158,3 +160,215 @@ def 收藏表情(端, params):
     except Exception as e:  # noqa: BLE001
         return {"status": "failed", "retcode": 1500, "message": str(e), "data": None}
     return {"status": "ok", "retcode": 0, "data": 结果}
+
+
+# ============================================================================
+# 2026-11-27 补：表情回应（NRM 的 0x9082/3/4）
+# ============================================================================
+
+@动作("set_group_reaction")
+def 设表情回应(端, params):
+    """给群消息加表情回应（0x9082_1）。
+
+    参数：group_id, message_seq, code（表情码，1-3 位数字=QQ 表情，更长=unicode）
+    """
+    取 = params.get
+    code = str(取("code") or "1")
+    类型 = 2 if len(code) > 3 else 1
+    body = b"".join([
+        消息构造._变长(2, int(取("group_id"))),
+        消息构造._变长(3, int(取("message_seq") or 取("sequence"))),
+        消息构造._字节(4, code.encode()),
+        消息构造._变长(5, 类型),
+    ])
+    cmd, oidb = 消息构造.构造Oidb(0x9082, 1, body)
+    码, 正文, 文 = _发包(端, cmd, oidb)
+    if 码:
+        return {"status": "failed", "retcode": int(码),
+                "message": f"表情回应被拒：{文}", "data": None}
+    return {"status": "ok", "retcode": 0,
+            "data": {"group_id": 取("group_id"),
+                     "message_seq": 取("message_seq") or 取("sequence"),
+                     "code": code, "emoji_type": 类型}}
+
+
+@动作("delete_group_reaction", "unset_group_reaction")
+def 撤表情回应(端, params):
+    """撤回表情回应（0x9082_2）。"""
+    取 = params.get
+    code = str(取("code") or "1")
+    类型 = 2 if len(code) > 3 else 1
+    body = b"".join([
+        消息构造._变长(2, int(取("group_id"))),
+        消息构造._变长(3, int(取("message_seq") or 取("sequence"))),
+        消息构造._字节(4, code.encode()),
+        消息构造._变长(5, 类型),
+    ])
+    cmd, oidb = 消息构造.构造Oidb(0x9082, 2, body)
+    码, 正文, 文 = _发包(端, cmd, oidb)
+    if 码:
+        return {"status": "failed", "retcode": int(码),
+                "message": f"撤表情回应被拒：{文}", "data": None}
+    return {"status": "ok", "retcode": 0,
+            "data": {"group_id": 取("group_id"),
+                     "message_seq": 取("message_seq") or 取("sequence"),
+                     "code": code}}
+
+
+@动作("get_emoji_likes", "fetch_emoji_like", "get_msg_emoji_likes")
+def 看表情回应者(端, params):
+    """看谁对消息加了表情（0x9083_1）。"""
+    取 = params.get
+    body = b"".join([
+        消息构造._变长(2, int(取("group_id"))),
+        消息构造._变长(3, int(取("message_seq") or 取("sequence"))),
+        消息构造._变长(4, int(取("emoji_type", 1))),
+        消息构造._字节(5, str(取("emoji_id") or "1").encode()),
+    ])
+    if 取("cookie"):
+        body += 消息构造._字节(6, str(取("cookie")).encode())
+    body += 消息构造._变长(8, int(取("count", 20)))
+    cmd, oidb = 消息构造.构造Oidb(0x9083, 1, body)
+    码, 正文, 文 = _发包(端, cmd, oidb)
+    if 码:
+        return {"status": "failed", "retcode": int(码),
+                "message": f"查表情回应者被拒：{文}", "data": None}
+    return {"status": "ok", "retcode": 0,
+            "data": _解析.转字典(正文 or b"") or {}}
+
+
+@动作("fetch_reaction_summary")
+def 表情回应汇总(端, params):
+    """消息的表情统计（0x9084_1）。"""
+    取 = params.get
+    body = b"".join([
+        消息构造._变长(2, int(取("group_id"))),
+        消息构造._变长(3, int(取("message_seq") or 取("sequence"))),
+        消息构造._字节(4, str(取("emoji_id") or "").encode()),
+        消息构造._变长(5, int(取("emoji_type", 0))),
+        消息构造._变长(8, int(取("count", 20))),
+        消息构造._变长(12, 12),
+    ])
+    cmd, oidb = 消息构造.构造Oidb(0x9084, 1, body)
+    码, 正文, 文 = _发包(端, cmd, oidb)
+    if 码:
+        return {"status": "failed", "retcode": int(码),
+                "message": f"查表情汇总被拒：{文}", "data": None}
+    return {"status": "ok", "retcode": 0,
+            "data": _解析.转字典(正文 or b"") or {}}
+
+
+# ============================================================================
+# 2026-11-27 补：modify / fetch-detail / order / move
+# ============================================================================
+
+@动作("modify_custom_face")
+def 改表情备注(端, params):
+    """改收藏表情备注（0x902e_1 opType=3）。参数：emoji_id, md5, desc。"""
+    取 = params.get
+    entry = 消息构造._字节(1, 消息构造._字节(1, str(取("emoji_id")).encode()) +
+                              消息构造._字节(2, str(取("md5")).encode())) + \
+            消息构造._字节(2, str(取("desc") or "").encode())
+    body = b"".join([
+        消息构造._变长(1, 1),
+        消息构造._字节(2, b""),
+        消息构造._变长(3, 3),
+        消息构造._字节(5, entry),
+        消息构造._变长(12, 1),
+    ])
+    cmd, oidb = 消息构造.构造Oidb(0x902e, 1, body)
+    码, 正文, 文 = _发包(端, cmd, oidb)
+    if 码:
+        return {"status": "failed", "retcode": int(码),
+                "message": f"改备注被拒：{文}", "data": None}
+    return {"status": "ok", "retcode": 0,
+            "data": {"emoji_id": 取("emoji_id"), "desc": 取("desc")}}
+
+
+@动作("fetch_custom_face_detail")
+def 拉表情备注(端, params):
+    """拉收藏表情备注（0x902e_1 opType=2）。参数：emoji_list=[{emoji_id, md5},...]。"""
+    列表 = params.get("emoji_list") or []
+    body = b"".join([
+        消息构造._变长(1, 1),
+        消息构造._字节(2, b""),
+        消息构造._变长(3, 2),
+    ])
+    for e in 列表:
+        条 = 消息构造._字节(1, 消息构造._字节(1, str(e.get("emoji_id")).encode()) +
+                              消息构造._字节(2, str(e.get("md5")).encode()))
+        body += 消息构造._字节(4, 条)
+    cmd, oidb = 消息构造.构造Oidb(0x902e, 1, body)
+    码, 正文, 文 = _发包(端, cmd, oidb)
+    if 码:
+        return {"status": "failed", "retcode": int(码),
+                "message": f"查备注被拒：{文}", "data": None}
+    return {"status": "ok", "retcode": 0,
+            "data": _解析.转字典(正文 or b"") or {}}
+
+
+@动作("order_custom_face")
+def 表情移动指令(端, params):
+    """发移动指令（0x902f_1，两步第一步）。参数：emoji_id, position。"""
+    取 = params.get
+    环境 = b"".join([
+        消息构造._变长(1, 1024),
+        消息构造._字节(2, b""),
+        消息构造._字节(3, b"9.9.26"),
+    ])
+    body = b"".join([
+        消息构造._字节(1, 环境),
+        消息构造._字节(2, str(取("emoji_id")).encode()),
+        消息构造._变长(3, int(取("position", 1))),
+    ])
+    cmd, oidb = 消息构造.构造Oidb(0x902f, 1, body)
+    码, 正文, 文 = _发包(端, cmd, oidb)
+    if 码:
+        return {"status": "failed", "retcode": int(码),
+                "message": f"移动指令被拒：{文}", "data": None}
+    return {"status": "ok", "retcode": 0,
+            "data": {"emoji_id": 取("emoji_id"), "position": 取("position", 1)}}
+
+
+@动作("move_custom_face_to_front", "move_custom_face")
+def 表情移动到最前(端, params):
+    """完整两步流程：发指令（0x902f_1）→ 上传新顺序（0x902e_1 opType=2）。
+
+    参数：emoji_id, emoji_list（完整列表，第一个会被移到最前）。
+    """
+    取 = params.get
+    emoji_id = str(取("emoji_id"))
+    emoji_list = 取("emoji_list") or []
+    # 第1步
+    环境 = b"".join([
+        消息构造._变长(1, 1024),
+        消息构造._字节(2, b""),
+        消息构造._字节(3, b"9.9.26"),
+    ])
+    step1 = b"".join([
+        消息构造._字节(1, 环境),
+        消息构造._字节(2, emoji_id.encode()),
+        消息构造._变长(3, 1),  # position=1
+    ])
+    cmd1, oidb1 = 消息构造.构造Oidb(0x902f, 1, step1)
+    码1, _, _ = _发包(端, cmd1, oidb1)
+    if 码1:
+        return {"status": "failed", "retcode": int(码1),
+                "message": f"第1步移动指令被拒：{码1}", "data": None}
+    # 第2步
+    body = b"".join([
+        消息构造._变长(1, 1),
+        消息构造._字节(2, b""),
+        消息构造._变长(3, 2),
+    ])
+    for e in emoji_list:
+        条 = 消息构造._字节(1, str(e.get("emoji_id")).encode()) + \
+             消息构造._字节(2, str(e.get("md5")).encode())
+        body += 消息构造._字节(4, 条)
+    cmd2, oidb2 = 消息构造.构造Oidb(0x902e, 1, body)
+    码2, _, 文2 = _发包(端, cmd2, oidb2)
+    if 码2:
+        return {"status": "failed", "retcode": int(码2),
+                "message": f"第2步上传被拒：{文2}", "data": None}
+    return {"status": "ok", "retcode": 0,
+            "data": {"emoji_id": emoji_id, "moved": True}}
