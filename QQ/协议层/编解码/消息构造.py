@@ -1107,3 +1107,45 @@ def 构造文件请求(元素, *, 用户号=None, 对方uid="", 随机=None, 客
     ])
 
 
+
+
+# ============================================================================
+# 消息段：表情 / 自定义表情
+# ============================================================================
+
+def 表情元素(号):
+    """QQ 系统表情 —— Elem #2 face。
+    { 1: face_id, 2: 0, 3: 0, 4: 空 }
+    """
+    return _字节(2, _变长(1, int(号)) + _变长(2, 0) + _变长(3, 0) + _字节(4, b""))
+
+
+def 自定义表情元素(md5: bytes, 文件名="", 大小=0, 宽=0, 高=0, 缩略图url=""):
+    """收藏表情（custom face）—— Elem #8 customFace。
+
+    群聊和私聊都是 customFace 段（NRM 里 element.ts:311 `customFace?: pb<8, CustomFace>`）。
+    关键字段：
+      #1  guid = 空（NRM 不写）
+      #2  filePath = `${md5hex}.png`
+      #13 md5 = 二进制（不是 hex 字符串）
+      #14 thumbUrl
+      #15 bigUrl
+      #16 origUrl
+      #22 width / #23 height / #25 size
+    """
+    名 = 文件名 or ("%s.png" % md5.hex())
+    body = b"".join([
+        _字节(1, b""),                        # guid
+        _字节(2, 名.encode()),                # filePath
+        _字节(13, md5),                       # md5 二进制
+    ])
+    if 缩略图url:
+        body += _字节(14, 缩略图url.encode())
+        body += _字节(15, 缩略图url.encode())
+        body += _字节(16, 缩略图url.encode())
+    body += b"".join([
+        _变长(22, int(宽)),
+        _变长(23, int(高)),
+        _变长(25, int(大小)),
+    ])
+    return _字节(8, body)

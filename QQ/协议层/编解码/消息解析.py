@@ -45,6 +45,15 @@ def _取无符(消息, 号):
     return v
 
 
+def _取字节(消息, 号):
+    if 消息 is None:
+        return None
+    for f in _字段们(消息, 号):
+        if f.类型 == WireType_LengthDelimited and f.字节:
+            return f.字节
+    return None
+
+
 def _取串(消息, 号):
     if 消息 is None:
         return None
@@ -346,6 +355,15 @@ def 解一个元素(数据):
                 内 = 线消息.decode(f.字节)
                 号 = _取无符(内, 1) or 0
                 return {"类型": "表情", "id": 号}
+            if f.字段号 == 8:                       # customFace（收藏表情）
+                内 = 线消息.decode(f.字节 or b"")
+                md5 = _取字节(内, 13) or b""
+                return {"类型": "自定义表情",
+                        "md5": md5.hex() if md5 else "",
+                        "url": _取串(内, 15) or _取串(内, 14),
+                        "width": _取无符(内, 22) or 0,
+                        "height": _取无符(内, 23) or 0,
+                        "size": _取无符(内, 25) or 0}
             if f.字段号 == 16:
                 # 16 是「发送者卡片块」（{1: uid或昵称, 3: 1, 4: ?, 7: 群名片}），
                 # 每条消息都带、不是 @。早先当成 @ 渲染，结果每条消息末尾都多一个
