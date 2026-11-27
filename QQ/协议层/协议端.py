@@ -496,9 +496,6 @@ class 协议端(OneBot端):
         except Exception:  # noqa: BLE001
             pass
         self._已登录 = None
-        # 兜底后端：我们自己还没实现的 action 转给它（当前是 NotRainMeow）
-        # 这样「她什么都能说」和「收消息走我们自己的代码」可以并存，逐个替换
-        self.兜底地址 = os.environ.get("QQBOT_兜底协议端") or ""
         self.账号 = ""          # 从收包头部学到的账号（QQ 自己填的，比 MSF 探测靠谱）
         self._快照 = None
         # 概览页要的计数走模块级 计数（收发两侧共用一份），这里只留启动时刻。
@@ -1175,19 +1172,6 @@ class 协议端(OneBot端):
         号 = [号 for _软, 号, _目 in 层路径.账号们() if 号.isdigit()]
         return int(号[0]) if len(号) == 1 else 0
 
-    def _转发(self, action, params):
-        """把没实现的动作原样转给兜底协议端。失败就如实报，不假装。"""
-        地址 = self.兜底地址.rstrip("/") + "/" + action
-        try:
-            体 = json.dumps(params or {}).encode()
-            req = urllib.request.Request(地址, data=体,
-                                         headers={"Content-Type": "application/json"}, method="POST")
-            with urllib.request.urlopen(req, timeout=20) as r:
-                return json.loads(r.read().decode() or "{}")
-        except Exception as e:  # noqa: BLE001
-            return {"status": "failed", "retcode": 1500,
-                    "message": "兜底协议端不可用：%s" % e, "data": None}
-
     def _读快照(self):
         """群/好友/成员名单来自本地快照（切换协议端前从上一任导出的）。
         这是只读投影，不碰 NT 协议；名单变了要重新导出。"""
@@ -1546,11 +1530,11 @@ class 协议端(OneBot端):
                 return {"status": "failed", "retcode": 1404,
                         "message": "编解码层尚未接入：接口目录%s（通用包本该自带，检查是不是丢了）"
                                    % self.接口目录状态, "data": None}
-            # 我们没实现的 → 转给兜底后端（NotRainMeow），它 155 个接口都有
-            if self.兜底地址:
-                return self._转发(action, params)
+            # 2026-11-27 拆掉 NRM 兜底转发：协议端是独立实现，不是 NRM 的代理。
+            # 没实现的就如实报 —— 别拿兜底当保护伞，那样永远不会真做。
             return {"status": "failed", "retcode": 1404,
-                    "message": "接口目录里没有这个动作：%s" % action, "data": None}
+                    "message": "还没实现：%s（我们是独立协议端，不转发到 NRM）" % action,
+                    "data": None}
 
         通路 = 条目.get("通路")
         if 通路 not in ("jsapi", "trpc"):
