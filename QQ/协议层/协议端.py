@@ -14,8 +14,7 @@
     钩子     —— control/recv 双通道，发 serviceCmd、收上行包、报登录态
     编解码   —— NT 包 ↔ OneBot 消息（**本文件目前是占位，见 编解码器**）
     动作服务 —— 对外提供 OneBot 11 HTTP 接口（机器人 POST 到 127.0.0.1:3000）
-                 纯状态类动作（版本/登录/在线）内置；其余动作读「接口目录.json」
-                 （通用，随包走）+「本机绑定.json」（现场生成，说地址与可用性）
+                 一个动作一个函数，自己造包、发包、翻字典（注册在 接口/<域>.py）
     投递     —— 把事件 POST 给机器人（默认 127.0.0.1:8080/onebot）
 
 用法：
@@ -343,47 +342,9 @@ class 编解码器:
 
 
 
-# ---------------------------------------------------------------- 接口目录 / 本机绑定
-# 两级，分工明确：
-#
-#   接口目录.json   ★ 通用资产，随包走。说清每个动作走哪条通路、服务/方法/命令叫什么。
-#                   QQ 的 NT 接口面跨平台一致（Windows/Linux、x64/arm64 是同一份 C++ 源码
-#                   编译出来的，NodeIKernel*Service 的方法名、trpc serviceCmd 名、
-#                   protobuf 字段号都一样），所以这些「名字」属于通用部分，进包。
-#
-#   本机绑定.json   现场生成，不进包。说清这台机器上这个符号在不在、地址在哪、
-#                   当前 QQ 版本支不支持。换机器/换版本就重生成一份。
-目录路径 = os.path.join(层路径.协议层, "接口目录.json")
-绑定路径 = 层路径.本机绑定          # 每台机器一份，由 宿主层/构建/现场生成.py 生成
-
-
-def 读json(路径):
-    """返回 (内容, 诊断)。缺失或坏掉都不抛，调用方按「未生成」如实报。"""
-    try:
-        with open(路径, encoding="utf-8") as f:
-            d = json.load(f)
-    except FileNotFoundError:
-        return {}, "未生成"
-    except Exception as e:  # noqa: BLE001
-        return {}, "读取失败（%s）" % e
-    if not isinstance(d, dict):
-        return {}, "格式不对"
-    return d, "ok"
-
-
 # ---------------------------------------------------------------- 主控
 CQ图 = re.compile(r"\[CQ:image,file=([^,\]]+),url=[^,\]]*\]")
 _图缓存 = {}
-
-
-def 试发标记():
-    """试发开关用文件而不是环境变量：touch 即开、rm 即关，不用重启服务。"""
-    目录 = os.environ.get("QQHOOK_RUNTIME_DIR") or "/tmp"
-    return os.path.join(目录, "trial")
-
-
-def 试发开着():
-    return os.environ.get("QQBOT_TRIAL") == "1" or os.path.exists(试发标记())
 
 
 def _缓存根们(模式):
@@ -517,10 +478,6 @@ class 协议端(OneBot端):
         # 两条路会收到同一条消息，必须二选一，否则机器人回两遍。
         self.消息源 = (os.environ.get("QQBOT_MSG_SOURCE") or "字节").strip()
         self.桥接最近投递 = 0.0   # 桥接最后一次真正投出事件的时刻
-        目录, self.接口目录状态 = 读json(目录路径)
-        self.接口目录 = 目录.get("动作") if isinstance(目录.get("动作"), dict) else {}
-        绑定, self.本机绑定状态 = 读json(绑定路径)
-        self.本机绑定 = 绑定.get("命令") if isinstance(绑定.get("命令"), dict) else {}
         # 收消息要用图片直链的 rkey（0x9067_202 换来的）。挂在后台线程里拿：
         # 收包线程里等这个应答就是自己等自己，必超时（见 _rkey守护 的注释）。
         self.编解码._刷新下载rkey()
@@ -1193,7 +1150,7 @@ class 协议端(OneBot端):
         if not body:
             return
         开关 = os.environ.get("QQBOT_抓包") == "1" or os.path.exists(
-            os.path.join(os.path.dirname(试发标记()), "capture"))
+            os.path.join(os.environ.get("QQHOOK_RUNTIME_DIR") or "/tmp", "capture"))
         想要 = 开关 or ("Push" in str(cmd)) or ("PbSendMsg" in str(cmd))
         if not 想要:
             return
@@ -1522,66 +1479,10 @@ class 协议端(OneBot端):
                 "健康": bool(钩.健康()) if 钩 and hasattr(钩, "健康") else None,
                 "载荷pid": int(getattr(钩, "pid", 0) or 0) if 钩 else 0,
             }}
-        # 二、其余走「接口目录（通用）+ 本机绑定（现场生成）」两级判定：
-        #     目录说这条路怎么走，绑定说这台机器上到底有没有。
-        条目 = self.接口目录.get(action)
-        if not 条目:
-            if self.接口目录状态 != "ok":
-                return {"status": "failed", "retcode": 1404,
-                        "message": "编解码层尚未接入：接口目录%s（通用包本该自带，检查是不是丢了）"
-                                   % self.接口目录状态, "data": None}
-            # 2026-11-27 拆掉 NRM 兜底转发：协议端是独立实现，不是 NRM 的代理。
-            # 没实现的就如实报 —— 别拿兜底当保护伞，那样永远不会真做。
-            return {"status": "failed", "retcode": 1404,
-                    "message": "还没实现：%s（我们是独立协议端，不转发到 NRM）" % action,
-                    "data": None}
-
-        通路 = 条目.get("通路")
-        if 通路 not in ("jsapi", "trpc"):
-            return {"status": "failed", "retcode": 1404,
-                    "message": "编解码层尚未接入：%s 走「%s」通路，不是 NT 注入能做的"
-                               "（%s）" % (action, 通路, 条目.get("说明") or ""),
-                    "data": None}
-
-        if 条目.get("确认度") != "实证" and not 试发开着():
-            # QQBOT_TRIAL=1 只用于「第一次把某个接口打通」时放行一次，
-            # 默认不通 —— 目录说没实证的执行了会让 1404 变成「假装成功」。
-            return {"status": "failed", "retcode": 1404,
-                    "message": "编解码层尚未接入：接口目录里 %s 还没实证（确认度=%s），"
-                               "要试发就 touch %s"
-                               % (action, 条目.get("确认度") or "未知", 试发标记()),
-                    "data": None}
-
-        命令 = 条目.get("方法") if 通路 == "jsapi" else 条目.get("命令")
-        if not 命令:
-            return {"status": "failed", "retcode": 1404,
-                    "message": "编解码层尚未接入：接口目录里 %s 缺命令名" % action, "data": None}
-
-        if 条目.get("免绑定"):
-            # 我们自己实现了协议构造（不依赖 QQ 里有没有这个符号），直接放行
-            pass
-        elif self.本机绑定状态 != "ok":
-            return {"status": "failed", "retcode": 1404,
-                    "message": "编解码层尚未接入：本机绑定%s——目录里 %s 走 %s，"
-                               "这台机器还没确认过（跑 构建/现场生成.py）"
-                               % (self.本机绑定状态, action, 命令), "data": None}
-
-        绑定 = (self.本机绑定.get(命令) or {}) if not 条目.get("免绑定") else {"存在": True}
-        if not 绑定.get("存在"):
-            return {"status": "failed", "retcode": 1404,
-                    "message": "编解码层尚未接入：本机没有 %s（当前 QQ 版本不支持这条）" % 命令,
-                    "data": None}
-
-        类别 = 条目.get("类别")
-        if 类别 not in ("发送", "社交", "操作", "资料", "群管"):
-            return {"status": "failed", "retcode": 1404,
-                    "message": "编解码层尚未接入：%s 是「%s」类动作，暂不支持"
-                               % (action, 类别), "data": None}
-        # 2026-11-27 重构：发包 + 按 cmd 分别解包都搬到 接口/<域>.py 里了
-        # （每个 @动作 自己造包、发包、翻字典）。这层只剩「查本地数据」
-        # 和「非 OIDB 通路」（qzone 走网页、调试动作）。
+        # 2026-11-27 拆掉 NRM 兜底 + 接口目录/本机绑定那套判定：协议端是独立实现，
+        # 不做 NRM 的代理、也不做 QQ 符号表的二等公民。没实现的就 1404。
         return {"status": "failed", "retcode": 1404,
-                "message": "还没实现：%s" % action, "data": None}
+                "message": "还没实现：%s（我们是独立协议端）" % action, "data": None}
 
     def _桥接执行(self, 脚本, 等回调=None, 超时=8.0):
         """在 QQ 进程里跑一段 JS；给 等回调 就去 bridge-callbacks.jsonl 等那条回调。
