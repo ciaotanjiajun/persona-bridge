@@ -138,3 +138,23 @@ def 删收藏表情(端, params):
                 "data": None}
     return {"status": "ok", "retcode": 0,
             "data": {"deleted": True, "emoji_id": 表情id}}
+
+
+@动作("add_favorite_sticker")
+def 收藏表情(端, params):
+    """把图片加进 QQ 收藏表情。
+
+    参数：
+      file / path   本地图片路径（机器侧 参数叫 file）
+      image_bytes   直接给二进制（base64），跟 file 二选一
+    """
+    from 服务 import 表情收藏
+    路 = str(params.get("file") or params.get("path") or "").strip()
+    if not 路:
+        return {"status": "failed", "retcode": 1400,
+                "message": "收藏表情要 file（本地图片路径）", "data": None}
+    try:
+        结果 = 表情收藏.收藏(端, 路)
+    except Exception as e:  # noqa: BLE001
+        return {"status": "failed", "retcode": 1500, "message": str(e), "data": None}
+    return {"status": "ok", "retcode": 0, "data": 结果}
