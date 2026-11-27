@@ -169,6 +169,27 @@ def 文本元素(文本):
     return _文本项(文本)
 
 
+def 卡片元素(载荷):
+    """造一条 LightApp 卡片 Elem（小程序 / 分享卡片 / 合并转发预览卡）。
+
+    解析端（消息解析.py:409）已经认这个形状：
+        Elem{ 51: LightApp{ 1: data } }
+        data = b"\\x01" + zlib.deflate(JSON 字节)
+    这里是它的对称逆：把 JSON 压成同一个形状发出去。
+    参照物 element-builder.ts:makeJsonElem 也走 deflateSync + 0x01 头。
+
+    `载荷` 可以是 dict（自动 dumps）或字符串（已经是 JSON）。
+    """
+    import json as _json
+    import zlib as _zlib
+    if isinstance(载荷, (dict, list)):
+        载荷 = _json.dumps(载荷, ensure_ascii=False, separators=(",", ":"))
+    载荷字节 = str(载荷).encode("utf-8")
+    压 = _zlib.compress(载荷字节, 9)          # deflate（无 zlib 头），与解析端对齐
+    数据 = b"\x01" + 压
+    return _字节(51, _字节(1, 数据))
+
+
 命令名 = "MessageSvc.PbSendMsg"
 
 

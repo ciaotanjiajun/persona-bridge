@@ -151,3 +151,69 @@ def 发合并转发(端, params):
             "message": "已发合并转发 %d 条%s" % (len(节点们), 提示),
             "data": {"res_id": resId, "message_id": 序号, "message_seq": 序号,
                      "节点数": len(节点们), "跳过的段": 丢}}
+
+
+# ------------------------------------------------------------------ LightApp 卡片
+# 真缺口：能**收**小程序/Ark/分享卡片（消息解析.py:409 认 Elem{51: LightApp{1: data}}），
+# 但**发不出去**（消息构造.py 之前只造文本/图片/表情）。
+#
+# 对照 NotRainMeow v0.10.0 的 element-builder.ts:makeJsonElem 与 makeDeflatedPayload：
+#     lightApp.data = b"\x01" + deflate(JSON)
+# 我们解析端 `_zlib.decompress(裸[1:])` 也是这个形状（裸[0]==0x01），完全对称。
+#
+# 这条能力补上后，她能发小程序分享、图文分享卡片、JSON 卡片，但**Ark 的具体
+# meta 结构是各业务自己的**（QQ 音乐 / 小程序 / 分享 url 各不一样），我们不做
+# schema 校验 —— 给什么 JSON 就压什么发出去，发不出去服务端会拒、我们如实回。
+
+
+@动作("send_ark_share", "send_tuwen_ark", "send_group_ark_share")
+def 发卡片(端, params):
+    """发 LightApp 卡片（小程序 / 分享卡片 / 图文卡片）。
+
+    入参（OneBot v11 的 NapCat 同款形状）：
+      · group_id 或 user_id（发到哪）
+      · json（dict 或字符串，卡片的 LightApp JSON 载荷）
+
+    实现：调 消息构造.卡片元素 把 JSON 压成 Elem{51: LightApp{1: data}}，
+    再走 构造请求多段 + MessageSvc.PbSendMsg（和发文本/图片同一条路）。
+    """
+    from 编解码 import 消息构造 as _造
+
+    群号 = int(params.get("group_id") or 0)
+    用户号 = int(params.get("user_id") or 0)
+    if not (群号 or 用户号):
+        raise NotImplementedError("缺 group_id 或 user_id")
+    载荷 = params.get("json") or params.get("data") or params.get("content")
+    if not 载荷:
+        raise NotImplementedError("缺 json（卡片的 LightApp JSON 载荷）")
+    对方uid = ""
+    if 用户号:
+        对方uid = 端.编解码.取uid(用户号) or ""
+        if not 对方uid:
+            return {"status": "failed", "retcode": 1404,
+                    "message": "还不知道 user_id=%s 的 uid（先让 TA 发条消息）" % 用户号,
+                    "data": None}
+
+    try:
+        元素 = _造.卡片元素(载荷)
+    except (TypeError, ValueError) as e:
+        return {"status": "failed", "retcode": 1400,
+                "message": "json 编不出来：%s" % e, "data": None}
+
+    请求 = _造.构造请求多段([元素], 群号=群号 or None, 用户号=用户号 or None,
+                        对方uid=对方uid)
+    起 = time.time()
+    端.钩子.发包(_造.命令名, 请求, 想要回包=False)
+    应答 = 端._等应答(_造.命令名, 12.0, 起=起)
+    if not 应答:
+        return {"status": "failed", "retcode": 1500,
+                "message": "卡片发出去了但没等到回包", "data": None}
+    回执 = _造.解发送回包(应答[1] if isinstance(应答, tuple) else 应答)
+    if 回执.get("result"):
+        return {"status": "failed", "retcode": int(回执["result"]),
+                "message": "卡片被拒（result=%d）%s" % (回执["result"], 回执.get("errMsg")),
+                "data": None}
+    序号 = int(回执.get("群序号") or 回执.get("私聊序号") or 0)
+    return {"status": "ok", "retcode": 0,
+            "message": "已发卡片",
+            "data": {"message_id": 序号, "message_seq": 序号}}
