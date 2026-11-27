@@ -88,14 +88,14 @@ def 发消息(端, params):
         return _发(端, 命令, body)
 
     # ---- 纯文本：快路 ----
-    if not any(类 in ("image", "record") for 类, _ in 段们):
+    if not any(类 in ("image", "record", "face", "custom_face") for 类, _ in 段们):
         文 = "".join(值 for 类, 值 in 段们 if 类 == "text")
         if not 文:
             raise NotImplementedError("只支持非空文本消息")
         body = 消息构造.构造请求(文, **目标)
         return _发(端, 消息构造.命令名, body)
 
-    # ---- 带图/语音：逐段造元素 ----
+    # ---- 带图/语音/表情：逐段造元素 ----
     对方uid = ""
     if not 是群:
         对方uid = 编.取uid(目标.get("用户号")) or ""
@@ -106,6 +106,24 @@ def 发消息(端, params):
         if 类 == "text":
             if 值:
                 元素们.append(消息构造.文本元素(值))
+            continue
+        if 类 == "face":
+            # QQ 系统表情
+            元素们.append(消息构造.表情元素(int(值 or 0)))
+            continue
+        if 类 == "custom_face":
+            # 收藏表情：emoji_id 形如 `<uin>_0_0_0_<MD5HEX>_0_0`，取 MD5 段
+            md5_hex = str(值.get("md5") or "")
+            if not md5_hex and 值.get("emoji_id"):
+                parts = str(值["emoji_id"]).split("_")
+                if len(parts) >= 5:
+                    md5_hex = parts[4]
+            if not md5_hex or len(md5_hex) != 32:
+                raise NotImplementedError("custom_face 段缺 md5 或 emoji_id：%r" % (值,))
+            元素们.append(消息构造.自定义表情元素(
+                bytes.fromhex(md5_hex),
+                缩略图url=值.get("url") or "",
+            ))
             continue
         路 = _图片段本地路径(值)
         if not 路:
@@ -202,7 +220,11 @@ def _收段(段们, 段):
     elif 类 in ("image", "record", "file"):
         段们.append((类, 数据))
     elif 类 == "face":
-        raise NotImplementedError("表情段还没接（需要 0xfe1 那套 face 元素）")
+        # QQ 系统表情（id 是数字）
+        段们.append(("face", 数据.get("id")))
+    elif 类 == "custom_face":
+        # 收藏表情（emoji_id 或 md5）
+        段们.append(("custom_face", 数据))
     else:
         raise NotImplementedError("还不支持 %s 段" % 类)
 
@@ -225,3 +247,65 @@ def _图片段本地路径(数据):
         if os.path.isfile(值):
             return 值
     return None
+
+
+# ============================================================================
+# 收藏表情 / 系统表情 独立动作
+# ============================================================================
+
+@动作("send_custom_face")
+def 发收藏表情(端, params):
+    """发一条只含收藏表情的消息（emoji_id 或 md5）。"""
+    emoji_id = params.get("emoji_id") or ""
+    md5_hex = str(params.get("md5") or "")
+    if not md5_hex and emoji_id:
+        parts = str(emoji_id).split("_")
+        if len(parts) >= 5:
+            md5_hex = parts[4]
+    if not md5_hex or len(md5_hex) != 32:
+        raise NotImplementedError("custom_face 缺 md5 或 emoji_id")
+    元素 = 消息构造.自定义表情元素(bytes.fromhex(md5_hex))
+    群号 = params.get("group_id")
+    用户号 = params.get("user_id")
+    编 = getattr(端, "编解码", None)
+    对方uid = ""
+    if 用户号 and 编:
+        对方uid = 编.取uid(int(用户号)) or ""
+    if 群号:
+        body = 消息构造.构造请求多段([元素], 群号=int(群号))
+    else:
+        body = 消息构造.构造请求多段([元素], 用户号=int(用户号 or 0), 对方uid=对方uid)
+    return _发(端, 消息构造.命令名, body)
+
+
+@动作("fetch_sys_faces", "search_sys_faces")
+def 拉系统表情(端, params):
+    """拉 QQ 系统表情面板。"""
+    模式 = params.get("mode") or "panel"
+    if 模式 == "single":
+        cmd, body = 消息构造.构造Oidb(0x9155, 1,
+                                       消息构造._字节(1, str(params.get("face_id")).encode()))
+    else:
+        cmd, body = 消息构造.构造Oidb(
+            0x9154, 1,
+            b"".join([
+                消息构造._变长(1, 1), 消息构造._变长(2, 1),
+                消息构造._变长(3, 1), 消息构造._字节(4, 消息构造._字节(1, b"")),
+            ]))
+    码, 正文, _ = _发包(端, cmd, body)
+    if 码:
+        return {"status": "failed", "retcode": int(码), "data": None}
+    return {"status": "ok", "retcode": 0,
+            "data": _解析.转字典(正文 or b"") or {}}
+
+
+@动作("fetch_face_entity")
+def 查单个表情(端, params):
+    """查单个系统表情元数据（0x9155_1）。"""
+    cmd, body = 消息构造.构造Oidb(0x9155, 1,
+                                   消息构造._字节(1, str(params.get("face_id") or params.get("qsid")).encode()))
+    码, 正文, _ = _发包(端, cmd, body)
+    if 码:
+        return {"status": "failed", "retcode": int(码), "data": None}
+    return {"status": "ok", "retcode": 0,
+            "data": _解析.转字典(正文 or b"") or {}}
