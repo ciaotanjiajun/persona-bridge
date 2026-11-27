@@ -1225,3 +1225,24 @@ def 取合并转发(端, params):
 
 def 编解码器(端):
     return getattr(端, "编解码", None) or 端
+
+
+@动作("fetch_ptt_text", "get_ptt_text", "get_record_text")
+def 语音转文字(端, params):
+    """把语音消息转成文字。参数 message_id（必填）。
+
+    流程：
+      1. 消息缓存（SQLite 消息历史）里按 message_id 找 record 段元数据
+      2. 调 pttTrans.Trans{C2C,Group}PttReq 发元数据
+      3. 响应里直接拿 text（同步路径；异步 push 那条暂时没做）
+    """
+    from 服务 import 语音转写
+    mid = params.get("message_id") or params.get("msg_id")
+    if not mid:
+        return {"status": "failed", "retcode": 1400,
+                "message": "fetch_ptt_text 要 message_id", "data": None}
+    try:
+        结果 = 语音转写.转写(端, int(mid))
+    except Exception as e:  # noqa: BLE001
+        return {"status": "failed", "retcode": 1500, "message": str(e), "data": None}
+    return {"status": "ok", "retcode": 0, "data": 结果}
