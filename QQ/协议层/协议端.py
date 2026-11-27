@@ -542,7 +542,8 @@ class 协议端(OneBot端):
 
     def _记消息(self, 事件):
         """收消息时把 message_id ↔ (群号, seq, 发送者) 记下来，撤回/引用要靠它反查。
-        同时把消息内容写进 SQLite 消息历史。"""
+        同时把消息内容写进 SQLite 消息历史。带 record 段的语音元数据也存进去，
+        fetch_ptt_text 就能按 message_id 取出 uuid/md5/duration 去调 pttTrans。"""
         mid = 事件.get("message_id")
         if not mid:
             return
@@ -556,6 +557,13 @@ class 协议端(OneBot端):
                 "私聊": 私聊,
             }
         # 持久化（SQLite）
+        内容 = 事件.get("message") or 事件.get("raw_message") or ""
+        段们 = 事件.get("_段") or []
+        if 段们:
+            # CQ 文本已经有 record 的元数据（_片段转文本 把 md5/file_id/duration 等都嵌进 CQ），
+            # 这里再挂一份结构化的，方便 fetch_ptt_text 直接当 dict 用。
+            import json as _j
+            内容 = _j.dumps({"cq": 内容, "段": 段们}, ensure_ascii=False, default=str)
         if self.持久:
             self.持久.存索引(mid,
                             事件.get("group_id"),
@@ -567,7 +575,7 @@ class 协议端(OneBot端):
                             事件.get("group_id"),
                             事件.get("user_id"),
                             事件.get("time"),
-                            事件.get("message") or 事件.get("raw_message") or "",
+                            内容,
                             私聊)
 
     def _最新序号(self, 群号):
@@ -1967,6 +1975,12 @@ def main():
     # 多开时不必等收包才知道自己是谁；标签（非纯数字）只用来选配置，不当 uin
     if args.账号 and str(args.账号).isdigit():
         端.账号 = str(args.账号)
+        # 持久化在 __init__ 里时 self.账号 还是空串，缓存目录就建不起来。
+        # 这里补一次：账号学到了就重建 SQLite（消息历史才存得下来）。
+        try:
+            端.持久 = 持久化(缓存目录(端.账号)) if 缓存目录(端.账号) else None
+        except Exception as e:  # noqa: BLE001
+            日志控制.打("错误", "重建持久化失败：%s" % e)
     服务 = 动作服务(端, args.主机, 端口, token)
     服务.启动()
 

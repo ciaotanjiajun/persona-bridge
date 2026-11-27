@@ -551,8 +551,13 @@ def 解消息包(消息):
 
     片段 = []
     if 内容 is not None:
-        内 = _子消息(内容, 1)          # RichText{ 1 样式, 2 elems(重复) }
+        内 = _子消息(内容, 1)          # RichText{ 1 样式, 2 elems(重复), 3 notOnlineFile, 4 ptt }
         if 内 is not None:
+            # 语音段走 RichText.ptt（#4），跟 elems 并列 —— 不在 elems 里
+            ptt体 = _子消息(内, 4)
+            ptt段 = 解Ptt消息(ptt体) if ptt体 is not None else None
+            if ptt段:
+                片段.append(ptt段)
             # elems 是**重复的 2 号字段**，一条消息几个元素就有几个。
             # 老代码用 _子消息(内,2) 只取第一个，剩下的（往往正是文本）全丢。
             元素们 = [f for f in _字段们(内, 2)
@@ -709,11 +714,22 @@ def 包成事件(d, 自号=0):
                     p.get("md5") or "", 尾)
             if t == "转发":
                 return "[CQ:forward,id=%s]" % (p.get("resid") or "")
+            if t == "record":
+                # 语音段。带元数据（md5/fileUuid/duration/size/format）—— fetch_ptt_text 要用
+                尾 = ""
+                for 键, CQ in (("md5", "md5"), ("fileUuid", "file_id"),
+                               ("duration", "duration"), ("fileSize", "size"),
+                               ("voiceFormat", "format"), ("fileId", "file_num"),
+                               ("groupFileKey", "group_file_key")):
+                    v = p.get(键)
+                    if v not in (None, "", 0):
+                        尾 += ",%s=%s" % (CQ, v)
+                return "[CQ:record,file=%s%s]" % (p.get("fileName") or "voice.silk", 尾)
             return ""
 
         文本 = "".join(_片段转文本(p) for p in d["片段"])
         其它 = [p for p in d["片段"]
-                if p.get("类型") not in ("文本", "at", "图片", "表情", "引用", "文件", "转发")]
+                if p.get("类型") not in ("文本", "at", "图片", "表情", "引用", "文件", "转发", "record")]
 
         # 群/私聊判定：**有 头#8 就是群**（实测 #8#1=群号、#8#7=群名）。
         # 之前按 peer==发送者 猜是错的：群消息的 peer 也可能是自己。
@@ -752,6 +768,11 @@ def 包成事件(d, 自号=0):
             # 投递就会静默失败（2026-11-19 08:24「发菜单没反应」就是这么来的）。
             ev["_未解析片段"] = [p.get("类型") for p in 其它
                                  if isinstance(p.get("类型"), int)]
+        # 把 record 段元数据（含 md5/uuid/duration）挂到事件里，
+        # _记消息 会把它存进 SQLite 消息历史，fetch_ptt_text 等就能按 message_id 取出来。
+        # 只挂 record，别挂图片段（那些有原始字节，会让 JSON 序列化炸）。
+        ev["_段"] = [p for p in d["片段"]
+                    if isinstance(p, dict) and p.get("类型") == "record"]
         return ev
 
 
@@ -1046,3 +1067,47 @@ def 转字典(体, 深度=0, 最多层=8):
             值 = None
         出.setdefault(str(f.字段号), []).append(值)
     return 出
+
+
+def 解Ptt消息(m):
+    """已解好的 Ptt 线消息 → 语音段。
+
+    Ptt 的字段号（从 NRM message.ts 读）：
+      1 fileType · 2 fileId · 3 fileUuid(bytes) · 4 fileMd5(bytes) · 5 fileName
+      6 fileSize · 10 groupFileKey · 19 time(秒) · 29 format
+    md5 是 16 字节二进制，要 hex；fileUuid 是 bytes，当 utf8 解。
+    """
+    if m is None:
+        return None
+    out = {"类型": "record"}
+    for f in m.全部字段:
+        if f.类型 == 0:
+            if f.字段号 == 2:
+                out["fileId"] = f.整数
+            elif f.字段号 == 6:
+                out["fileSize"] = f.整数
+            elif f.字段号 == 19:
+                out["duration"] = f.整数
+            elif f.字段号 == 29:
+                out["voiceFormat"] = f.整数
+            elif f.字段号 == 1:
+                out["fileType"] = f.整数
+        elif f.类型 == WireType_LengthDelimited:
+            if f.字段号 == 3:
+                out["fileUuid"] = (f.字节 or b"").decode("utf-8", "ignore")
+            elif f.字段号 == 4:
+                out["md5"] = (f.字节 or b"").hex()
+            elif f.字段号 == 5:
+                out["fileName"] = (f.字节 or b"").decode("utf-8", "ignore")
+            elif f.字段号 == 10:
+                out["groupFileKey"] = (f.字节 or b"").decode("utf-8", "ignore")
+    if not (out.get("md5") or out.get("fileUuid")):
+        return None
+    return out
+
+
+def 解Ptt(体):
+    """字节 → 语音段。"""
+    if not 体:
+        return None
+    return 解Ptt消息(线消息.decode(体))
