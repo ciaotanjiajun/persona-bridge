@@ -343,3 +343,24 @@ def 点赞或戳一戳(端, params):
                 "message": "%s 被拒：%s" % (动作名, 文), "data": None}
     return {"status": "ok", "retcode": 0,
             "data": _解析.转字典(正文 or b"") or {}}
+
+
+# ============================================================================
+# 能力查询（不发包，本地查）
+# ============================================================================
+
+@动作("can_send_image", "can_send_record")
+def 能力查询(端, params, *, 动作名=""):
+    """能不能发图片/语音 —— 纯客户端查询，不碰 QQ。"""
+    可以 = bool(getattr(端, "can_send_image", True)) if 动作名 == "can_send_image" \
+        else bool(getattr(端, "can_send_record", True))
+    return {"status": "ok", "retcode": 0, "data": {"yes": 可以}}
+
+
+@动作("get_status")
+def 取状态(端, params):
+    """账号状态：online / offline / hidden。看连接状态。"""
+    连 = bool(getattr(端, "在线", True))
+    return {"status": "ok", "retcode": 0,
+            "data": {"online": 连, "good": 连,
+                     "status": "online" if 连 else "offline"}}
