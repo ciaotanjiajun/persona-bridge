@@ -737,22 +737,12 @@ def 设自动注入(uin, 开=True):
 # 跟自动注入同款白名单：面板配置 `自启协议端` 里有谁就 enable 谁的 systemd 实例（开机自启）。
 # 真正的开机自启是 systemctl --user enable —— 配置只是「谁该被 enable」的名单，
 # 开关动作（enable/disable）由 设协议端自启 落地到 systemd。
-_平台单元前缀 = {
-    "qq": "persona-bridge-qq", "QQ": "persona-bridge-qq",
-    "bili": "persona-bridge-bili", "哔哩": "persona-bridge-bili", "哔哩哔哩": "persona-bridge-bili",
-    "dy": "persona-bridge-dy", "抖音": "persona-bridge-dy",
-}
-
-
-def 协议端单元名(平台, 账号):
-    """平台 + 账号 → systemd 单元名。QQ 默认号用无@固定单元，其余用 @模板实例。"""
-    前缀 = _平台单元前缀.get(str(平台).strip())
-    if not 前缀:
-        raise ValueError("不认识的平台：%s（用 qq / bili / dy / QQ / 哔哩哔哩 / 抖音）" % 平台)
-    账号 = str(账号).strip()
-    if 前缀 == "persona-bridge-qq" and 账号 == "1508472365":
-        return "persona-bridge-qq.service"
-    return "%s@%s.service" % (前缀, 账号)
+#
+# 单元名复用 层路径.协议端单元（别另造），跟 起协议() 用的一致。
+# 注意：QQ 是注入类 —— 它靠「面板驱动的自动注入 → 注入后起协议端」就自启了，
+# 不该再用这个 systemd 自启开关（systemd 拉起的 @实例 会跟自动注入 restart 的打架，
+# 且 QQ 没被注入时 @实例会空转等）。这个开关是给**轮询类**（哔哩哔哩/抖音）用的：
+# 它们不注入，靠 systemctl enable 开机自启、自启即工作。
 
 
 def 自启协议端名单(配置=None):
@@ -776,7 +766,9 @@ def 设协议端自启(平台, 账号, 开=True):
     """
     平台 = str(平台).strip()
     账号 = str(账号).strip()
-    单元 = 协议端单元名(平台, 账号)
+    单元 = 层路径.协议端单元(平台, 账号)
+    if not 单元:
+        raise ValueError("认不出的平台/账号：%s / %s" % (平台, 账号))
     # 1. 改配置白名单
     现 = 自启协议端名单()
     项 = (平台, 账号)
@@ -786,14 +778,13 @@ def 设协议端自启(平台, 账号, 开=True):
     elif not 开 and 有:
         现.remove(项)
     写面板配置({"自启协议端": " ".join("%s:%s" % (p, a) for p, a in 现)})
-    # 2. 落地到 systemd（enable=开机自启，disable=退出自启）
+    # 2. 落地到 systemd —— 只管「开机自启」(enable/disable)，**不带 --now**：
+    #    --now 会顺手 start/stop 当前服务，点「关自启」会把正在跑的协议端也停掉
+    #    （自启开关只该管下次开不开始，不该动现在跑不跑）。
     try:
-        if 开:
-            完 = subprocess.run(["systemctl", "--user", "enable", "--now", 单元],
-                                capture_output=True, text=True, timeout=20)
-        else:
-            完 = subprocess.run(["systemctl", "--user", "disable", "--now", 单元],
-                                capture_output=True, text=True, timeout=20)
+        动 = "enable" if 开 else "disable"
+        完 = subprocess.run(["systemctl", "--user", 动, 单元],
+                            capture_output=True, text=True, timeout=20)
         码 = 完.returncode
         消息 = (完.stdout or "").strip() or (完.stderr or "").strip()
     except (OSError, subprocess.SubprocessError) as e:
@@ -1870,7 +1861,8 @@ def 进程页():
         条["内存"] = _进程内存(快["pid"]) if 快.get("pid") else None
         条["已活"] = _进程年龄(快["pid"]) if 快.get("pid") else None
     return {"ok": True, "时间": time.strftime("%Y-%m-%d %H:%M:%S"), "QQ": QQ,
-            "协议端": 账号们, "残留socket": _残留socket()}
+            "协议端": 账号们, "残留socket": _残留socket(),
+            "自启名单": [list(x) for x in 自启协议端名单()]}
 
 
 def _残留socket():
