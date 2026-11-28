@@ -92,6 +92,7 @@ _调协议端 = QQ能力._调协议端
 暂停自动注入 = QQ能力.暂停自动注入
 设级别 = QQ能力.设级别
 设自动注入 = QQ能力.设自动注入
+设协议端自启 = QQ能力.设协议端自启
 记暂停自动 = QQ能力.记暂停自动
 索引 = QQ能力.索引
 建账号 = QQ能力.建账号
@@ -1245,6 +1246,30 @@ def 网页(端口=0, 地址="", 开浏览器=True):
                 return self._回(_json.dumps({"ok": True, "输出": "%s 自动注入 %s · 名单 %s"
                                              % (uin, "开" if 开 else "关",
                                                 " ".join(结果["名单"]) or "空"),
+                                             "结果": 结果}, ensure_ascii=False))
+            if self.path.split("?")[0] == "/api/auto-start":
+                # 协议端开机自启开关（给轮询类 哔哩哔哩/抖音 用；QQ 走自动注入链，不用这个）。
+                # POST {平台, 账号, 开} → 改配置白名单 + systemctl enable/disable。
+                长 = int(self.headers.get("Content-Length") or 0)
+                try:
+                    参 = _json.loads(self.rfile.read(长).decode("utf-8") or "{}")
+                    平台 = str(参.get("平台") or "")
+                    账号 = str(参.get("账号") or "")
+                    开 = bool(参.get("开"))
+                except Exception:  # noqa: BLE001
+                    return self._回(_json.dumps({"ok": False, "message": "请求体要 JSON"},
+                                                ensure_ascii=False))
+                if not 平台 or not 账号:
+                    return self._回(_json.dumps({"ok": False, "message": "缺 平台 / 账号"},
+                                                ensure_ascii=False))
+                try:
+                    结果 = 设协议端自启(平台, 账号, 开)
+                except Exception as e:  # noqa: BLE001
+                    return self._回(_json.dumps({"ok": False, "输出": "%s: %s"
+                                                 % (type(e).__name__, e)}, ensure_ascii=False))
+                return self._回(_json.dumps({"ok": True, "输出": "%s/%s 自启 %s · 名单 %s"
+                                             % (平台, 账号, "开" if 开 else "关",
+                                                " ".join("%s:%s" % (p, a) for p, a in 结果["名单"]) or "空"),
                                              "结果": 结果}, ensure_ascii=False))
             if self.path.split("?")[0] == "/api/resume-auto":
                 # 「自动注入 已暂停」那个 chip 点一下 = 抹掉卸载留下的记号，
