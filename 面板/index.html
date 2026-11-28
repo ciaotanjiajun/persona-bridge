@@ -3227,7 +3227,7 @@ function 动(动名, 键值) {
 async function 拉进程数据() {
   try {
     const d = await (await fetch('/api/procs')).json();
-    if (d && d.ok) 进程数据 = d;
+    if (d && d.ok) { 进程数据 = d; window.自启名单 = d.自启名单 || []; }
   } catch (e) { /* 拉不到就先空着，号卡那一行自己会说"没在跑" */ }
   const 残 = ((进程数据 || {}).残留socket || []).length;
   const 钮 = $('cclean');
@@ -3643,6 +3643,18 @@ function 自动片(a) {
     + '></md-assist-chip>';
 }
 
+// 「自启」那个 chip：开机自启 开/关（给轮询类 哔哩哔哩/抖音；QQ 走自动注入链）。
+// 读配置 `自启协议端` 白名单（进程数据里带），点一下 = systemctl enable/disable。
+function 自启片(a, 平台) {
+  const 名单 = (window.自启名单 || []);
+  const u = String(a.账号 || '');
+  const 开 = 名单.some(function (x) { return x[0] === 平台 && String(x[1]) === u; });
+  return '<md-assist-chip class="' + (开 ? 'on' : '') + '" style="cursor:pointer" '
+    + 'label="自启 ' + (开 ? '开' : '关') + '" '
+    + 'onclick="切自启(\'' + 转义(平台) + '\',\'' + 转义(u) + '\', ' + (开 ? 'false' : 'true') + ')" '
+    + '></md-assist-chip>';
+}
+
 // 一个号的状态 chip（每秒按进程实况重画，不含任何可编辑的东西）
 // a 是「能注入的 QQ 进程」那条；B 站号没有这一条（不注进程），它的活着与否只看协议端。
 function 活片(a, 软, uin) {
@@ -3652,7 +3664,8 @@ function 活片(a, 软, uin) {
         return String(x.uin) === String(uin);
       })[0];
       if (!p) return 药丸('没有配置', '');
-      return p.状态 === 'active' ? 药丸('协议端在跑', 'on') : 药丸('协议端停了', 'warn');
+      return (p.状态 === 'active' ? 药丸('协议端在跑', 'on') : 药丸('协议端停了', 'warn'))
+        + 自启片({账号: uin}, 软);
     }
     return 药丸('没在跑', '');
   }
@@ -4261,6 +4274,16 @@ async function 登记并注入(pid, uin, 平台) {
 async function 切自动(pid, uin, 开) {
   const r = await fetch('/api/auto-inject', {method: 'POST',
     headers: {'Content-Type': 'application/json'}, body: JSON.stringify({uin: uin, 开: 开})});
+  const d = await r.json();
+  出(d.输出 || d.message || '', !d.ok);
+  刷新();
+}
+
+// 协议端开机自启开关（给轮询类 哔哩哔哩/抖音；QQ 走自动注入链，不用这个）。
+async function 切自启(平台, 账号, 开) {
+  const r = await fetch('/api/auto-start', {method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({平台: 平台, 账号: 账号, 开: 开})});
   const d = await r.json();
   出(d.输出 || d.message || '', !d.ok);
   刷新();
