@@ -733,6 +733,75 @@ def 设自动注入(uin, 开=True):
     return {"uin": uin, "现在自动注入": 开, "名单": 现}
 
 
+# ---------------------------------------------------------------- 协议端自启（开机自启 systemd）
+# 跟自动注入同款白名单：面板配置 `自启协议端` 里有谁就 enable 谁的 systemd 实例（开机自启）。
+# 真正的开机自启是 systemctl --user enable —— 配置只是「谁该被 enable」的名单，
+# 开关动作（enable/disable）由 设协议端自启 落地到 systemd。
+_平台单元前缀 = {
+    "qq": "persona-bridge-qq", "QQ": "persona-bridge-qq",
+    "bili": "persona-bridge-bili", "哔哩": "persona-bridge-bili", "哔哩哔哩": "persona-bridge-bili",
+    "dy": "persona-bridge-dy", "抖音": "persona-bridge-dy",
+}
+
+
+def 协议端单元名(平台, 账号):
+    """平台 + 账号 → systemd 单元名。QQ 默认号用无@固定单元，其余用 @模板实例。"""
+    前缀 = _平台单元前缀.get(str(平台).strip())
+    if not 前缀:
+        raise ValueError("不认识的平台：%s（用 qq / bili / dy / QQ / 哔哩哔哩 / 抖音）" % 平台)
+    账号 = str(账号).strip()
+    if 前缀 == "persona-bridge-qq" and 账号 == "1508472365":
+        return "persona-bridge-qq.service"
+    return "%s@%s.service" % (前缀, 账号)
+
+
+def 自启协议端名单(配置=None):
+    """自启协议端白名单（`平台:账号` 一组，空格分隔）→ [(平台, 账号), …]。"""
+    原 = (配置 or 读面板配置()).get("自启协议端") or ""
+    出 = []
+    for 项 in 原.split():
+        if ":" in 项:
+            平台, 账号 = 项.split(":", 1)
+            if 平台.strip() and 账号.strip():
+                出.append((平台.strip(), 账号.strip()))
+    return 出
+
+
+def 设协议端自启(平台, 账号, 开=True):
+    """开/关某个协议端的开机自启 · 改配置 + 落地到 systemctl enable/disable。
+
+    跟 设自动注入 一样：面板上每个号后面一个「自启 开/关」开关，点它就调这里。
+    开 = systemctl --user enable（进 default.target.wants，开机自启）+ 立即 start；
+    关 = systemctl --user disable（退出自启）+ stop。返回落地结果。
+    """
+    平台 = str(平台).strip()
+    账号 = str(账号).strip()
+    单元 = 协议端单元名(平台, 账号)
+    # 1. 改配置白名单
+    现 = 自启协议端名单()
+    项 = (平台, 账号)
+    有 = 项 in 现
+    if 开 and not 有:
+        现.append(项)
+    elif not 开 and 有:
+        现.remove(项)
+    写面板配置({"自启协议端": " ".join("%s:%s" % (p, a) for p, a in 现)})
+    # 2. 落地到 systemd（enable=开机自启，disable=退出自启）
+    try:
+        if 开:
+            完 = subprocess.run(["systemctl", "--user", "enable", "--now", 单元],
+                                capture_output=True, text=True, timeout=20)
+        else:
+            完 = subprocess.run(["systemctl", "--user", "disable", "--now", 单元],
+                                capture_output=True, text=True, timeout=20)
+        码 = 完.returncode
+        消息 = (完.stdout or "").strip() or (完.stderr or "").strip()
+    except (OSError, subprocess.SubprocessError) as e:
+        码, 消息 = -1, str(e)
+    return {"平台": 平台, "账号": 账号, "单元": 单元, "现在自启": 开,
+            "systemd退出码": 码, "消息": 消息, "名单": 现}
+
+
 def 端口归属():
     """哪个号的哪个端点占着哪个端口 —— 光说"3000 在听"没法判断是谁的，容易以为删了还在。
 
@@ -869,6 +938,7 @@ def 读面板配置():
                           in ("是", "1", "true", "yes", "on"),
         "刷新间隔": max(0, int(str(值.get("刷新间隔") or "2").strip() or 2)),
         "自动注入账号": str(值.get("自动注入账号") or "").strip(),
+        "自启协议端": str(值.get("自启协议端") or "").strip(),
         # 留空＝不校验。只有「监听地址不是本机」+「这儿写了东西」才对外面那条路要令牌
         # （判定在 连接/共享/访问.py，面板 服务.py 只负责问它）。
         "访问令牌": str(值.get("访问令牌") or "").strip(),
@@ -877,7 +947,7 @@ def 读面板配置():
 
 
 面板配置键 = ["监听地址", "监听端口", "自动开浏览器", "注入后起协议端",
-              "刷新间隔", "自动注入账号",
+              "刷新间隔", "自动注入账号", "自启协议端",
               # 留空＝不校验。只有「监听地址不是本机」+「这儿写了东西」同时成立，
               # 外面那条路才要令牌；本机永远放行（见 连接/共享/访问.py）。
               "访问令牌"]
