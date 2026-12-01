@@ -5,7 +5,6 @@ import argparse
 import os
 import subprocess
 import sys
-import tempfile
 
 本层 = os.path.dirname(os.path.abspath(__file__))
 根 = os.path.dirname(本层)

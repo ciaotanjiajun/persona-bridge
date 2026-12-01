@@ -24,7 +24,7 @@ import tempfile
 if 协议层 not in sys.path:
     sys.path.insert(0, 协议层)
 
-import hashlib                                                     # noqa: E402
+                                                     # noqa: E402
 import struct                                                      # noqa: E402
 
 import 签名                                                        # noqa: E402

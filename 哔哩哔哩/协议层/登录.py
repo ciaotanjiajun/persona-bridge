@@ -38,13 +38,9 @@ cookie **加** access_token，后者是发分享卡的前提。既然一份码�
 """
 
 import base64
-import hashlib
-import http.cookiejar
 import io
 import json
 import time
-import urllib.parse
-import urllib.request
 
 import 签名
 

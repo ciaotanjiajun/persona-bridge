@@ -25,8 +25,6 @@
     · 点赞/投币/收藏对**自己的视频**会被 B 站拒（-403 不能给自己的稿件刷数据），这是预期的。
 """
 
-import json
-import urllib.parse
 
 import 签名
 
