@@ -209,7 +209,7 @@ class 编解码器:
             if not 值:
                 continue
             if 值.startswith("base64://"):
-                return _落盘base64(值[9:])
+                return 消息构造._落盘base64(值[9:])
             if 值.startswith("file://"):
                 值 = urllib.parse.unquote(值[7:])
             if os.path.isfile(值):
@@ -2037,41 +2037,6 @@ def main():
     finally:
         服务.停()
         钩子对象.close()
-
-
-def _落盘base64(串):
-    """把 base64:// 的图片落到临时文件，回路径。
-
-    用内容的 md5 当文件名 —— 同一张图发多次只写一次盘。
-    后缀按魔数判，因为上传时要靠后缀定 picFormat。
-    """
-    import base64 as _b64
-    import hashlib as _hash
-    import tempfile as _tmp
-
-    try:
-        原 = _b64.b64decode(串, validate=False)
-    except Exception:  # noqa: BLE001
-        return None
-    if not 原:
-        return None
-    if 原[:8] == b"\x89PNG\r\n\x1a\n":
-        后 = ".png"
-    elif 原[:6] in (b"GIF87a", b"GIF89a"):
-        后 = ".gif"
-    elif 原[:4] == b"RIFF" and 原[8:12] == b"WEBP":
-        后 = ".webp"
-    else:
-        后 = ".jpg"
-    名 = _hash.md5(原).hexdigest() + 后
-    路 = os.path.join(_tmp.gettempdir(), "qqbot-img-" + 名)
-    if not os.path.isfile(路):
-        try:
-            with open(路, "wb") as f:
-                f.write(原)
-        except OSError:
-            return None
-    return 路
 
 
 if __name__ == "__main__":

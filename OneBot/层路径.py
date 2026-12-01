@@ -72,7 +72,6 @@ QQ根 = 连接("QQ")
 #   以前 连接/人格/<人格>/<平台>/<号>/ 这层让同一个号在两端各有一套说法，改一端另一端
 #   就对不上；平铺之后「有几个号、各在哪个口」只有一份，人格只在机器人侧存在。
 账号根 = os.path.join(连接根, "账号")
-人格根 = os.path.join(连接根, "人格")      # 已废弃：只在迁移旧目录时看一眼，别在新代码里用
 面板根 = os.path.join(连接根, "面板")      # 整个连接的控制台：不看是哪个平台
 共享根 = os.path.join(连接根, "共享")      # 连接控制台自己带的那一份：统一.js / 两端状态 / 访问
 
@@ -99,31 +98,6 @@ def 账号们():
             目 = os.path.join(软目录, 号)
             if os.path.isfile(os.path.join(目, "账号信息.yaml")):
                 出.append((软, 号, 目))
-    return 出
-
-
-def 旧账号们():
-    """旧结构 人格/<人格>/<平台>/<账号>/ 里还剩什么：[(人格, 平台, 账号, 路径)]。
-
-    只给「迁移 + 提示」用。迁移脚本跑完之后这里应该是空的；空着就说明连接层已经摊平了。
-    """
-    出 = []
-    try:
-        人目录们 = sorted(os.listdir(人格根))
-    except OSError:
-        return []
-    for 人 in 人目录们:
-        人目录 = os.path.join(人格根, 人)
-        if not os.path.isdir(人目录):
-            continue
-        for 软 in sorted(os.listdir(人目录)):
-            软目录 = os.path.join(人目录, 软)
-            if not os.path.isdir(软目录):
-                continue
-            for 号 in sorted(os.listdir(软目录)):
-                目 = os.path.join(软目录, 号)
-                if os.path.isfile(os.path.join(目, "账号信息.yaml")):
-                    出.append((人, 软, 号, 目))
     return 出
 
 
