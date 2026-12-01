@@ -72,7 +72,7 @@ QQ口令 = b"BD156D6710D54D8782F4"      # login.db 的固定口令(QQ 自己写�
 # ---------------------------------------------------------------- login.db
 def _解密器():
     spec = importlib.util.spec_from_file_location(
-        "库解密器", os.path.join(层路径.宿主层, "构建", "库解密器.py"))
+        "库解密器", os.path.join(层路径.宿主层, "库解密器.py"))
     模块 = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(模块)
     return 模块
@@ -1420,7 +1420,7 @@ def _读消息(行数):
     """
     import json as _json
     # 自家流水，不再翻 机器/日志/events.jsonl（那是机器人自己的）
-    路 = os.path.join(层路径.共享根, "日志", "事件流水.jsonl")
+    路 = os.path.join(层路径.日志根, "事件流水.jsonl")
     行们 = _读尾巴(路, max(int(行数) * 3, 600))
     出 = []
     for 行 in 行们:
