@@ -106,7 +106,7 @@ def 注入(账号目录, 超时=180, 找puppeteer=None):
     if not node:
         return False, "没找到 node"
     排 = 找puppeteer or 扫码登录.找puppeteer()
-    柄, cookie路, 临时 = None, None, tempfile.mkdtemp(prefix="dyck-")
+    cookie路, 临时 = None, tempfile.mkdtemp(prefix="dyck-")
     try:
         cookie路 = os.path.join(临时, "cookie.json")
         with open(cookie路, "w", encoding="utf-8") as f:
