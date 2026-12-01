@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # 停止协议端（persona-bridge）。
 #
-#   ./停止.sh                     # 停 QQ 协议端（喵呜 1508472365）—— 最常用
-#   ./停止.sh qq 1508472365       # 停指定平台 + 账号
-#   ./停止.sh bili 3747577092640393
+#   ./停止.sh                     # 停 QQ 协议端 —— 最常用
+#   ./停止.sh qq <uin>            # 停指定平台 + 账号
+#   ./停止.sh bili <uid>
 #   ./停止.sh all                 # 停所有 persona-bridge 协议端
 #
 # 起：./启动.sh
 set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
 
 unit_prefix() {
   case "$1" in
@@ -40,22 +41,25 @@ if [ "$cmd" = "all" ]; then
   exit 0
 fi
 
-# 参数：./停止.sh [平台] [账号]，都不传 → QQ / 1508472365
+# 参数：./停止.sh [平台] [账号]，账号不传 → 账号/QQ/ 下第一个目录
+first_qq() {
+  for d in "$HERE/账号/QQ"/*/; do
+    [ -d "$d" ] && basename "$d" && return 0
+  done
+  return 1
+}
 if [ $# -eq 0 ]; then
-  platform="qq"; account="1508472365"
+  platform="qq"; account="$(first_qq)" || { echo "账号/QQ/ 下没有目录" >&2; exit 1; }
 elif [ $# -eq 1 ]; then
-  platform="$1"; account="1508472365"
+  platform="$1"; account="$(first_qq)" || { echo "账号/QQ/ 下没有目录" >&2; exit 1; }
 else
   platform="$1"; account="$2"
 fi
 
 prefix="$(unit_prefix "$platform")"
 
-if [ "$platform" = "qq" ] && [ "$account" = "1508472365" ]; then
-  unit="persona-bridge-qq.service"
-else
-  unit="${prefix}@${account}.service"
-fi
+# 都用 @模板单元（不绑死任何号）
+unit="${prefix}@${account}.service"
 
 echo "停止 ${unit}（平台=${platform} 账号=${account}）…"
 if systemctl --user is-active --quiet "$unit"; then

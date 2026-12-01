@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # 启动协议端（persona-bridge）。
 #
-#   ./启动.sh                    # 起 QQ 协议端（喵呜 1508472365，:3000）—— 最常用
+#   ./启动.sh                    # 起 QQ 协议端（:3000）—— 最常用
 #   ./启动.sh status             # 看现在跑没跑
-#   ./启动.sh qq 1508472365      # 起指定平台 + 账号
-#   ./启动.sh bili 3747577092640393
-#   ./启动.sh dy 3911427406435783
+#   ./启动.sh qq <uin>           # 起指定平台 + 账号
+#   ./启动.sh bili <uid>
+#   ./启动.sh dy  <uid>
 #
 # 平台：qq / bili（哔哩哔哩） / dy（抖音）
-# 账号：QQ 号 / 平台 uid。不传就用默认（QQ 的 1508472365）。
+# 账号：QQ 号 / 平台 uid。不传就取 账号/QQ/ 下第一个目录名。
 #
 # 用 systemctl --user 管（和现有 service 一致，开机自启也走 systemd）。
 # 停：./停止.sh
@@ -33,23 +33,25 @@ if [ "$cmd" = "status" ]; then
   exit 0
 fi
 
-# 参数：./启动.sh [平台] [账号]，都不传 → QQ / 1508472365
+# 参数：./启动.sh [平台] [账号]，账号不传 → 账号/QQ/ 下第一个目录
+first_qq() {
+  for d in "$HERE/账号/QQ"/*/; do
+    [ -d "$d" ] && basename "$d" && return 0
+  done
+  return 1
+}
 if [ $# -eq 0 ]; then
-  platform="qq"; account="1508472365"
+  platform="qq"; account="$(first_qq)" || { echo "账号/QQ/ 下没有目录，没法起" >&2; exit 1; }
 elif [ $# -eq 1 ]; then
-  platform="$1"; account="1508472365"
+  platform="$1"; account="$(first_qq)" || { echo "账号/QQ/ 下没有目录，没法起" >&2; exit 1; }
 else
   platform="$1"; account="$2"
 fi
 
 prefix="$(unit_prefix "$platform")"
 
-# QQ + 默认账号用无@固定单元（最简单）；其余用 @模板单元
-if [ "$platform" = "qq" ] && [ "$account" = "1508472365" ]; then
-  unit="persona-bridge-qq.service"
-else
-  unit="${prefix}@${account}.service"
-fi
+# 都用 @模板单元（单元文件里只有一个 %i，不绑死任何号）
+unit="${prefix}@${account}.service"
 
 echo "启动 ${unit}（平台=${platform} 账号=${account}）…"
 systemctl --user start "$unit"

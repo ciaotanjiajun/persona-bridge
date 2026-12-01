@@ -398,7 +398,7 @@ def 动作名(路径="", 参数=None):
 if __name__ == "__main__":      # 手工看一眼：python3 连接/OneBot/v12.py
     import json
     样 = {"post_type": "message", "message_type": "group", "time": 1700000000,
-           "self_id": 1508472365, "message_id": 88, "group_id": 123,
+           "self_id": 10000, "message_id": 88, "group_id": 123,
            "user_id": 456, "raw_message": "你好[CQ:at,qq=456] 看图[CQ:image,file=a.jpg,url=http://x/y]",
            "sender": {"user_id": 456, "uid": "u_abc"}}
     print(json.dumps(转事件(样), ensure_ascii=False, indent=1))
