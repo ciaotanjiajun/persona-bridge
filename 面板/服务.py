@@ -828,7 +828,7 @@ def 网页(端口=0, 地址="", 开浏览器=True):
                             "资料": 搬 or (条.get("资料") or ""),
                             "提示": ("扫上了：「%s」（uid %s）%s｜浏览器资料在 %s%s"
                                      % (条.get("昵称") or "没名字", uin, 新建,
-                                        搬 or (条.get("资料") or "共享/抖音登录资料"), 写)),
+                                        搬 or (条.get("资料") or "账号/抖音/登录资料"), 写)),
                             "已写入": not 写.startswith("｜自动写入没成")}).get("回包"),
                         ensure_ascii=False, default=str))
                 # 扫码只有一种：平板码（android_hd）。
