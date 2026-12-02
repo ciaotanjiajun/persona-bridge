@@ -3985,7 +3985,7 @@ function 号表单组(a, 平台) {
     + '<input class="ro" value="' + 转义(u) + '" readonly'
     + '>'
     + '<md-filled-tonal-icon-button class="drop"'
-    + ' aria-label="删掉这个号" onclick="删号在表单(\'' + 转义(u) + '\')">'
+    + ' aria-label="删掉这个号">'
     + '<md-icon>close</md-icon></md-filled-tonal-icon-button></div>'
     + 显键.map(function (k) {
         /* 「来源」这一格：留空＝后端看端口现探，所以提示写清楚能填什么。 */
@@ -4955,6 +4955,13 @@ function 动时长() {
   return (值.indexOf('ms') >= 0 ? 秒 : 秒 * 1000) || 220;
 }
 document.addEventListener('click', function (e) {
+  /* 删号按钮（md-filled-tonal-icon-button.drop）用事件委托：
+     Material Web 组件走 Shadow DOM，onclick 不触发（2026-12-02 用户报「点 x 没用」）。 */
+  const 删钮 = e.target.closest ? e.target.closest('.drop') : null;
+  if (删钮) {
+    const u = 删钮.closest('.afg') && 删钮.closest('.afg').dataset.uin;
+    if (u) { 删号在表单(u); return; }
+  }
   const 头 = e.target.closest ? e.target.closest('.pgrp > summary') : null;
   if (!头) return;
   const 组 = 头.parentNode;
