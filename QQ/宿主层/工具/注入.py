@@ -72,7 +72,7 @@ QQ口令 = b"BD156D6710D54D8782F4"      # login.db 的固定口令(QQ 自己写�
 # ---------------------------------------------------------------- login.db
 def _解密器():
     spec = importlib.util.spec_from_file_location(
-        "库解密器", os.path.join(层路径.宿主层, "库解密器.py"))
+        "库解密器", os.path.join(层路径.宿主层, "工具", "库解密器.py"))
     模块 = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(模块)
     return 模块
