@@ -14,6 +14,7 @@ import sys
 import tempfile
 
 本层 = os.path.dirname(os.path.abspath(__file__))
+mjs层 = os.path.join(os.path.dirname(本层), "mjs")
 根 = os.path.dirname(本层)
 sys.path.insert(0, 根)
 sys.path.insert(0, os.path.join(根, "协议层"))
@@ -48,7 +49,7 @@ def main():
         return 2
 
     截图 = o.截图 or os.path.join(tempfile.mkdtemp(prefix="dyat-"), "群at.png")
-    命令 = [node, os.path.join(本层, "探群at_node.mjs"), "--profile", 资料, "--截图", 截图]
+    命令 = [node, os.path.join(mjs层, "探群at_node.mjs"), "--profile", 资料, "--截图", 截图]
     if o.群:
         命令 += ["--群", o.群]
     if o.筛:

@@ -51,6 +51,7 @@ import subprocess
 import sys
 
 本层 = os.path.dirname(os.path.abspath(__file__))
+mjs层 = os.path.join(os.path.dirname(本层), "mjs")
 连接根 = os.path.dirname(os.path.dirname(本层))
 for _p in (本层, os.path.join(连接根, "OneBot")):
     if _p not in sys.path:
@@ -60,7 +61,7 @@ import 层路径          # noqa: E402
 import 登录            # noqa: E402
 import 私信            # noqa: E402
 
-脚本 = os.path.join(本层, "扫码登录.mjs")
+脚本 = os.path.join(mjs层, "扫码登录.mjs")
 # 这些格子是「协议端真要用到的」：sessionid 是登录凭证，ttwid/odin_tt 是设备指纹，
 # passport_csrf_token 与 sid_guard 一起决定写不写得了；msToken 会滚，有就带上。
 要的键 = ["sessionid", "sessionid_ss", "sid_guard", "ttwid", "msToken",

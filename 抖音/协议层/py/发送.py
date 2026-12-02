@@ -32,6 +32,7 @@ import threading
 import time
 
 本层 = os.path.dirname(os.path.abspath(__file__))
+mjs层 = os.path.join(os.path.dirname(本层), "mjs")
 连接根 = os.path.dirname(os.path.dirname(本层))
 for _p in (本层, os.path.join(连接根, "OneBot")):
     if _p not in sys.path:
@@ -41,7 +42,7 @@ import 层路径          # noqa: E402
 import 扫码登录
 import 浏览器登录态        # noqa: E402   ← 找 node / 找 puppeteer 用它那一份，别抄第二份
 
-脚本 = os.path.join(本层, "浏览器桥.mjs")
+脚本 = os.path.join(mjs层, "浏览器桥.mjs")
 
 # 一份 profile 一条队：同一个进程内用线程锁，跨进程用 flock。
 _进程内锁 = threading.Lock()

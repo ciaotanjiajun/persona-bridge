@@ -2,7 +2,8 @@
 # -*- coding: utf-8 -*-
 """跑一次 探成员名单_node.mjs（群里 @ 那一下，浏览器去打了哪些接口）。只读。"""
 import argparse, os, subprocess, sys
-本层 = os.path.dirname(os.path.abspath(__file__)); 根 = os.path.dirname(本层)
+本层 = os.path.dirname(os.path.abspath(__file__))
+mjs层 = os.path.join(os.path.dirname(本层), "mjs"); 根 = os.path.dirname(本层)
 sys.path.insert(0, 根); sys.path.insert(0, os.path.join(根, "协议层"))
 import 发送, 扫码登录, 浏览器登录态  # noqa: E402
 a = argparse.ArgumentParser()
@@ -10,7 +11,7 @@ a.add_argument("--账号", required=True); a.add_argument("--群", default="")
 o = a.parse_args()
 账号 = o.账号 if os.path.isdir(o.账号) else os.path.join(os.path.dirname(根), "账号", "抖音", o.账号)
 账号 = os.path.abspath(账号)
-命令 = [扫码登录.找node(), os.path.join(本层, "探成员名单_node.mjs"), "--profile", 发送.资料目录(账号)]
+命令 = [扫码登录.找node(), os.path.join(mjs层, "探成员名单_node.mjs"), "--profile", 发送.资料目录(账号)]
 if o.群: 命令 += ["--群", o.群]
 柄 = 浏览器登录态.cookie临时文件(账号)
 try:
