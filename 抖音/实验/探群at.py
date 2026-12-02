@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""探群at.py —— 跑一次 探群at.mjs：在群输入框敲「@」看页面弹不弹成员列表。
+"""探群at.py —— 跑一次 探群at_node.mjs：在群输入框敲「@」看页面弹不弹成员列表。
 
 只读：敲 @ 之后不按回车、不点任何人，只截图 + 抄 DOM，浏览器关掉就当没发生过。
 
@@ -48,7 +48,7 @@ def main():
         return 2
 
     截图 = o.截图 or os.path.join(tempfile.mkdtemp(prefix="dyat-"), "群at.png")
-    命令 = [node, os.path.join(本层, "探群at.mjs"), "--profile", 资料, "--截图", 截图]
+    命令 = [node, os.path.join(本层, "探群at_node.mjs"), "--profile", 资料, "--截图", 截图]
     if o.群:
         命令 += ["--群", o.群]
     if o.筛:
