@@ -4,7 +4,7 @@
 
 面板是「连接」的东西：**平台 → 账号**（平铺）。人格只在机器人控制台那边。
 底下每个平台各自提供能力 —— 现在只有 QQ，它的能力在
-`连接/QQ/宿主层/注入.py` 里：认账号、探进程、注入、卸载、端口归属。
+`连接/QQ/宿主层/工具/注入.py` 里：认账号、探进程、注入、卸载、端口归属。
 这一层只做三件事：读配置、发页面、把 /api/* 路由到对应能力。
 
 为什么单独一个文件：以前整份塞在 QQ 的 注入.py 里，等于把整个连接的控制台
@@ -26,8 +26,8 @@ import time
 import urllib.parse
 import sys
 
-本层 = os.path.dirname(os.path.abspath(__file__))          # 连接/面板
-连接根 = os.path.dirname(本层)                             # 连接
+本层 = os.path.dirname(os.path.abspath(__file__))          # 连接/面板/服务端
+连接根 = os.path.dirname(os.path.dirname(本层))            # 连接
 ONEBOT = os.path.join(连接根, "OneBot")
 QQ宿主 = os.path.join(连接根, "QQ", "宿主层")
 for _p in (ONEBOT, QQ宿主):
@@ -38,15 +38,17 @@ import 层路径  # noqa: E402
 
 # 和机器人控制台（机器/控制台/服务.py）共用的那一份：现在看的是哪个人格。
 # 目录关系问 层路径，别在这儿再拼一次路径。
-if 层路径.面板根 not in sys.path:
-    sys.path.insert(0, 层路径.面板根)
+# 两端状态/访问 在 面板/控制台/（按作用分目录后），要加进 sys.path。
+for _p in (层路径.面板根, os.path.join(层路径.面板根, "控制台")):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 import 两端状态  # noqa: E402
 import 来源 as 来源表  # noqa: E402
 import 访问  # noqa: E402
 
 # 把 QQ 的宿主层当「能力提供者」加载：它只定义函数，不会自己启动任何东西
 _spec = importlib.util.spec_from_file_location(
-    "QQ宿主", os.path.join(QQ宿主, "注入.py"))
+    "QQ宿主", os.path.join(QQ宿主, "工具", "注入.py"))
 QQ能力 = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(QQ能力)
 
@@ -1389,7 +1391,7 @@ def 网页(端口=0, 地址="", 开浏览器=True):
     # 没有总开关：名单里有谁就自动挂谁，名单空就一个都不挂。
     # 三件事必须同时成立才动手：
     #   ① 在自动注入名单里（人的配置）
-    #   ② 没被手按过「卸载」（人的临时意思，见 注入.py 暂停自动注入()）
+    #   ② 没被手按过「卸载」（人的临时意思，见 工具/注入.py 暂停自动注入()）
     #   ③ 抢得到操作锁（跟手动注入/卸载串成一条，不并发上 ptrace）
     if True:
 
