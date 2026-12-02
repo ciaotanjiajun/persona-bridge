@@ -1304,7 +1304,7 @@ def 构建号():
     后台改完，前台看到的还是老页面，白白返工。现在页面里带着构建号，
     前端每 5 秒问一次 /api/build，对不上就自己刷新。
     """
-    路径 = os.path.join(面板目录, "index.html")
+    路径 = os.path.join(面板目录, "前端", "index.html")
     try:
         return str(int(os.path.getmtime(路径)))
     except OSError:
@@ -1313,7 +1313,7 @@ def 构建号():
 
 def 页面():
     """面板的 HTML 是文件，不塞在代码里 —— 改样式/文案不用动 Python。"""
-    路径 = os.path.join(面板目录, "index.html")
+    路径 = os.path.join(面板目录, "前端", "index.html")
     try:
         with open(路径, encoding="utf-8") as f:
             文 = f.read()
