@@ -13,7 +13,7 @@
 #
 # 明确不进包（到部署机现场生成）：
 #   本机绑定.json        每台机器一份，由 构建/现场生成.py 生成
-#   产物/  *.log  __pycache__  本机编译产物与日志
+#   载荷层/ 里的二进制（注入器 / 锚点探针 / 联调台 / native/*.so）本机编译产物
 #   数据/  备份/         账号数据，跟部署无关
 set -eu
 ROOT=$(cd "$(dirname "$0")" && pwd)   # 宿主层/
@@ -21,7 +21,7 @@ TOP=$(cd "$ROOT/.." && pwd)            # QQ根
 STAMP=$(date +%Y%m%d_%H%M)
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
-PKG="$TOP/载荷层/产物/协议端通用包_$STAMP.zip"
+PKG="$TOP/载荷层/通用包_$STAMP.zip"    # 产物路径：成品直接在 载荷层/ 下
 
 mkdir -p "$TMP/通用/编解码" "$TMP/通用/构建/include/node"
 GEN="$TOP/协议层"      # 这个软件自己的协议知识（编解码/服务/接口/接口目录）
@@ -175,4 +175,4 @@ BADCHK=$?
 
 echo "[打包] -> $PKG  ($(du -h "$PKG" | cut -f1))"
 echo "[打包] 通用 $(find "$TMP/通用" -type f | wc -l) 个文件（宿主层不带，按 环境自建.md 现场建）"
-echo "[打包] 未打入：本机绑定.json（现场生成）、载荷/ 节点/（环境自建）、产物/、日志、数据/"
+echo "[打包] 未打入：本机绑定.json（现场生成）、载荷/ 节点/（环境自建）、本机编译产物、日志、数据/"
