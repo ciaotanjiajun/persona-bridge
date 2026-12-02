@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""探群atuid.py —— 跑一次 探群atuid.mjs（扒 @ 面板每行背后的 uid）。只读。"""
+"""探群atuid.py —— 跑一次 探群atuid_node.mjs（扒 @ 面板每行背后的 uid）。只读。"""
 import argparse
 import os
 import subprocess
@@ -31,7 +31,7 @@ def main():
     if not node or not puppeteer:
         print("缺 node / puppeteer")
         return 2
-    命令 = [node, os.path.join(本层, "探群atuid.mjs"), "--profile", 发送.资料目录(账号)]
+    命令 = [node, os.path.join(本层, "探群atuid_node.mjs"), "--profile", 发送.资料目录(账号)]
     if o.群:
         命令 += ["--群", o.群]
     if o.筛:
