@@ -38,8 +38,8 @@ import 层路径  # noqa: E402
 
 # 和机器人控制台（机器/控制台/服务.py）共用的那一份：现在看的是哪个人格。
 # 目录关系问 层路径，别在这儿再拼一次 "共享"。
-if 层路径.共享根 not in sys.path:
-    sys.path.insert(0, 层路径.共享根)
+if 层路径.面板根 not in sys.path:
+    sys.path.insert(0, 层路径.面板根)
 import 两端状态  # noqa: E402
 import 来源 as 来源表  # noqa: E402
 import 访问  # noqa: E402
