@@ -672,7 +672,7 @@ def 网页(端口=0, 地址="", 开浏览器=True):
                 if 名 in 表:
                     类型, 文件名 = 表[名]
                     try:
-                        with open(os.path.join(本层, "静态", 文件名), "rb") as f:
+                        with open(os.path.join(层路径.面板根, "静态", 文件名), "rb") as f:
                             原 = f.read()
                     except OSError:
                         return self.send_error(404)
