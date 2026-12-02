@@ -9,7 +9,7 @@
 认账号两步，都是读 QQ 自己的东西，不猜：
   1 名册：`<配置根>/QQ/global/nt_db/login.db` 是 SQLite，口令固定
     (BD156D6710D54D8782F4)，表 `login_table` 列 1000=uin 1001=uid 1007=昵称。
-    复用 构建/库解密器.py 的页解密(QQ NT 自有 1024 字节头 + AES-CBC + 页 HMAC)。
+    复用 库解密器.py 的页解密(QQ NT 自有 1024 字节头 + AES-CBC + 页 HMAC)。
   2 谁在用哪个号：账号目录名 = md5(md5(uid) + "nt_kernel")，
     拿它跟进程 /proc/<pid>/fd 里打开着的目录对上，就绑定了 pid ↔ uin。
     (别用 /proc/<pid>/maps——那里面会留着已经删掉的旧路径，我按它认过一次，
@@ -374,9 +374,9 @@ def 注入(pid, 运行时):
         raise RuntimeError("这个进程里已经有一份在跑的载荷 | 同一入口只能挂一次 | "
                            "要换新载荷先「卸载」再「注入」")
     if not os.path.isfile(INJECTOR):
-        raise RuntimeError("注入器不存在 | %s | 先跑 ./构建.sh 注入器" % INJECTOR)
+        raise RuntimeError("注入器不存在 | %s | 由 Linux 发行版自带" % INJECTOR)
     if not os.path.isfile(SO):
-        raise RuntimeError("载荷不存在 | %s | 先跑 ./构建.sh 载荷" % SO)
+        raise RuntimeError("载荷不存在 | %s | 由 Linux 发行版自带" % SO)
     os.makedirs(运行时, exist_ok=True)
     完成 = subprocess.run([INJECTOR, str(pid), SO, "--运行时", 运行时],
                           capture_output=True, text=True, timeout=60)

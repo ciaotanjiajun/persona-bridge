@@ -1576,7 +1576,7 @@ class 协议端(OneBot端):
     def _注入桥接(self):
         """把监听器重新挂到 QQ 里（QQ 一重启 session 就换了，listener 跟着没）。
 
-        走的就是 构建/桥接调用.py 那套文件管道：写 js-in.js，等 js-out.txt。
+        走的就是文件管道：写 js-in.js，等 js-out.txt。
         注入失败就返回 False，调用方负责降级 —— 千万别「消息源写桥接但桥接没挂上」，
         那样会一条消息都收不到，比慢一点严重得多。
         """

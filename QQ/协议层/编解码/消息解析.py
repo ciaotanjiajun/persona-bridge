@@ -3,7 +3,7 @@
 import re
 """消息解析 —— MsgPush 包体 → OneBot v11 事件
 
-结构全部来自实测（样本在 实验/包样本/，解析器 构建/包体探照.py）：
+结构全部来自实测（样本在 实验/包样本/）：
 
     trpc.msg.olpush.OlPushService.MsgPush 的 body
     根 #1 = 消息包

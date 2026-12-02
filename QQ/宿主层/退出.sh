@@ -85,16 +85,7 @@ findprocs() {  # findprocs <QQ配置根>
 forget() {  # forget <运行时目录>
   rt=$1
   [ -d "$rt" ] || return 0
-  [ -f "$HERE/构建/实验.py" ] || return 0
-  echo "[退出] 让 QQ 忘掉本机记住的登录信息…"
-  # resetLoginInfo 必须带**一个参数**(回调)，空参调用 QQ 内部断言 arg==1 直接抛：
-  #   assertion (argc == 1) failed: NodeIKernelLoginService::resetLoginInfo needs 1 arguments
-  python3 "$HERE/构建/实验.py" --目录 "$rt" --超时 6 -e '
-    try {
-      E.NodeIKernelLoginService.get().resetLoginInfo(function (r) { log("resetLoginInfo 回调 " + JSON.stringify(r)); });
-      return "resetLoginInfo 已调用(清掉本机记住的账号/密码)";
-    } catch (e) { return "resetLoginInfo 失败：" + e; }
-  ' 2>/dev/null | tail -2
+
 }
 
 logout_one() {  # logout_one <账号目录> <是否清登录 0/1>
