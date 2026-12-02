@@ -1,0 +1,37 @@
+# persona-bridge（连接）· docker compose
+#
+# 起：docker compose up -d
+# 看：docker compose logs -f
+# 停：docker compose down
+#
+# 注入要 --network host + 挂 /run/user/1000（找 unix socket）。
+# QQ 客户端必须在**同主机**已登录。
+services:
+  bridge-qq:
+    build: .
+    container_name: persona-bridge-qq
+    restart: unless-stopped
+    network_mode: host          # 注入要找到 unix socket
+    volumes:
+      - ./账号:/app/账号
+      - ./日志:/app/日志
+      - /run/user/1000:/run/user/1000    # QQ 载荷的 unix socket
+      - /tmp/.X11-unix:/tmp/.X11-unix    # 注入器要看进程
+    command: ["--平台", "QQ", "--账号", "1508472365"]
+
+  # 其他平台按需补：
+  # bridge-bili:
+  #   build: .
+  #   container_name: persona-bridge-bili
+  #   restart: unless-stopped
+  #   ports: ["4000:4000"]
+  #   volumes: ["./账号:/app/账号", "./日志:/app/日志"]
+  #   command: ["--平台", "哔哩哔哩", "--账号", "3747577092640393"]
+  #
+  # bridge-dy:
+  #   build: .
+  #   container_name: persona-bridge-dy
+  #   restart: unless-stopped
+  #   ports: ["5000:5000"]
+  #   volumes: ["./账号:/app/账号", "./日志:/app/日志"]
+  #   command: ["--平台", "抖音", "--账号", "3911427406435783"]
