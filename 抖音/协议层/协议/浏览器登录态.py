@@ -31,7 +31,7 @@ import tempfile
 import yaml
 
 本层 = os.path.dirname(os.path.abspath(__file__))
-mjs层 = os.path.join(os.path.dirname(本层), "mjs")
+mjs层 = os.path.join(os.path.dirname(本层), "浏览器")
 脚本 = os.path.join(mjs层, "注登录态.mjs")
 
 # yaml 里这几格是「有它就算登录了」的那几格

@@ -18,7 +18,7 @@ import os
 import sys
 
 本层 = os.path.dirname(os.path.abspath(__file__))
-mjs层 = os.path.join(os.path.dirname(本层), "mjs")
+mjs层 = os.path.join(os.path.dirname(本层), "浏览器")
 协议层 = os.path.join(os.path.dirname(本层), "协议层")
 连接根 = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 for _p in (协议层, os.path.join(连接根, "OneBot")):
