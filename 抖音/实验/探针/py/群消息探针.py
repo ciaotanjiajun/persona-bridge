@@ -21,7 +21,7 @@ import os
 import sys
 
 本层 = os.path.dirname(os.path.abspath(__file__))
-mjs层 = 本层
+mjs层 = os.path.join(os.path.dirname(本层), "mjs")
 根 = os.path.dirname(本层)
 sys.path.insert(0, 根)
 sys.path.insert(0, os.path.join(根, "协议层"))
