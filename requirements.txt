@@ -1,0 +1,15 @@
+# 连接 · persona-bridge 依赖
+#
+# 装：python3 -m pip install -r requirements.txt
+#
+# 三方按「必需」分两类：
+#   · 顶层是硬依赖，不装起不来
+#   · 注释里是可选功能（没装走 fallback）
+
+# ---- 必需 ----
+requests           # 跟中转站 / B 站 / 抖音 API 通信
+ruamel.yaml        # 读写账号配置 yaml（注释保留）
+PyYAML             # 优先用（C 加载器），ruamel 是 fallback
+
+# ---- 可选（少一截功能）----
+pilk               # silk 音频编解码（QQ 语音）；没装语音转文字走不通
