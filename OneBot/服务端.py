@@ -40,7 +40,7 @@ _流水锁 = threading.Lock()
 
 
 def 记流水(事件, 体):
-    """把一条投递出去的事件按行落到 共享/日志/事件流水.jsonl（格式与机器人侧
+    """把一条投递出去的事件按行落到 日志/事件流水.jsonl（格式与机器人侧
     events.jsonl 一致，面板那边同一套解析就能用）。"""
     try:
         os.makedirs(os.path.dirname(流水路), exist_ok=True)
