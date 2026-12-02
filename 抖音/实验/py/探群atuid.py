@@ -7,6 +7,7 @@ import subprocess
 import sys
 
 本层 = os.path.dirname(os.path.abspath(__file__))
+mjs层 = os.path.join(os.path.dirname(本层), "mjs")
 根 = os.path.dirname(本层)
 sys.path.insert(0, 根)
 sys.path.insert(0, os.path.join(根, "协议层"))
@@ -31,7 +32,7 @@ def main():
     if not node or not puppeteer:
         print("缺 node / puppeteer")
         return 2
-    命令 = [node, os.path.join(本层, "探群atuid_node.mjs"), "--profile", 发送.资料目录(账号)]
+    命令 = [node, os.path.join(mjs层, "探群atuid_node.mjs"), "--profile", 发送.资料目录(账号)]
     if o.群:
         命令 += ["--群", o.群]
     if o.筛:

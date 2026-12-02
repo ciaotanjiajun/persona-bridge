@@ -55,7 +55,8 @@ import sys
 import threading
 import time
 
-本层 = os.path.dirname(os.path.abspath(__file__))            # …/连接/抖音/协议层
+本层 = os.path.dirname(os.path.abspath(__file__))
+mjs层 = os.path.join(os.path.dirname(本层), "mjs")            # …/连接/抖音/协议层
 连接根 = os.path.dirname(os.path.dirname(本层))               # …/连接
 ONEBOT = os.path.join(连接根, "OneBot")
 for _p in (ONEBOT, 本层):

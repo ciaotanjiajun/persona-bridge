@@ -35,6 +35,7 @@ import threading
 import time
 
 本层 = os.path.dirname(os.path.abspath(__file__))
+mjs层 = os.path.join(os.path.dirname(本层), "mjs")
 连接根 = os.path.dirname(os.path.dirname(本层))
 for _p in (本层, os.path.join(连接根, "OneBot")):
     if _p not in sys.path:
@@ -44,7 +45,7 @@ import 层路径          # noqa: E402
 import 扫码登录        # noqa: E402   ← 找 node / 找 puppeteer 用它那一份
 import 浏览器登录态    # noqa: E402   ← cookie 临时文件（两个桥共用一份实现）
 
-脚本 = os.path.join(本层, "刷视频.mjs")
+脚本 = os.path.join(mjs层, "刷视频.mjs")
 _进程内锁 = threading.Lock()
 
 
