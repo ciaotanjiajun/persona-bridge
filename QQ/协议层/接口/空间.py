@@ -9,7 +9,7 @@
 """
 
 from .注册 import 动作
-from 服务 import 空间说说
+from 服务.空间 import 空间说说
 
 
 @动作("send_qzone_msg", "post_qzone_feed")

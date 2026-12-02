@@ -150,7 +150,7 @@ def 收藏表情(端, params):
       file / path   本地图片路径（机器侧 参数叫 file）
       image_bytes   直接给二进制（base64），跟 file 二选一
     """
-    from 服务 import 表情收藏
+    from 服务.表情 import 表情收藏
     路 = str(params.get("file") or params.get("path") or "").strip()
     if not 路:
         return {"status": "failed", "retcode": 1400,

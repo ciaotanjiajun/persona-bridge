@@ -18,7 +18,8 @@ from .注册 import 动作
 from ._跑 import _发包
 from 编解码 import 消息构造
 from 编解码 import 消息解析 as _解析
-from 服务 import 媒体上传, 闪传
+from 服务.规格 import 媒体上传
+from 服务 import 闪传
 import 日志控制  # noqa: E402  协议层顶层模块（由 协议端.py 的 sys.path 挂好）
 
 

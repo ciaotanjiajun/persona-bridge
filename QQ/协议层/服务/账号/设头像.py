@@ -19,7 +19,7 @@ def 设头像(端, 图片字节: bytes):
     if not 图片字节:
         raise ValueError("图片字节是空的")
     # 1. 取 highway 会话（复用 媒体上传.取高速会话，实证通）
-    from 服务 import 媒体上传
+    from 服务.规格 import 媒体上传
     会话 = 媒体上传.取高速会话(端, 超时=10.0, 全服务=True)
     if not 会话:
         raise RuntimeError("highway 会话拿不到")

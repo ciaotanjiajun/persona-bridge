@@ -6,7 +6,7 @@
 返回 banners[] { 1 bizType, 2 bannerType, 3 msgId(seq_random), 8 expireTime }
 """
 
-from 服务.规格定义 import 服务, 取变长, 取字节
+from 服务.规格.规格定义 import 服务, 取变长, 取字节
 from 编解码 import 消息构造
 from 编解码.线格式层 import 线消息, WireType_LengthDelimited
 

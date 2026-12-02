@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """闪传：fileset 完成 —— 0x93db_1。请求 f1=filesetUuid · f2=""，成功只看外层 errorCode。"""
 
-from 服务.规格定义 import 服务
+from 服务.规格.规格定义 import 服务
 from 编解码 import 消息构造
 
 

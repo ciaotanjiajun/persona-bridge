@@ -10,7 +10,7 @@
 import os
 
 from .注册 import 动作
-from 服务 import 媒体上传
+from 服务.规格 import 媒体上传
 from 编解码 import 消息构造
 
 

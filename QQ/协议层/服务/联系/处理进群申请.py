@@ -10,7 +10,7 @@ sequence/eventType 来自 拉进群申请 0x10c0 的返回。
 message 是拒绝理由（同意时传空格 ' '，服务端不接受空串）。
 """
 
-from 服务.规格定义 import 服务
+from 服务.规格.规格定义 import 服务
 from 编解码 import 消息构造
 
 

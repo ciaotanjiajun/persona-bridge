@@ -10,7 +10,7 @@
 参照物 `protocol/src/oidb-services/flash-transfer/apply-fileset.ts`（reserved=0）。
 """
 
-from 服务.规格定义 import 服务, 取文本
+from 服务.规格.规格定义 import 服务, 取文本
 from 编解码 import 消息构造
 from 编解码.线格式层 import 线消息
 

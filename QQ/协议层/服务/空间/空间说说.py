@@ -20,7 +20,7 @@
 
 import urllib.parse
 
-from 服务 import 网页凭据
+from 服务.账号 import 网页凭据
 
 _发布口 = ("https://h5.qzone.qq.com/proxy/domain/taotao.qzone.qq.com"
            "/cgi-bin/emotion_cgi_publish_v6")

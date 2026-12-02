@@ -6,7 +6,7 @@ settings 字段: 35 noFingerOpen, 36 noCodeFingerOpen
 0 = 允许，1 = 禁止（proto3 忽略零值，必须 pb_optional 显式）
 """
 
-from 服务.规格定义 import 服务
+from 服务.规格.规格定义 import 服务
 from 编解码 import 消息构造
 
 

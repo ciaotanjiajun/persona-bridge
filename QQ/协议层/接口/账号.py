@@ -162,7 +162,7 @@ def 退出登录(端, params):
 #   get_csrf_token   → bkn（djb2(skey) & 0x7fffffff）
 #   get_credentials → 上面两样 + uin，一次给全
 def _网页凭据(端, 域名):
-    from 服务 import 网页凭据
+    from 服务.账号 import 网页凭据
     return 网页凭据.换cookie罐(端, 域名)
 
 
@@ -186,7 +186,7 @@ def 取cookie(端, params):
 @动作("get_csrf_token")
 def 取令牌(端, params):
     """bkn —— 参数 domain（默认 qun.qq.com）。"""
-    from 服务 import 网页凭据
+    from 服务.账号 import 网页凭据
     域名 = str(params.get("domain") or params.get("域名") or "qun.qq.com")
     罐, _, 调试 = _网页凭据(端, 域名)
     if not 罐:
@@ -201,7 +201,7 @@ def 取令牌(端, params):
 @动作("get_credentials")
 def 取凭据(端, params):
     """一次给全：cookie 串 + bkn + uin（域名见 domain，默认 qun.qq.com）。"""
-    from 服务 import 网页凭据
+    from 服务.账号 import 网页凭据
     域名 = str(params.get("domain") or params.get("域名") or "qun.qq.com")
     罐, 串, 调试 = _网页凭据(端, 域名)
     if not 罐:

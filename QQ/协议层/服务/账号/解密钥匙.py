@@ -7,7 +7,7 @@
 回包 { 2 info{ 1 dbKey } }
 """
 
-from 服务.规格定义 import 服务, 取字节
+from 服务.规格.规格定义 import 服务, 取字节
 from 编解码 import 消息构造
 from 编解码.线格式层 import 线消息
 

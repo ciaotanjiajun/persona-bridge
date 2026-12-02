@@ -8,7 +8,7 @@ NT 的 GroupExtFilter 只对 client 侧生效 —— 服务端只看提供什么
 只写 caller 提供的字段，不写就不传。
 """
 
-from 服务.规格定义 import 服务
+from 服务.规格.规格定义 import 服务
 from 编解码 import 消息构造
 from 编解码.线格式层 import 线消息
 

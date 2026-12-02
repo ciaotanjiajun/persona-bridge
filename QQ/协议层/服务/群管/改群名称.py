@@ -6,7 +6,7 @@
 旧实现把 targetName 写成 body 的 #1，参照物是 #3。
 """
 
-from 服务.规格定义 import 服务, 取文本
+from 服务.规格.规格定义 import 服务, 取文本
 from 编解码 import 消息构造
 from 编解码.线格式层 import 线消息
 

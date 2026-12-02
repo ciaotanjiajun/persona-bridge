@@ -7,7 +7,7 @@
 envelope f12=1（uinForm）。必须两步都发，单发不生效。
 """
 
-from 服务.规格定义 import 服务
+from 服务.规格.规格定义 import 服务
 from 编解码 import 消息构造
 
 

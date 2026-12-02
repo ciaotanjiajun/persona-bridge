@@ -10,7 +10,7 @@ fileId 是客户端自己拼的 protobuf（base64url），见 `分片上传.组�
 
 import time as _t
 
-from 服务.规格定义 import 服务
+from 服务.规格.规格定义 import 服务
 from 编解码 import 消息构造
 from . import 准备上传 as _共
 

@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """闪传：设置 fileset 状态 —— 0x93d1_1。请求 f1=filesetUuid · f2=状态（默认 6）。"""
 
-from 服务.规格定义 import 服务
+from 服务.规格.规格定义 import 服务
 from 编解码 import 消息构造
 
 

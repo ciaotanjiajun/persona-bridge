@@ -9,7 +9,7 @@ GET https://h5.qzone.qq.com/proxy/domain/u.photo.qzone.qq.com/cgi-bin/upp/qun_li
 """
 
 import urllib.request, urllib.parse, json as _json
-from 服务 import 网页凭据
+from 服务.账号 import 网页凭据
 
 
 def 取列表(端, 参数):

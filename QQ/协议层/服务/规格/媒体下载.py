@@ -23,7 +23,7 @@
     URL = https://<domain><urlPath><rKeyParam>
 """
 
-from 服务.规格定义 import 服务
+from 服务.规格.规格定义 import 服务
 from 编解码 import 消息构造
 from 编解码.线格式层 import 线消息, WireType_LengthDelimited
 

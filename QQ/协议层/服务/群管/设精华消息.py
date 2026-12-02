@@ -7,7 +7,7 @@ subCmd 1 = 标为精华，2 = 取消精华。
 random 是消息的 wire-level random 字段（发送时返回的，服务端用它定位唯一消息）。
 """
 
-from 服务.规格定义 import 服务
+from 服务.规格.规格定义 import 服务
 from 编解码 import 消息构造
 
 

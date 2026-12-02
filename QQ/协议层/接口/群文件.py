@@ -10,7 +10,7 @@
 import 服务
 
 from .注册 import 动作
-from 服务 import 规格定义
+from 服务.规格 import 规格定义
 from 编解码 import 消息构造
 from 编解码.线格式层 import WireType_LengthDelimited, 线消息
 
@@ -215,7 +215,7 @@ def 传群文件(端, params):
     """
     import os as _os
 
-    from 服务 import 媒体上传
+    from 服务.规格 import 媒体上传
 
     群号 = int(params.get("group_id") or 0)
     路 = str(params.get("file") or params.get("path") or "")
@@ -240,7 +240,7 @@ def 试群文件申请(端, params):
     """
     import os as _os
 
-    from 服务 import 媒体上传
+    from 服务.规格 import 媒体上传
 
     群号 = int(params.get("group_id") or 0)
     路 = str(params.get("file") or "")
@@ -275,7 +275,7 @@ def 试群文件传字节(端, params):
     import os as _os
     import time as _t
 
-    from 服务 import 媒体上传
+    from 服务.规格 import 媒体上传
 
     群号 = int(params.get("group_id") or 0)
     路 = _os.path.abspath(str(params.get("file") or ""))
@@ -337,7 +337,7 @@ def 试群文件变体(端, params):
     import os as _os
     import random as _rnd
 
-    from 服务 import 媒体上传
+    from 服务.规格 import 媒体上传
 
     群号 = int(params.get("group_id") or 0)
     路 = _os.path.abspath(str(params.get("file") or ""))
@@ -437,7 +437,7 @@ def 试群文件头变体(端, params):
     import os as _os
     import random as _rnd
 
-    from 服务 import 媒体上传
+    from 服务.规格 import 媒体上传
 
     群号 = int(params.get("group_id") or 0)
     路 = _os.path.abspath(str(params.get("file") or ""))
@@ -512,7 +512,7 @@ def 试群文件主机(端, params):
     import os as _os
     import random as _rnd
 
-    from 服务 import 媒体上传
+    from 服务.规格 import 媒体上传
 
     群号 = int(params.get("group_id") or 0)
     路 = _os.path.abspath(str(params.get("file") or ""))
@@ -564,7 +564,7 @@ def 试群文件命令号(端, params):
     import os as _os
     import random as _rnd
 
-    from 服务 import 媒体上传
+    from 服务.规格 import 媒体上传
 
     群号 = int(params.get("group_id") or 0)
     路 = _os.path.abspath(str(params.get("file") or ""))
@@ -624,7 +624,7 @@ def 试群文件发布(端, params):
     import time as _t
 
     from 编解码 import 消息构造
-    from 服务 import 媒体上传
+    from 服务.规格 import 媒体上传
 
     群号 = int(params.get("group_id") or 0)
     路 = _os.path.abspath(str(params.get("file") or ""))
@@ -708,7 +708,7 @@ def 试临时群文件(端, params):
     import os as _os
     import random as _rnd
 
-    from 服务 import 媒体上传
+    from 服务.规格 import 媒体上传
 
     群号 = int(params.get("group_id") or 0)
     路 = _os.path.abspath(str(params.get("file") or ""))
@@ -770,7 +770,7 @@ def 试群文件扩展瘦身(端, params):
     import random as _rnd
 
     from 编解码 import 消息构造
-    from 服务 import 媒体上传
+    from 服务.规格 import 媒体上传
 
     群号 = int(params.get("group_id") or 0)
     路 = _os.path.abspath(str(params.get("file") or ""))
@@ -870,7 +870,7 @@ def 试群文件键位(端, params):
     import random as _rnd
 
     from 编解码 import 消息构造
-    from 服务 import 媒体上传
+    from 服务.规格 import 媒体上传
 
     群号 = int(params.get("group_id") or 0)
     路 = _os.path.abspath(str(params.get("file") or ""))
@@ -1017,7 +1017,7 @@ def 发群闪传(端, params):
 @动作("q_flash_info")
 def 查闪传集合(端, params):
     """看一个 fileset 里到底有几个文件、大小对不对（确认字节真上去了）。"""
-    from 服务 import 规格定义
+    from 服务.规格 import 规格定义
     import 服务 as _服务
 
     集合 = str(params.get("fileset") or "")
@@ -1065,7 +1065,7 @@ def 下闪传文件(端, params):
 def 闪传原始回包(端, params):
     """调试用：把 0x93d4 / 0x12a9_200 的原始回包吐出来。参数：fileset"""
     import 服务 as _服务
-    from 服务 import 规格定义
+    from 服务.规格 import 规格定义
 
     集合 = str(params.get("fileset") or "")
     if not 集合:

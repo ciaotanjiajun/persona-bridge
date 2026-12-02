@@ -9,7 +9,7 @@
 `field2.field2.field3` 必须是主文件类型码 **26**；给 2 会被服务端拒（170019002）。
 """
 
-from 服务.规格定义 import 服务
+from 服务.规格.规格定义 import 服务
 from 编解码 import 消息构造
 
 序号 = [500]

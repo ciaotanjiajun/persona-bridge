@@ -6,7 +6,7 @@
 （state 在子消息的 **#17**，不是 #1 —— 这族里字段号跳着走，别按顺序猜）
 """
 
-from 服务.规格定义 import 服务, 取文本
+from 服务.规格.规格定义 import 服务, 取文本
 from 编解码 import 消息构造
 from 编解码.线格式层 import 线消息
 

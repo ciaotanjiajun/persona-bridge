@@ -33,7 +33,7 @@ import sys
 
 from 编解码 import 消息构造
 from 编解码.线格式层 import 线消息
-from 服务 import 规格定义
+from 服务.规格 import 规格定义
 
 群图上传号 = 4548      # 0x11c4
 私聊图上传号 = 4549    # 0x11c5
