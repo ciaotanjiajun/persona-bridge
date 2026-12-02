@@ -11,7 +11,7 @@ set -eu
 ROOT=$(cd "$(dirname "$0")" && pwd)          # 宿主层/
 TOP=$(cd "$ROOT/.." && pwd)                    # QQ根
 SRC="$TOP/载荷层"      # 载荷源码直接放 载荷层/ 下（不嵌「载荷/」）
-OUTDIR="$TOP/载荷层/产物"
+OUTDIR="$TOP/载荷层"      # 成品直接放 载荷层/ 下（没有「产物/」这一层）
 CC=${CC:-cc}
 OUT="$OUTDIR/native"
 INC="$ROOT/构建/include/node"
