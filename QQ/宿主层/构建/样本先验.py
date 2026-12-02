@@ -6,10 +6,10 @@
       直接跑一遍，看 11 条锚点在那个平台上还剩几条，再决定值不值得移植。
 
 自动识别格式：
-    ELF64  → .dynsym/.dynstr/.rodata/.text（Linux，与 载荷/锚点.c 等价）
+    ELF64  → .dynsym/.dynstr/.rodata/.text（Linux，与 载荷层/锚点.c 等价）
     PE32+  → 导出表/导入表/可执行段/数据段（Windows）
 
-规则检查三档，与 载荷/锚点.c 的 g_rules 一一对应：
+规则检查三档，与 载荷层/锚点.c 的 g_rules 一一对应：
     SYM   符号表函数名匹配（阶梯：越靠前越严）      —— ELF 上有效
     STR   .rodata/.rdata 里完整 C 字符串 + .text 交叉引用 —— 双平台都有效
     RTTI  类型名匹配                              —— ELF 有效；MSVC 需另写
@@ -31,7 +31,7 @@ import sys
 
 SYM, STR, RTTI = 1, 2, 3
 
-# 与 载荷/锚点.c 的 g_rules 同步；needles 按「严→宽」排列
+# 与 载荷层/锚点.c 的 g_rules 同步；needles 按「严→宽」排列
 RULES = [
     ("CreateNTSessionShell", SYM,
      ["INTSessionShell|CreateNTSessionShell", "CreateNTSessionShell", "CreateNTSession"]),

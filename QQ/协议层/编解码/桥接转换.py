@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """桥接转换 —— QQ 自己解析好的消息对象 → OneBot v11 事件。
 
-数据来源：`载荷/桥接引导.js` 在 QQ 进程里挂的 `addKernelMsgListener`，
+数据来源：`载荷层/桥接引导.js` 在 QQ 进程里挂的 `addKernelMsgListener`，
 它把 QQ 给的对象原样写进 bridge-events.jsonl。一条长这样：
 
     {"msgId":"7709692620933247956","msgSeq":"726617","chatType":2,
@@ -202,6 +202,6 @@ def 转事件(数据, 自号=0):
 
 
 def 事件文件():
-    """桥接事件的落盘位置（和 载荷/桥接引导.js 里一致）。"""
+    """桥接事件的落盘位置（和 载荷层/桥接引导.js 里一致）。"""
     目录 = os.environ.get("QQHOOK_RUNTIME_DIR") or "/run/user/1000/qqprobe"
     return os.path.join(目录, "bridge-events.jsonl")

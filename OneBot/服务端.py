@@ -67,7 +67,7 @@ def 记流水(事件, 体):
 
 
 # ---------------------------------------------------------------- 帧协议
-# 与 C 载荷（载荷/管道.c）逐字节对齐：
+# 与 C 载荷（载荷层/管道.c）逐字节对齐：
 #   0 u32 magic | 4 u16 ver | 6 u16 op | 8 u32 reqId | 12 i32 status
 #  16 u32 flags | 20 u32 cmdLen | 24 u32 msgLen | 28 u32 bodyLen | 32 u64 value0
 魔数 = 0x31504851
@@ -120,7 +120,7 @@ def 是管道(路径):
 class _文件通道:
     """把命名管道包成"有 sendall/recv 的对象"，让 帧会话 两边共用一套代码。
 
-    为什么要这层：载荷在 Windows 上走的是命名管道（见 载荷/平台.c），
+    为什么要这层：载荷在 Windows 上走的是命名管道（见 载荷层/平台.c），
     但它对外给的还是同一套 QHP1 帧。所以差异只在这一个类里，帧编解码不动。
     """
 
@@ -285,7 +285,7 @@ class 钩子:
             return False
 
     def _路径(self, 后缀):
-        # POSIX：运行时目录下的 unix socket；Windows：命名管道（载荷/平台.c 那边同名）
+        # POSIX：运行时目录下的 unix socket；Windows：命名管道（载荷层/平台.c 那边同名）
         if os.name == "nt":
             return r"\\.\pipe\qqhook-%s-%d" % (后缀, self.pid)
         return os.path.join(self.运行时目录, "mojo.%d.%s.sock" % (self.pid, 后缀))
