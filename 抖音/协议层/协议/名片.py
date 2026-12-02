@@ -42,7 +42,7 @@ import sys
 import time
 
 本层 = os.path.dirname(os.path.abspath(__file__))
-mjs层 = os.path.join(os.path.dirname(本层), "mjs")
+mjs层 = os.path.join(os.path.dirname(本层), "浏览器")
 连接根 = os.path.dirname(os.path.dirname(本层))
 for _p in (本层, os.path.join(连接根, "OneBot")):
     if _p not in sys.path:
