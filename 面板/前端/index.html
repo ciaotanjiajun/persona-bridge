@@ -3984,9 +3984,8 @@ function 号表单组(a, 平台) {
     + '<div class="arow"><span class="lb">号</span>'
     + '<input class="ro" value="' + 转义(u) + '" readonly'
     + '>'
-    + '<md-filled-tonal-icon-button class="drop"'
-    + ' aria-label="删掉这个号">'
-    + '<md-icon>close</md-icon></md-filled-tonal-icon-button></div>'
+    + '<button class="drop" data-uin="' + 转义(u) + '" aria-label="删掉这个号">'
+    + '<md-icon>close</md-icon></button></div>'
     + 显键.map(function (k) {
         /* 「来源」这一格：留空＝后端看端口现探，所以提示写清楚能填什么。 */
         const 提示 = k === '来源'
@@ -4030,6 +4029,14 @@ function 开号参数(平台, uin) {
     + '<div class="ck wide" id="f-ck"><md-checkbox id="f-restart" touch-target="wrapper"></md-checkbox>'
     + '<label for="f-restart">改完顺手重启这个号的协议端</label></div>';
   $('f-acc').innerHTML = 登录条(表单平台) + 号表单组(表单号, 表单平台);
+  /* 删号按钮（button.drop）渲染后绑事件：onclick 字符串拼接易错（2026-12-02 用户报「点 x 没用」）。
+     改成 data-uin + addEventListener，渲染后逐个绑。 */
+  for (const 钮 of document.querySelectorAll('#f-acc .drop')) {
+    钮.addEventListener('click', function () {
+      const u = this.dataset ? this.dataset.uin : null;
+      if (u) 删号在表单(u);
+    });
+  }
   $('sheetok').textContent = '保存';
   开弹层('sheet');
 }
@@ -4193,6 +4200,9 @@ let 问回话 = null;
 
 function 问(标题, 正文, 选项) {
   const 选 = 选项 || {};
+  /* md-dialog 在某些环境（组件未升级/无头浏览器）下 show() 不弹（2026-12-02
+     用户报「点 x 没用」）—— window.confirm 在无头浏览器里也不弹。
+     这里用 md-dialog，环境不支持时抛异常，调用方兜底。 */
   问回话 = null;
   $('asktitle').textContent = String(标题 || '确认');
   $('askbody').textContent = String(正文 || '');
@@ -4200,7 +4210,6 @@ function 问(标题, 正文, 选项) {
   确定.textContent = String(选.确定 || '确定');
   确定.classList.toggle('danger', !!选.危险);
   开弹层('ask');
-  /* 焦点：md-dialog 自己会先把焦点收进容器，等它开完再把焦点落到「确定」上 */
   requestAnimationFrame(function () { 确定.focus(); });
   return new Promise(function (回) { 问回话 = 回; });
 }
@@ -4956,10 +4965,22 @@ function 动时长() {
 }
 document.addEventListener('click', function (e) {
   /* 删号按钮（md-filled-tonal-icon-button.drop）用事件委托：
-     Material Web 组件走 Shadow DOM，onclick 不触发（2026-12-02 用户报「点 x 没用」）。 */
-  const 删钮 = e.target.closest ? e.target.closest('.drop') : null;
+     Material Web 组件走 Shadow DOM，onclick 不触发；e.target 是 Shadow DOM 内部
+     元素（md-icon），closest('.drop') 找不到 —— 用 composedPath() 穿透。
+     （2026-12-02 用户报「点 x 没用」）。 */
+  const 路 = e.composedPath ? e.composedPath() : [];
+  let 删钮 = null;
+  for (const n of 路) {
+    if (n && n.classList && n.classList.contains('drop')) { 删钮 = n; break; }
+  }
   if (删钮) {
-    const u = 删钮.closest('.afg') && 删钮.closest('.afg').dataset.uin;
+    /* md-filled-tonal-icon-button 自己是 Shadow DOM 宿主，closest 穿不透：
+       用 parentElement 逐级往上找 .afg（2026-12-02 用户报「点 x 没用」）。 */
+    let afg = 删钮.parentElement;
+    while (afg && (!afg.classList || !afg.classList.contains('afg'))) {
+      afg = afg.parentElement;
+    }
+    const u = afg && afg.dataset ? afg.dataset.uin : null;
     if (u) { 删号在表单(u); return; }
   }
   const 头 = e.target.closest ? e.target.closest('.pgrp > summary') : null;
