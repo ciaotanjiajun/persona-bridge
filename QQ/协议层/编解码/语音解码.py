@@ -18,7 +18,7 @@
 为什么不用 ffmpeg：ffmpeg 6.1 没有 silk 解码器（`Invalid data found`），
 它只能处理 PCM/WAV 之后的部分。
 
-依赖：pilk（纯 Python，装在 `协议原生/依赖层/`，不动系统 Python）。
+依赖：pilk（纯 Python，装在 `协议原生/依赖/`，不动系统 Python）。
 没装也不报错，返回 None 并说明原因 —— 语音本身仍然能当文件用。
 """
 
