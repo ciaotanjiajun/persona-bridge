@@ -3,7 +3,7 @@
 """群管域的服务清单（0x89a / 0x8a0 / 0x8fc / 0x1096 / 0x1097 / 0x1253 …）。
 
 一个服务一个文件，文件名四个字。字段号来自参照物
-`protocol/src/oidb-services/group-admin/*.ts` + `构建/字段提取.py`。
+`protocol/src/oidb-services/group-admin/*.ts`。
 
 写操作（禁言/踢人/设管理/改名/退群…）这里**只保证结构对**，
 没在真群上试过（要管理员权限，不拿用户的群当试验田）。

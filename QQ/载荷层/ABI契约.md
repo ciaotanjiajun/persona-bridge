@@ -47,7 +47,7 @@ export interface ManualMapHandle {
 ## 二、`.so` 载荷（被注入 QQ 进程内）
 
 七个 C 导出，**全部零参数**。名字用本项目前缀 `qqhook_`，注入器与联调台按名字 dlsym
-取地址，改名字必须同步改 `构建/注入器.c`、`构建/联调台.c`：
+取地址，改名字必须同步改 注入器 与 联调台（构建工具已删）：
 
 ```c
 const char* qqhook_backend_version(void);   // 返回 rodata 静态串

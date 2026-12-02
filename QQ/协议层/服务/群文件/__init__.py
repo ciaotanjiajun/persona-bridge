@@ -3,7 +3,7 @@
 """群文件域的服务清单（0x6d6 / 0x6d7 / 0x6d8 一族）。
 
 一个服务一个文件，文件名四个字。全部字段号来自参照物
-`protocol/src/oidb-services/group-file/*.ts` + `构建/字段提取.py`。
+`protocol/src/oidb-services/group-file/*.ts`。
 """
 
 from . import (上传完成, 上传文件, 下载链接, 删除文件, 删除目录, 新建目录, 文件列表, 文件改名,

@@ -25,9 +25,9 @@ WAL：QQ 长期挂着 -wal，最新提交只在 wal 里。但**过期的 wal 回
 （实测本机这个 wal 就是过期的：它自称 5571 页，主库却有 5785 页。）
 
 用法：
-    ./构建/库解密器.py                          # 解 nt_msg.db 并顺手报行数
-    ./构建/库解密器.py --库 group_info.db --出 /tmp/群资料.db
-    ./构建/库解密器.py --密钥 ';aQQG+h96]Tt(Edg'   # 跳过取密钥（密钥已知时）
+    ./库解密器.py                              # 解 nt_msg.db 并顺手报行数
+    ./库解密器.py --库 group_info.db --出 /tmp/群资料.db
+    ./库解密器.py --密钥 ';aQQG+h96]Tt(Edg'   # 跳过取密钥（密钥已知时）
 """
 
 import argparse
@@ -40,7 +40,7 @@ import struct
 import sys
 import urllib.request
 
-# 目录分了三层：构建/ 在 宿主层/ 下，ROOT 统一指「QQ根」（老脚本的假定）
+# 库解密器 在 宿主层/ 下，ROOT 统一指「QQ根」（老脚本的假定）
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, ROOT)
 
