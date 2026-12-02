@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""把 连接/共享/统一.js 内联进**本项目**的 面板/index.html。
+"""把 连接/面板/统一.js 内联进**本项目**的 面板/index.html。
 
 为什么不走 /assets/ 外链：面板 服务.py 的静态白名单是**代码里的字面量表**，
 加一条就要重启控制台。index.html 是每次请求现读现发的，内联进去改完刷新就生效。
@@ -8,14 +8,14 @@
 这条只改 连接 自己的页面，不会去动 机器/ 那边一个字。
 
 用法：
-    python3 连接/共享/同步统一.py          # 同步
-    python3 连接/共享/同步统一.py --查      # 只查是不是已经是最新的
+    python3 连接/面板/同步统一.py          # 同步
+    python3 连接/面板/同步统一.py --查      # 只查是不是已经是最新的
 """
 import io
 import os
 import sys
 
-本层 = os.path.dirname(os.path.abspath(__file__))          # 连接/共享
+本层 = os.path.dirname(os.path.abspath(__file__))          # 连接/面板
 连接根 = os.path.dirname(本层)                              # 连接
 源 = os.path.join(本层, "统一.js")
 
@@ -25,7 +25,7 @@ import sys
 止 = "<!-- 统一前端层：结束 -->"
 外链 = '<script src="/assets/统一.js"></script>'
 旧起们 = (
-    "<!-- 统一前端层：开始（由 连接/共享/同步统一.py 从 连接/共享/统一.js 生成，别手改这一段） -->",
+    "<!-- 统一前端层：开始（由 连接/面板/同步统一.py 从 连接/面板/统一.js 生成，别手改这一段） -->",
 )
 
 
