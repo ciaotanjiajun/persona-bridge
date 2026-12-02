@@ -10,7 +10,7 @@ set -eu
 # 三层之后：本脚本在 宿主层/，载荷与产物在 载荷层/，QQ根在上一级
 ROOT=$(cd "$(dirname "$0")" && pwd)          # 宿主层/
 TOP=$(cd "$ROOT/.." && pwd)                    # QQ根
-SRC="$TOP/载荷层/载荷"
+SRC="$TOP/载荷层"      # 载荷源码直接放 载荷层/ 下（不嵌「载荷/」）
 OUTDIR="$TOP/载荷层/产物"
 CC=${CC:-cc}
 OUT="$OUTDIR/native"
@@ -80,7 +80,7 @@ build_injector() {
 build_probe() {
   echo "[构建] 锚点探针"
   # shellcheck disable=SC2086
-  $CC $CFLAGS -DQH_ANCHOR_PROBE -I"$ROOT/载荷" -o "$OUTDIR/锚点探针" "$SRC/锚点.c"
+  $CC $CFLAGS -DQH_ANCHOR_PROBE -I"$ROOT/载荷层" -o "$OUTDIR/锚点探针" "$SRC/锚点.c"
   echo "  -> $(stat -c%s "$OUTDIR/锚点探针") 字节"
 }
 
