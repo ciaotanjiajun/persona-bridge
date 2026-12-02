@@ -18,7 +18,7 @@ addType 取值（NRM 的 isQuestionAddType / wireAddType）：
 #17 是全员禁言、#23/#24 是成员权限、#16 是入群方式）。
 """
 
-from 服务.规格定义 import 服务, 取文本
+from 服务.规格.规格定义 import 服务, 取文本
 from 编解码 import 消息构造
 from 编解码.线格式层 import 线消息
 

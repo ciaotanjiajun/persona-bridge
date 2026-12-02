@@ -8,7 +8,7 @@ body = JSON（不是 protobuf）
 """
 
 import urllib.request, json as _json
-from 服务 import 网页凭据
+from 服务.账号 import 网页凭据
 
 
 def _请求(端, service, method, oidb, params):

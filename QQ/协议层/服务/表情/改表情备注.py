@@ -7,7 +7,7 @@
 emoji_id 格式 `<uin>_0_0_0_<MD5>_0_0`，md5 是 32 位大写 hex。
 """
 
-from 服务.规格定义 import 服务
+from 服务.规格.规格定义 import 服务
 from 编解码 import 消息构造
 
 

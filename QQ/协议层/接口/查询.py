@@ -1239,7 +1239,7 @@ def 语音转文字(端, params):
       2. 调 pttTrans.Trans{C2C,Group}PttReq 发元数据
       3. 响应里直接拿 text（同步路径；异步 push 那条暂时没做）
     """
-    from 服务 import 语音转写
+    from 服务.翻译 import 语音转写
     mid = params.get("message_id") or params.get("msg_id")
     if not mid:
         return {"status": "failed", "retcode": 1400,

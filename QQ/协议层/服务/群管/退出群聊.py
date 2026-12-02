@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """退群 —— LeaveGroup 0x1097_1。请求只有 { 1 群号 }。"""
 
-from 服务.规格定义 import 服务, 取文本
+from 服务.规格.规格定义 import 服务, 取文本
 from 编解码 import 消息构造
 from 编解码.线格式层 import 线消息
 

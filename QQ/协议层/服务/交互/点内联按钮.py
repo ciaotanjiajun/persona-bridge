@@ -7,7 +7,7 @@
 回包 { 3 result, 4 promptText, 5 errMsg }
 """
 
-from 服务.规格定义 import 服务, 取变长, 取字节
+from 服务.规格.规格定义 import 服务, 取变长, 取字节
 from 编解码 import 消息构造
 from 编解码.线格式层 import 线消息
 

@@ -6,7 +6,7 @@
 uin 用字符串（腾讯定义），version 填 "1"。
 """
 
-from 服务.规格定义 import 服务
+from 服务.规格.规格定义 import 服务
 from 编解码 import 消息构造
 
 

@@ -7,7 +7,7 @@
 请求列出要查的 emojiId/md5，返回 f4 里带备注 desc（旧版 f2 / 新版 f3）。
 """
 
-from 服务.规格定义 import 服务, 取字节
+from 服务.规格.规格定义 import 服务, 取字节
 from 编解码 import 消息构造
 from 编解码.线格式层 import 线消息, WireType_LengthDelimited
 

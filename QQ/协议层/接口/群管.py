@@ -13,7 +13,7 @@ import 服务
 
 from .注册 import 动作
 from .好友 import 补齐uid, uid由uin, 要uid
-from 服务 import 规格定义
+from 服务.规格 import 规格定义
 from 编解码 import 消息构造
 from 编解码.线格式层 import WireType_LengthDelimited, 线消息
 
@@ -330,7 +330,7 @@ def _群网页(端, 路径, 表单, 来源):
     """
     import urllib.parse as _up
 
-    from 服务 import 网页凭据
+    from 服务.账号 import 网页凭据
     罐, 串, 调试 = 网页凭据.换cookie罐(端, "qun.qq.com")
     if not 罐:
         return None, "拿不到 qun.qq.com 的 cookie（%s）" % (调试 or "p_skey 都没有")
@@ -533,7 +533,7 @@ def 群精华列表(端, params):
     """
     import urllib.parse as _up
 
-    from 服务 import 网页凭据
+    from 服务.账号 import 网页凭据
     群号 = int(params.get("group_id") or 0)
     if not 群号:
         raise NotImplementedError("缺 group_id")
@@ -608,7 +608,7 @@ def 改群头像(端, params):
     """
     import os as _os
 
-    from 服务 import 媒体上传
+    from 服务.规格 import 媒体上传
     群号 = int(params.get("group_id") or 0)
     路 = str(params.get("file") or params.get("path") or "")
     if not 群号 or not 路:
@@ -680,7 +680,7 @@ def 取群荣誉(端, params):
 
     import requests as _rq
 
-    from 服务 import 网页凭据
+    from 服务.账号 import 网页凭据
 
     群号 = str(params.get("group_id") or "").strip()
     if not 群号:
@@ -812,7 +812,7 @@ def _群JSON(端, 路径, 载荷):
     """
     import json as _json
 
-    from 服务 import 网页凭据
+    from 服务.账号 import 网页凭据
     罐, 串, 调试 = 网页凭据.换cookie罐(端, "qun.qq.com")
     if not 罐:
         return None, "拿不到 qun.qq.com 的 cookie（%s）" % (调试 or "p_skey 都没有")

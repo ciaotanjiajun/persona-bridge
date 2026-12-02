@@ -13,7 +13,7 @@ kick_member 启用时**必填** extra（{1: maxKickPerDay}）——
 这条是"给某个管理员细调权限"。
 """
 
-from 服务.规格定义 import 服务, 取文本
+from 服务.规格.规格定义 import 服务, 取文本
 from 编解码 import 消息构造
 from 编解码.线格式层 import 线消息
 

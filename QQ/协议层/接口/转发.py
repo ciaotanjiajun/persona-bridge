@@ -24,7 +24,7 @@ import time
 
 from .注册 import 动作
 
-from 服务 import 合并转发
+from 服务.规格 import 合并转发
 
 
 def _节点元素(端, 内容, 群号=0, 对方uid=""):

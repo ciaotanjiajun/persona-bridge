@@ -193,7 +193,7 @@ def 传一片(rkey, 数据, 态们, 起点, 块, appid=14901):
 def _执行(端, 名, 参, 超时=25.0):
     """跑一个闪传服务：拿规格 → 执行 → 出错就抛（不给上层留半截状态）。"""
     import 服务 as _服务
-    from 服务 import 规格定义
+    from 服务.规格 import 规格定义
 
     if not _服务.表:
         _服务.载入()
@@ -273,7 +273,7 @@ def _传一个文件(端, 集合, 数据, 名, 序号, 格式码, appid=14901, �
     """
     import hashlib as _h
     import uuid as _uuid
-    from 服务 import 规格定义
+    from 服务.规格 import 规格定义
     import 服务 as _服务
 
     def 执行(名_, 参):
@@ -313,7 +313,7 @@ def 发闪传文件(端, 群号=0, uid="", 路径=None, 名字=None):
 
     if not _服务.表:
         _服务.载入()
-    from 服务 import 规格定义
+    from 服务.规格 import 规格定义
     def 执行(名, 参, 超时=20.0):
         规 = _服务.拿(名)
         结 = 规格定义.执行(端, 规, 参, 超时=超时)

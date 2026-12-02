@@ -6,7 +6,7 @@
 回包 { 2 translateResp{ 1 errorCode, 2 errorMsg, 3 srcLang, 4 dstLang, 5 dstWords[] } }
 """
 
-from 服务.规格定义 import 服务, 取字节, 取变长
+from 服务.规格.规格定义 import 服务, 取字节, 取变长
 from 编解码 import 消息构造
 from 编解码.线格式层 import 线消息, WireType_LengthDelimited
 

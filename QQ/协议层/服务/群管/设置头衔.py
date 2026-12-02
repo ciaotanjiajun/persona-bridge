@@ -5,7 +5,7 @@
 请求 { 1 群号, 3 body{ 1 targetUid, 5 specialTitle, 6 expireTime(-1=永久), 7 uinName } }
 """
 
-from 服务.规格定义 import 服务, 取文本
+from 服务.规格.规格定义 import 服务, 取文本
 from 编解码 import 消息构造
 from 编解码.线格式层 import 线消息
 

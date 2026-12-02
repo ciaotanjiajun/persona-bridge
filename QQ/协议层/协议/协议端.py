@@ -35,13 +35,14 @@ import urllib.parse
 import urllib.request
 
 # 自测脚本是用 importlib 从文件加载本模块的，那时 sys.path 还没包含本目录
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-
-# 层路径.py / 日志控制.py / 服务端.py 都在 机器人接口/OneBot/（跨平台的 OneBot 侧）。
-# 整个项目只有这一处需要「先找到层路径，才能用层路径」——只能按层级硬推一次。
-ONEBOT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
-    os.path.abspath(__file__)))), "OneBot")
-sys.path.insert(0, ONEBOT)
+本层 = os.path.dirname(os.path.abspath(__file__))          # QQ/协议层/协议
+协议层 = os.path.dirname(本层)                             # QQ/协议层（编解码/ 服务/ 接口/）
+QQ根 = os.path.dirname(协议层)                             # QQ
+连接根 = os.path.dirname(QQ根)                             # 连接
+ONEBOT = os.path.join(连接根, "OneBot")
+for _p in (本层, 协议层, ONEBOT):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 import 层路径 as 层路径  # noqa: E402
 import 日志控制  # noqa: E402

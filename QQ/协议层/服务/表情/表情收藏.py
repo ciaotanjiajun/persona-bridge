@@ -22,7 +22,7 @@ import hashlib
 
 from 编解码 import 消息构造
 from 编解码.线格式层 import 线消息
-from 服务 import 媒体上传
+from 服务.规格 import 媒体上传
 
 表情命令号 = 9          # highway 的 commandId（普通图片是 1003/1004）
 

@@ -6,7 +6,7 @@ settings 字段: 23 appPrivilegeFlag, 24 appPrivilegeMask, 29 allowMemberInvite
 0=允许，1=需审核。三个值都可能是 0，必须显式写。
 """
 
-from 服务.规格定义 import 服务
+from 服务.规格.规格定义 import 服务
 from 编解码 import 消息构造
 
 

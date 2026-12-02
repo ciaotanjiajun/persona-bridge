@@ -7,7 +7,7 @@ subCmd 1 = 加回应，2 = 撤回回应。
 code 是表情码：1-3 位数字 = QQ 表情（type=1），更长 = unicode（type=2）。
 """
 
-from 服务.规格定义 import 服务
+from 服务.规格.规格定义 import 服务
 from 编解码 import 消息构造
 
 
