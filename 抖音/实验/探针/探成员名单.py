@@ -3,7 +3,7 @@
 """跑一次 探成员名单_node.mjs（群里 @ 那一下，浏览器去打了哪些接口）。只读。"""
 import argparse, os, subprocess, sys
 本层 = os.path.dirname(os.path.abspath(__file__))
-mjs层 = os.path.join(os.path.dirname(本层), "mjs"); 根 = os.path.dirname(本层)
+mjs层 = 本层; 根 = os.path.dirname(本层)
 sys.path.insert(0, 根); sys.path.insert(0, os.path.join(根, "协议层"))
 import 发送, 扫码登录, 浏览器登录态  # noqa: E402
 a = argparse.ArgumentParser()
