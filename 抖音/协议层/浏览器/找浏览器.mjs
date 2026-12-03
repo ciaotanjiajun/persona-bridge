@@ -102,7 +102,11 @@ export function 启动选项({ headless, 资料目录, 宽 = 1440, 高 = 900 }) 
     args: ['--no-first-run', '--no-default-browser-check',
       '--no-sandbox',
       '--disable-blink-features=AutomationControlled',
-      '--disable-dev-shm-usage'],
+      '--disable-dev-shm-usage',
+      /* 抖音走 IPv6 会被中途掐断（TLS unexpected eof），IPv4 正常 —— 强制只走 IPv4
+         （2026-12-03 抖音扫码「net::ERR_CONNECTION_CLOSED」根因）。 */
+      '--disable-ipv6',
+      '--enable-features=HappyEyeballsV3'],
   }
   if (!headless) 参.args.unshift('--start-maximized')
   if (挑了.路径) 参.executablePath = 挑了.路径

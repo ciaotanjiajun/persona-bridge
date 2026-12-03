@@ -36,7 +36,9 @@ import time
 
 本层 = os.path.dirname(os.path.abspath(__file__))
 mjs层 = os.path.join(os.path.dirname(本层), "浏览器")
-连接根 = os.path.dirname(os.path.dirname(本层))
+协议层 = os.path.dirname(本层)                    # …/连接/抖音/协议层
+平台根 = os.path.dirname(协议层)                  # …/连接/抖音
+连接根 = os.path.dirname(平台根)                  # …/连接
 for _p in (本层, os.path.join(连接根, "OneBot")):
     if _p not in sys.path:
         sys.path.insert(0, _p)

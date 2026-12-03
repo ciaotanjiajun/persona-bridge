@@ -1492,22 +1492,8 @@ class 协议端(OneBot端):
             return {"status": "failed", "retcode": 1404,
                     "message": "桥接拿不到群详情（消息源不是桥接？）", "data": None}
 
-        if action == "get_status":
-            # OneBot 只要求 online/good，其余是我们自己加的（概览页要看的东西），
-            # 多给的字段不会让标准客户端误会。
-            钩 = self.钩子
-            return {"status": "ok", "retcode": 0, "data": {
-                "online": bool(st.get("loggedIn")), "good": True,
-                "app_name": "qqhook-protocol", "app_version": "0.1.0",
-                "账号": str(self.账号 or uin or ""),
-                "消息源": self.消息源,
-                "日志级别": 日志控制.级别(),
-                "uptime": int(time.time() - self.启动时刻),
-                "计数": 计数.快照(),
-                "最后收包": int(getattr(钩, "_最后收包", 0) or 0),
-                "健康": bool(钩.健康()) if 钩 and hasattr(钩, "健康") else None,
-                "载荷pid": int(getattr(钩, "pid", 0) or 0) if 钩 else 0,
-            }}
+        # get_status 在 接口/账号.py（@动作("get_status")），含完整字段；
+        # 这里不再自己写一份，免得两版各答各的、概览页拿到的字段不齐。
         # 2026-11-27 拆掉 NRM 兜底 + 接口目录/本机绑定那套判定：协议端是独立实现，
         # 不做 NRM 的代理、也不做 QQ 符号表的二等公民。没实现的就 1404。
         return {"status": "failed", "retcode": 1404,
