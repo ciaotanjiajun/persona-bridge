@@ -68,20 +68,35 @@ def 拆cookie串(文本):
 
     面板上人可能粘三种东西：① 浏览器里复制的 cookie 串 ② 整条回调 URL
     ③ 只要 SESSDATA 一个值。三种都认，认不出就返回空 dict（调用方如实报错）。
+
+    2026-12-03 加强**自动识别**：粘的东西常混进中文标点（「，」「；」）、说明文字、
+    换行、整条 URL —— 以前值里带着中文逗号，发请求时 latin-1 编不了就崩
+    （UnicodeEncodeError: '\uff0c'）。现在先把非 cookie 的杂物清掉，只认标准键，
+    值里只留 cookie 合法字符（字母数字 + % _ - . 等），SESSDATA / bili_jct 自动挑出来。
     """
     文 = str(文本 or "").strip()
     if not 文:
         return {}
     if "?" in 文 and "=" in 文:                            # 整条 URL：只取 query
         文 = 文.split("?", 1)[1]
+    # 中文标点/空白/换行 → 英文分隔（cookie 只认 ; & =）。中文逗号/分号混进来是常事。
+    for 中, 英 in (("，", ";"), ("；", ";"), ("、", ";"), ("\n", ";"), ("\r", ";"), ("\t", ";")):
+        文 = 文.replace(中, 英)
     if ";" not in 文 and "&" not in 文 and "=" not in 文:   # 裸的 SESSDATA
-        return {"SESSDATA": 文} if len(文) > 40 else {}
+        裸 = "".join(c for c in 文 if c.isalnum() or c in "%_-.")
+        return {"SESSDATA": 裸} if len(裸) > 40 else {}
     出 = {}
     for 段 in 文.replace("&", ";").split(";"):
         if "=" not in 段:
             continue
         k, v = 段.split("=", 1)
-        k, v = k.strip(), v.strip().strip("'\"")
+        # 键：只留字母数字下划线（cookie 键名都是这个）；值：只留 cookie 合法字符，
+        # 去掉中文逗号、说明文字等杂物（latin-1 就是栽在这些非法字符上）。
+        k = "".join(c for c in k.strip() if c.isalnum() or c == "_")
+        v = v.strip().strip("'\"")
+        # 值：cookie 值是 URL 编码的（含 %XX），只删中文标点/说明文字这类杂物，
+        # 别把 %2C 这种 URL 编码拆坏（% 和十六进制、字母数字、URL 编码常用符都留）。
+        v = "".join(c for c in v if ord(c) < 128 and (c.isalnum() or c in "%_-./+@=:"))
         if k and v:
             出[k] = v
     return 出
@@ -97,6 +112,10 @@ def 验登录态(cookie):
         串 = "; ".join("%s=%s" % (k, v) for k, v in cookie.items() if v)
     else:
         串 = str(cookie or "")
+    # cookie 串只可能是 ASCII；万一粘的时候带进中文标点/说明文字，这里再清一道 ——
+    # 发请求的 HTTP 头是 latin-1 编码，混进 \uff0c 之类就 UnicodeEncodeError 直接崩
+    # （2026-12-03 用户粘的 cookie 带中文逗号，报 latin-1 编不了）。
+    串 = "".join(c for c in 串 if ord(c) < 128 and (c.isalnum() or c in "%_-./+@=:; &"))
     if not 串:
         return {"登录": False, "uin": "", "昵称": "", "头像": "", "错误": "没给 cookie"}
     try:

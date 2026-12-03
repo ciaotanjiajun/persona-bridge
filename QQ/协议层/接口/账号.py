@@ -15,6 +15,7 @@
 
 import os
 import subprocess
+import time
 
 from .注册 import 动作
 from ._跑 import _发包
@@ -26,6 +27,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # 协议层
 QQ根 = os.path.dirname(ROOT)                                          # 连接/QQ
 
 import 层路径  # noqa: E402  （sys.path 已由 协议端.py 挂好）
+import 日志控制  # noqa: E402
+from 服务端 import 计数  # noqa: E402
 
 
 def _读平铺(路径):
@@ -362,11 +365,29 @@ def 能力查询(端, params, *, 动作名=""):
 
 @动作("get_status")
 def 取状态(端, params):
-    """账号状态：online / offline / hidden。看连接状态。"""
+    """账号状态：online / offline / hidden。
+
+    OneBot 只要求 online/good/status，其余是我们自己加的（面板概览页要看的东西）：
+    健康 / 消息源 / 时长 / 计数 / 上收 / 载荷pid，跟哔哩哔哩、抖音那份对齐。
+    以前这里只回三个键，把 协议端.py 那版完整的挡在前面 —— 面板拿不到「健康」，
+    概览页就一直写「通道未上报」。
+    """
     连 = bool(getattr(端, "在线", True))
+    钩 = getattr(端, "钩子", None)
     return {"status": "ok", "retcode": 0,
-            "data": {"online": 连, "good": 连,
-                     "status": "online" if 连 else "offline"}}
+            "data": {
+                "online": 连, "good": 连,
+                "status": "online" if 连 else "offline",
+                "app_name": "qqhook-protocol", "app_version": "0.1.0",
+                "账号": str(getattr(端, "账号", "") or ""),
+                "消息源": str(getattr(端, "消息源", "") or ""),
+                "日志级别": 日志控制.级别(),
+                "uptime": int(time.time() - getattr(端, "启动时刻", time.time())),
+                "计数": 计数.快照(),
+                "最后收包": int(getattr(钩, "_最后收包", 0) or 0),
+                "健康": bool(钩.健康()) if 钩 and hasattr(钩, "健康") else None,
+                "载荷pid": int(getattr(钩, "pid", 0) or 0) if 钩 else 0,
+            }}
 
 
 # ============================================================================

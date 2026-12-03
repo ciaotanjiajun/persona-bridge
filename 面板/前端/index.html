@@ -1748,6 +1748,15 @@ md-dialog {
 #login #l-way > md-outlined-segmented-button {
   justify-self: center; min-width: 0; margin-block-start: 0;
 }
+/* 弹窗进出场动画（2026-12-03 用户报「动画没有」）：md-dialog 默认在这环境不放动画，
+   弹窗「啪」一下就出来。用宿主 dialog 元素自己加 opacity+scale，跟页面其它元素的 rise 同调。
+   注意：不要用 `.sheet { opacity:0 }` 打底 —— md-dialog 开着时它会让弹窗一直透明看不见
+   （2026-12-03 实测 computed opacity:0、弹窗隐形）。动画全交给 keyframes 的 from/to，
+   forwards 只兜住播放完的最终态（to 里 opacity:1）。 */
+.sheet[open] { animation: 弹入 var(--动) var(--ease) both; }
+.sheet.出 { animation: 弹出 var(--动) var(--ease) both; }
+@keyframes 弹入 { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
+@keyframes 弹出 { from { opacity: 1; transform: none; } to { opacity: 0; transform: scale(.96); } }
 .sheet h3 { margin: 0; font-size: var(--m3-headline-sm); font-weight: 500; letter-spacing: 0; }
 .sheet .tip { font-size: var(--m3-body-md); line-height: 1.5; color: var(--on-surface-variant); }
 .sheet .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
@@ -2292,7 +2301,7 @@ md-outlined-segmented-button-set { flex-wrap: wrap; row-gap: var(--相连-缝); 
       <h2>平台账号</h2>
       <span class="hint" id="acccount">—</span>
       <div class="spacer"></div>
-      <md-filled-button id="accadd"><span class="msr" slot="icon">add</span>加一个号</md-filled-button>
+      <md-filled-button id="accadd"><span class="msr" slot="icon">login</span>登录</md-filled-button>
       <md-outlined-button id="cclean">清残留通道</md-outlined-button>
     </header>
     <!-- 这一页只做「怎么被连上」：平台 · 号 · 端口 · 投递 · 令牌，一个号一行，**不分人格**。
@@ -2504,6 +2513,10 @@ md-outlined-segmented-button-set { flex-wrap: wrap; row-gap: var(--相连-缝); 
            文字是贴着左内边距（12px）排的，于是四个方式看着全挤在各自的左边、
            右边空一大截 —— 用户 23 日看到的就是这个「不居中，控件很奇怪」。 -->
       <div class="方式行">
+        <span class="lb">平台</span>
+        <md-outlined-segmented-button-set id="l-plat"></md-outlined-segmented-button-set>
+      </div>
+      <div class="方式行">
         <span class="lb">方式</span>
         <md-outlined-segmented-button-set id="l-way"></md-outlined-segmented-button-set>
       </div>
@@ -2677,7 +2690,18 @@ function 滑到(盒) {
   if (!选) { 盒.classList.remove('有'); return; }
   const 盒r = 盒.getBoundingClientRect(), 选r = 选.getBoundingClientRect();
   // 收起来的组/弹层里量出来是 0 —— 等它露出来再铺，别把滑块摆到 (-9999, 0)
-  if (!选r.width || !选r.height) { 盒.classList.remove('有'); return; }
+  // 弹层刚 show、布局还没完时也会是 0 —— 这时延迟一帧重试，别直接放弃（否则紫块一直不出现）。
+  if (!选r.width || !选r.height) {
+    盒.classList.remove('有');
+    if (!盒.__等摆) {
+      盒.__等摆 = 1;
+      requestAnimationFrame(function () {
+        盒.__等摆 = 0;
+        滑到(盒);
+      });
+    }
+    return;
+  }
   // 滑块还一次都没真正摆上去过（它自己没尺寸，说明刚才那一下是在看不见的地方算的），
   // 或者从收着的分组里刚露出来：这时不许走过渡 —— 带过渡的话，浏览器会把宽度动画
   // 「挂」在 0 上（实测：分组收着时算过一次，展开后 computed width 一直是 0），
@@ -3129,7 +3153,9 @@ async function 拉概览() {
       ], 芯(条.在线 === true ? '在线' : (条.在线 === false ? '离线' : '在线未知'),
         条.在线 === true ? 'on' : (条.在线 === false ? 'err' : ''))
         + (条.健康 === true ? 芯('通畅', 'on')
-          : 条.健康 === false ? 芯('阻塞', 'warn') : 芯('通道未上报', '')));
+          : 条.健康 === false ? 芯('阻塞', 'warn') // 健康没给出来＝协议端这次没答上 get_status，不是「这通道没有健康可报」。
+          // 原因照实写在标签上，别让人去「备注」栏里扒。
+          : 芯(条.回话 ? '没回话' : '没答健康', 'warn')));
     });
     换内容('ovacc', 账号行.join('')
       || '<div class="empty">还没有配过号 | 账号页「配置账号」里填 QQ 号就会出现在这</div>')
@@ -3392,6 +3418,10 @@ let 事件签们 = [], 事件账号 = '', 事件类别 = '全部', 事件定时 
 let 屏前 = new Set();          // 点过「清屏」时已经在的那些行：下一轮别再冒出来
 
 const 事件类别们 = ['全部', '收', '发', '投', '调', '错', '登', '启停', '其它'];
+/* 显示用两字（2026-12-03 用户定：「统一两个字」）；值仍是单字 —— 筛选比的是值
+   (e.类 === 事件类别)、CSS 上色比的是 data-kin，都是单字键，别动它们。 */
+const 类别显示 = {'收': '收包', '发': '发包', '投': '投递', '调': '调用', '错': '错误',
+                  '登': '登录', '启停': '启停', '其它': '其它', '全部': '全部'};
 /* 归类顺序有讲究：「投递事件失败」要落在「错」而不是「投」，所以 错 排最前。 */
 const 事件规则 = [
   ['错', ['错误', '失败', '异常', '拒绝', '超时', '失败']],
@@ -3421,7 +3451,7 @@ function 解析事件(行) {
 function 事件行HTML(e) {
   return '<div class="evrow" data-kin="' + 转义(e.类) + '">'
     + '<span class="evt">' + 转义(e.时) + '</span>'
-    + '<span class="evk">' + 转义(e.类) + '</span>'
+    + '<span class="evk">' + 转义(类别显示[e.类] || e.类) + '</span>'
     + '<span class="evx">' + 转义(e.文) + '</span></div>';
 }
 
@@ -3899,6 +3929,14 @@ async function 存参数(e) {
 /* ---------------- 账号参数（在号那一行的 <details> 里） ---------------- */
 /* 删号从号卡搬到了「配置账号」弹层里（号卡只留基础信息）。
    删完弹层如果还开着就照最新的号重画一遍，别留着一张写着已删号的表。 */
+/* uin → 平台：从「所有号()」里查这个号属于哪个平台（QQ / 哔哩哔哩 / 抖音）。
+   以前 删账号 里调了 平台Of(uin) 但这个函数从没定义过 —— 一点删除就
+   ReferenceError: 平台Of is not defined，请求发不出去，删除永远不成功。 */
+function 平台Of(uin) {
+  const 条 = 所有号().filter(function (a) { return String(a.账号) === String(uin); })[0];
+  return (条 && 条.平台) || 'QQ';
+}
+
 async function 删号在表单(uin) {
   await 删账号(uin);
   // 删完弹层别留着一张写着已删号的表：直接收掉（号都没了，没什么可改的）
@@ -3909,15 +3947,9 @@ async function 删账号(uin) {
   /* 平台从配置里问一声，别在文案里写死 QQ：B 站那个号没有载荷可卸，
      目录也不在 QQ/ 底下（文案写错，人会以为删的是另一个号）。 */
   const 软 = 平台Of(uin);
-  const 肯定 = await 问('删掉这个号', '删掉 ' + uin + ' 的账号配置？\n\n'
-    + (软 === 'QQ'
-        ? '会先卸载荷、停协议端、放掉端口，再删目录\n'
-        : '会先停协议端、放掉端口，再删目录\n')
-    + '连接/账号/' + 软 + '/' + uin + '/ | 账号信息.yaml' + (软 === 'QQ' ? '、日志、软链' : '') + '\n'
-    + '机器人那边（机器/数据/<人格>/）一个字不动：那是她的人设、记忆、日记'
-    + (软 === 'QQ' ? ' | 下次注入会重建配置' : ''),
-    {确定: '删掉', 危险: true});
-  if (!肯定) return;
+  /* 2026-12-02 用户定：删除✕（md 组件按钮）点一下就直接删掉整个账号文件夹，
+     不弹任何确认框（md-dialog 确认框在用户环境弹不出来，卡住整个删除流程）。
+     删号后果由后端 删账号配置 兜底：卸载荷→停协议端→放端口→删目录。 */
   const r = await fetch('/api/delete-account', {method: 'POST',
     headers: {'Content-Type': 'application/json'}, body: JSON.stringify({uin: uin})});
   const d = await r.json();
@@ -3984,8 +4016,8 @@ function 号表单组(a, 平台) {
     + '<div class="arow"><span class="lb">号</span>'
     + '<input class="ro" value="' + 转义(u) + '" readonly'
     + '>'
-    + '<button class="drop" data-uin="' + 转义(u) + '" aria-label="删掉这个号">'
-    + '<md-icon>close</md-icon></button></div>'
+    + '<md-filled-tonal-icon-button class="drop" data-uin="' + 转义(u) + '" aria-label="删掉这个号">'
+    + '<md-icon>close</md-icon></md-filled-tonal-icon-button></div>'
     + 显键.map(function (k) {
         /* 「来源」这一格：留空＝后端看端口现探，所以提示写清楚能填什么。 */
         const 提示 = k === '来源'
@@ -4090,14 +4122,16 @@ function 画加号体() {
   if (!要号) 画方式行();
 }
 
-/* 加号这里只摆两条**真能自己认出 uid** 的路：扫码 / Cookie。
-   短信、密码那两条要人填手机号、还要过极验，摆在加号弹层里就成了假的「一步到位」——
-   想在登录弹层里用它们，从号卡上的「用 X 登录」进。 */
+/* 加号这里摆**全部登录方式**（2026-12-02 用户定：「直接显示全部登录方式」）。
+   以前只摆两条（扫码 / Cookie）是因为短信、密码要人填手机号、还要过极验，
+   一步建不了号；但用户要一眼看到所有可选路，选哪个走哪个（选短信/密码就进登录弹层那条）。
+   抖音本身只有扫码 / Cookie 两条（抖音方式们），照它给的摆。 */
 function 画方式行() {
   const 框 = $('f-way');
   if (!框) return;
-  const 可 = 方式们(表单平台).filter(function (x) { return x.值 === '扫码' || x.值 === 'cookie'; });
+  const 可 = 方式们(表单平台);
   if (!可.length) 可.push({值: '扫码', 字: '扫码'});
+  if (!可.some(function (x) { return x.值 === 表单登录; })) 表单登录 = 可[0].值;
   框.innerHTML = 段们(可, 表单登录);
   选段(框, 表单登录);
   if (!框.__听了) {
@@ -4147,7 +4181,7 @@ async function 交表单() {
     待投递 = 投 && 投 !== 'off' ? 投 : '';
     加号直达 = true;
     关表单();
-    开登录(表单平台, 表单登录 === 'cookie' ? 'cookie' : '扫码');
+    开登录(表单平台, 表单登录 || '扫码');
     return;
   }
   /* 改这个号的参数：只写回真改过的那几格。 */
@@ -4183,12 +4217,33 @@ async function 交表单() {
    这里只是「按 id 开关」的薄壳（调用点一行都不用改）。 */
 function 收弹层(号) {
   const 层 = $(号);
-  if (层 && 层.open) 层.close();
+  if (!层 || !层.open) return;
+  /* 出场动画：先加 .出 跑完 opacity+scale，再真 close —— close 太快人看不见。
+     已经在关的过程（有 .出）就别重复；动画时长取 --动（默认 200ms）。 */
+  if (层.classList.contains('出')) return;
+  层.classList.add('出');
+  let 毫 = 200;
+  try {
+    const v = getComputedStyle(document.documentElement).getPropertyValue('--动').trim();
+    毫 = (v.indexOf('ms') >= 0 ? parseFloat(v) : parseFloat(v) * 1000) || 200;
+  } catch (e) { /* 拿不到就用默认 */ }
+  setTimeout(function () {
+    层.classList.remove('出');
+    if (层.open) 层.close();
+  }, 毫);
 }
 function 开弹层(号) {
   const 层 = $(号);
   if (!层) return;
+  层.classList.remove('出');       // 上次没关完就重开，清掉出场态
   if (!层.open) 层.show().catch(function () { /* 连点两下／已经在开的过程中，忽略 */ });
+  /* 弹窗刚 show 时滑块量到 width:0（布局/展开动画还没完）会 remove('有')，之后不再重摆 ——
+     紫色选中块就一直不出现（2026-12-03 用户报「平台没有紫色的块」）。
+     requestAnimationFrame 太早（还在展开动画里），改成 setTimeout 等弹窗展开完再铺。 */
+  requestAnimationFrame(function () {
+    if (window.滑全部) 滑全部();
+    setTimeout(function () { if (window.滑全部) 滑全部(); }, 260);
+  });
 }
 function 关表单() { 收弹层('sheet'); }
 
@@ -4202,16 +4257,43 @@ function 问(标题, 正文, 选项) {
   const 选 = 选项 || {};
   /* md-dialog 在某些环境（组件未升级/无头浏览器）下 show() 不弹（2026-12-02
      用户报「点 x 没用」）—— window.confirm 在无头浏览器里也不弹。
-     这里用 md-dialog，环境不支持时抛异常，调用方兜底。 */
+     这里用 md-dialog，环境不支持时回落原生 confirm，删除/确认一定能走通。 */
+  const 标 = String(标题 || '确认');
+  const 文 = String(正文 || '');
   问回话 = null;
-  $('asktitle').textContent = String(标题 || '确认');
-  $('askbody').textContent = String(正文 || '');
+  const 层 = $('ask');
+  /* 拿不到 md-dialog 元素、或它不是能弹的自定义元素（组件没升级成 md-dialog，
+     show 不存在）时，退回原生 confirm —— 否则 问() 返回的 Promise 永远 pending，
+     调用方 await 问(...) 卡死，表现为「按了没反应」。 */
+  const 能弹 = 层 && typeof 层.show === 'function' && 层.tagName === 'MD-DIALOG';
+  if (!能弹) {
+    return Promise.resolve(window.confirm(标 + '\n\n' + 文));
+  }
+  $('asktitle').textContent = 标;
+  $('askbody').textContent = 文;
   const 确定 = $('askok');
   确定.textContent = String(选.确定 || '确定');
   确定.classList.toggle('danger', !!选.危险);
-  开弹层('ask');
-  requestAnimationFrame(function () { 确定.focus(); });
-  return new Promise(function (回) { 问回话 = 回; });
+  try {
+    开弹层('ask');
+  } catch (e) {          /* show() 抛异常＝这个环境弹不出来，同样回落 confirm */
+    return Promise.resolve(window.confirm(标 + '\n\n' + 文));
+  }
+  /* 组件声明支持但 show() 其实没弹（无头/未升级的另一种表现）：
+     一帧后还没 open 就认为弹不出来，立即用 confirm 接管，别让人干等。 */
+  return new Promise(function (回) {
+    问回话 = 回;
+    requestAnimationFrame(function () {
+      确定.focus();
+      requestAnimationFrame(function () {
+        if (问回话 === 回 && !层.open) {
+          问回话 = null;
+          层.open = false;
+          回(window.confirm(标 + '\n\n' + 文));
+        }
+      });
+    });
+  });
 }
 
 function 答问(是) {
@@ -4368,7 +4450,13 @@ const 抖音说明 = {
   'cookie': '抖音一次要用 sessionid / ttwid / msToken 好几格，抄容易掉一半（掉了不报错，'
           + '只表现为「拉不到会话」）。所以能扫码就扫码，粘 Cookie 只当兜底。',
 };
-function 方式们(平台) { return 平台 === '抖音' ? 抖音方式们 : 登录方式们; }
+function 方式们(平台) {
+  if (平台 === '抖音') return 抖音方式们;
+  /* QQ 不走任何登录方式：它自己在本地 QQ 客户端登录，这边只做「认出是哪个号 → 注入」。
+     摆扫码/短信/密码/Cookie 全是假按钮（2026-12-03 用户报「QQ 不该有登录方式」）。 */
+  if (平台 === 'QQ') return [];
+  return 登录方式们;
+}
 function 说明们(平台) { return 平台 === '抖音' ? 抖音说明 : 登录说明; }
 
 function 停轮询() { if (登录表) { clearInterval(登录表); 登录表 = null; } }
@@ -4384,17 +4472,36 @@ function 登录说(文, 坏) {
 
 function 开登录(平台, 起手方式) {
   登录平台 = 平台 || '哔哩哔哩';
-  登录方式 = 起手方式 === 'cookie' ? 'cookie' : '扫码';
+  /* 起手方式照单全收（扫码 / 短信 / 密码 / cookie）：加号弹窗现在摆全部方式，
+     选哪个就直接开哪个；认不出的才退回扫码。 */
+  const 合法 = 方式们(登录平台).map(function (x) { return x.值; });
+  登录方式 = 合法.indexOf(起手方式) >= 0 ? 起手方式 : '扫码';
   登录得 = null; 登录键 = ''; 登录图 = '';
   抖音任务 = '';
   停轮询();
   $('logintitle').textContent = '登录「' + 登录平台 + '」';
   $('logintip').textContent = '登录换来的是 cookie；按「写入这个号」才落到 账号信息.yaml。'
     + '这个 uid 连接这边还没建号的话，会顺手建一个（在 连接/账号/' + 登录平台 + '/ 下）。';
+  const 盘 = $('l-plat');
+  if (盘) {
+    盘.innerHTML = 段们(平台们.map(function (名) { return {值: 名, 字: 名}; }), 登录平台);
+    选段(盘, 登录平台);
+    if (!盘.__听了) {
+      盘.__听了 = 1;
+      听段(盘, function (值) {
+        /* 换平台：方式/登录格整块跟着换（抖音只有扫码/Cookie，QQ/B 站是四条） */
+        开登录(值, '扫码');
+      });
+    }
+  }
   const 框 = $('l-way');
+  const 方式行 = 框 ? 框.closest('.方式行') : null;
   if (框) {
-    框.innerHTML = 段们(方式们(登录平台), 登录方式);
-    选段(框, 登录方式);
+    /* QQ 没有这些登录方式 —— 整行（标签+段组）一起藏，别留一排点了没用的按钮。 */
+    const 可 = 方式们(登录平台);
+    if (方式行) 方式行.style.display = 可.length ? '' : 'none';
+    框.innerHTML = 段们(可, 登录方式);
+    if (可.length) 选段(框, 登录方式);
     if (!框.__听了) {
       框.__听了 = 1;
       听段(框, function (值) {
@@ -4415,6 +4522,14 @@ function 画登录格(方式) {
   if (方式) 登录方式 = 方式;        // 自测脚本要能指定某一段来画（段组的点击在假 DOM 里点不到）
   const 盘 = $('l-pane');
   if (!盘) return;
+  /* QQ 不走这些登录方式：它在本地 QQ 客户端登录，这边只做「认出号 → 注入」。
+     明确说「需要本地进程」，别摆一堆点了没用的扫码/短信/密码/Cookie。 */
+  if (登录平台 === 'QQ') {
+    盘.innerHTML = '<div class="hint wide">QQ 不在这里登录。'
+      + '<br>需要本地 QQ 进程：你自己开 QQ 客户端登录，然后在「平台账号」页点「注入」挂上这个号就行。'
+      + '<br>（这边只做「认出是哪个号 → 注入」，不提供扫码 / 短信 / 密码 / Cookie 登录。）</div>';
+    return;
+  }
   const 说 = '<div class="hint wide">' + 转义(说明们(登录平台)[登录方式] || '') + '</div>';
   if (登录方式 === '扫码' && 登录平台 === '抖音') {
     // 抖音：不开「生成码」那一套，直接开窗口（人要在窗口里扫，也要能过滑块）
@@ -4437,9 +4552,22 @@ function 画登录格(方式) {
     return;
   }
   if (登录方式 === 'cookie') {
-    const 提示 = 登录平台 === '抖音'
-      ? '整串 cookie「sessionid=…; ttwid=…」（抖音要好几格，能扫就扫）'
-      : '整串 cookie「SESSDATA=…; bili_jct=…，或整条回调 URL，或只要 SESSDATA 那一段」';
+    /* B 站：SESSDATA 和 bili_jct 分成两格填（2026-12-03 用户定：「分开」），不再粘整串。
+       抖音要的 cookie 键多（sessionid / ttwid…），仍走整串，能扫就扫。 */
+    if (登录平台 !== '抖音') {
+      盘.innerHTML = ''
+        + '<label class="field wide"><span>SESSDATA（浏览器 Cookies 里 SESSDATA 的 Value）</span>'
+        + '<input id="l-ck1" spellcheck="false" placeholder="例如 a2621b12%2C1811821123%2C…"></label>'
+        + '<label class="field wide"><span>bili_jct（浏览器 Cookies 里 bili_jct 的 Value）</span>'
+        + '<input id="l-ck2" spellcheck="false" placeholder="例如 2ec860015xxxxxxxxxxxxxxxxxxxxxxxx"></label>'
+        + '<div class="wide"><md-filled-tonal-button onclick="登录验cookie()">验一下</md-filled-tonal-button></div>'
+        + '<div class="hint wide">从浏览器拿：登录 B 站 → F12 → Application → Cookies → bilibili.com，'
+        + '双击 SESSDATA / bili_jct 的 Value 复制（或 Console 里输 <code>copy(document.cookie)</code> 一整串，'
+        + '我们自动认这两段）。</div>'
+        + 说;
+      return;
+    }
+    const 提示 = '整串 cookie「sessionid=…; ttwid=…」（抖音要好几格，能扫就扫）';
     盘.innerHTML = '<label class="field wide"><span>' + 提示 + '</span>'
       + '<textarea id="l-ck" rows="4" spellcheck="false"></textarea></label>'
       + '<div class="wide"><md-filled-tonal-button onclick="登录验cookie()">验一下</md-filled-tonal-button></div>'
@@ -4776,7 +4904,18 @@ function 定登录得(d) {
 }
 
 async function 登录验cookie() {
-  const 串 = (($('l-ck') || {}).value || '').trim();
+  /* B 站是两个独立框（SESSDATA / bili_jct），抖音是一个整串框 —— 各读各的，拼成
+     「SESSDATA=…; bili_jct=…」交给后端（后端 拆cookie串 认这个格式）。 */
+  let 串;
+  if (登录平台 !== '抖音') {
+    const s = (($('l-ck1') || {}).value || '').trim();
+    const j = (($('l-ck2') || {}).value || '').trim();
+    if (!s) { 登录说('先填 SESSDATA', true); return; }
+    串 = 'SESSDATA=' + s + (j ? '; bili_jct=' + j : '');
+    if (!j) 登录说('bili_jct 没填（只有 SESSDATA 也行，但发弹幕/改资料要它）');
+  } else {
+    串 = (($('l-ck') || {}).value || '').trim();
+  }
   if (!串) { 登录说('先粘一串 cookie 进来', true); return; }
   登录说('正在验这份 cookie…');
   const d = await 登录提交('cookie', {文本: 串});
@@ -4974,14 +5113,12 @@ document.addEventListener('click', function (e) {
     if (n && n.classList && n.classList.contains('drop')) { 删钮 = n; break; }
   }
   if (删钮) {
-    /* md-filled-tonal-icon-button 自己是 Shadow DOM 宿主，closest 穿不透：
-       用 parentElement 逐级往上找 .afg（2026-12-02 用户报「点 x 没用」）。 */
-    let afg = 删钮.parentElement;
-    while (afg && (!afg.classList || !afg.classList.contains('afg'))) {
-      afg = afg.parentElement;
-    }
-    const u = afg && afg.dataset ? afg.dataset.uin : null;
-    if (u) { 删号在表单(u); return; }
+    /* 号直接取删除按钮自己的 data-uin（渲染时就标好了要删哪个号），
+       不再绕去外层 .afg 找 —— 外层 .afg 的 data-uin 串号时会删错号
+       （2026-12-02 测试时点了 A 号的按钮却删了 B 号的目录）。
+       md-filled-tonal-icon-button 是 Shadow DOM 宿主，dataset 取宿主属性是可靠的。 */
+    const u = (删钮.dataset && 删钮.dataset.uin) || 删钮.getAttribute('data-uin');
+    if (u) { 删号在表单(String(u)); return; }
   }
   const 头 = e.target.closest ? e.target.closest('.pgrp > summary') : null;
   if (!头) return;
@@ -5030,7 +5167,7 @@ $('loguin').addEventListener('change', function () {
    账号不单独存：它跟着平台筛选走，记一个「上一轮的号」只会在换筛选时对不上。 */
 事件类别 = 偏好.取('事件类别', '全部');
 if (事件类别们.indexOf(事件类别) < 0) 事件类别 = '全部';
-换内容('evkind', 段们(事件类别们.map(function (n) { return {值: n, 字: n}; }), 事件类别));
+换内容('evkind', 段们(事件类别们.map(function (n) { return {值: n, 字: 类别显示[n] || n}; }), 事件类别));
 选段('evnum', 偏好.取('事件条数', '400'));
 选段('evauto', 偏好.取('事件自动', '开'));
 听段('evkind', function (值) {
@@ -5075,7 +5212,7 @@ $('evuin').addEventListener('change', function () {
 })();
 $('ovgo').addEventListener('click', 拉概览);
 $('cleango').addEventListener('click', 拉容量);
-$('accadd').addEventListener('click', 开加号);
+$('accadd').addEventListener('click', function () { 开登录(平台们[0] || 'QQ', '扫码'); });
 $('cclean').addEventListener('click', function () { 进程动作('清残留', {}); });
 ['acctree'].forEach(function (号) {
   $(号).addEventListener('click', async function (e) {
