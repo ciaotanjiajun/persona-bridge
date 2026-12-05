@@ -93,7 +93,12 @@ class 编解码器:
     def 取uid(self, uin):
         """uin → uid。值从收包（MsgPush 里两个都有）与名单快照里攒。
         优先 SQLite（持久化.py），回落内存字典。"""
-        号 = int(uin or 0)
+        # uin 可能是名单里的「2135498758@qq」这种带后缀的串 —— 裸 int() 当场炸，
+        # 整条消息就没了。先剥到纯数字再转。
+        try:
+            号 = int(str(uin or "0").split("@", 1)[0].strip() or 0)
+        except (TypeError, ValueError):
+            号 = 0
         端 = getattr(self, "端", None)
         持 = getattr(端, "持久", None) if 端 else None
 

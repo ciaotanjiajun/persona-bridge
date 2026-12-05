@@ -528,7 +528,7 @@ class 协议端(OneBot端):
                                        "五分钟后再试。" % e)
                     self._停.wait(300)
                 elif e.是风控:
-                    self._退避 = min(self._退避 * 1.6, 180)
+                    self._退避 = min(max(self._退避 * 1.6, 120), 300)
                     日志控制.打("错误", "%s —— 退避到 %.0f 秒（抖音对频率敏感，别硬刷）"
                                        % (e, self._退避))
                     self._停.wait(self._退避)
@@ -537,8 +537,12 @@ class 协议端(OneBot端):
                     self._停.wait(self.轮询秒)
             except Exception as e:                           # noqa: BLE001
                 self._种子 = True
-                日志控制.打("错误", "轮询出错：%s: %s" % (type(e).__name__, e))
-                self._停.wait(self.轮询秒)
+                # 网络/TLS 抖动别按原节拍硬刷（跟 B 站一个口径）：起步 1 分钟、爬到 5 分钟顶。
+                # 原来这里 wait(轮询秒) 是零退避，断一次就连着撞。
+                self._退避 = min(max(self._退避 * 1.5, 60), 300)
+                日志控制.打("错误", "轮询出错：%s: %s —— %.0f 秒后重试"
+                                    % (type(e).__name__, e, self._退避))
+                self._停.wait(self._退避)
 
     # ------------------------------------------------------------ 动作
     def 处理动作(self, action, params):

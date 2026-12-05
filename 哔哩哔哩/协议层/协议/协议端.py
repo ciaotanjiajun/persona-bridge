@@ -221,17 +221,25 @@ class 协议端(OneBot端):
             # 没未读就别去拉消息（省请求）；兜底那一轮例外，防止「在手机上看过了」被漏掉
             if not 未读 and not (兜底 and 上一轮):
                 continue
-            # 没未读、也没游标（第一次见这个会话）→ 只记游标种子，别把历史灌进机器人
+            # 第一次见这个会话（没游标）→ 别把历史灌进机器人：
+            # 有未读就只投「未读那几条」（未读的都是最近收到的），其余进游标当种子；
+            # 没未读就整段种进游标。原来种子分支的条件 `not 未读 and not 上一轮`
+            # 被上面那道「没未读就 continue」挡死，永远走不到 —— 于是一重启、
+            # 一冒出带未读的新会话，50 条历史哐哐全投进对话。
             消息们, 数 = 私信.会话消息(self.cookie, talker, session_type,
                                        size=max(20, min(未读 or 20, 50)))
             if not 消息们:
                 continue
             最大seq = max(int(x.get("msg_seqno") or 0) for x in 消息们)
-            if not 未读 and not 上一轮:
-                self._游标[talker] = 最大seq
-                continue
-            新 = [x for x in 消息们 if int(x.get("msg_seqno") or 0) > 上一轮]
-            新.sort(key=lambda x: int(x.get("msg_seqno") or 0))
+            if not 上一轮:
+                if not 未读:
+                    self._游标[talker] = 最大seq
+                    continue
+                有序 = sorted(消息们, key=lambda x: int(x.get("msg_seqno") or 0))
+                新 = 有序[-未读:] if 未读 < len(有序) else 有序
+            else:
+                新 = [x for x in 消息们 if int(x.get("msg_seqno") or 0) > 上一轮]
+                新.sort(key=lambda x: int(x.get("msg_seqno") or 0))
             if 新 and (上一轮 or self._种子):
                 for 消息 in 新:
                     昵称 = self._昵称查(消息.get("sender_uid")) if session_type == 1 else ""
@@ -282,7 +290,9 @@ class 协议端(OneBot端):
                                         " 这次先每 5 分钟重试一次。")
                     self._停.wait(300)
                 elif e.是风控:
-                    self._退避 = min(self._退避 * 1.6, 120)
+                    # -509「请求过于频繁」是明说的：起点 16 秒等于顶风作案。
+                    # 起步 2 分钟，逐步爬到 5 分钟顶。
+                    self._退避 = min(max(self._退避 * 1.6, 120), 300)
                     日志控制.打("错误", "%s —— 退避到 %.0f 秒（别硬刷，B 站会罚得更久）"
                                         % (e, self._退避))
                     self._停.wait(self._退避)
@@ -292,8 +302,9 @@ class 协议端(OneBot端):
             except Exception as e:                          # noqa: BLE001
                 self._种子 = True
                 # 网络/TLS 抖动（handshake timeout、connection reset…）别按原节拍硬刷：
-                # 硬刷只会让 B 站丢连接丢得更勤，稍微退一点，失败一次就慢一档。
-                self._退避 = min(max(self.轮询秒, self._退避) * 1.5, 60)
+                # 硬刷只会让 B 站丢连接丢得更勤。TLS 被掐多半也是风控的板子，
+                # 退避起步 1 分钟、爬到 5 分钟顶（原上限 60 秒，等于几分钟就又撞上去）。
+                self._退避 = min(max(self._退避 * 1.5, 60), 300)
                 日志控制.打("错误", "轮询出错：%s: %s —— %.0f 秒后重试"
                                     % (type(e).__name__, e, self._退避))
                 self._停.wait(self._退避)
