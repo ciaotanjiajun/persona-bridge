@@ -73,6 +73,7 @@ import 发送            # noqa: E402   ← 发私信 / 读会话（无头浏览
 import 刷视频          # noqa: E402   ← 推荐流 / 评论 / 弹幕（另一条无头浏览器路）
 import 名片            # noqa: E402   ← uid → 昵称 + sec_uid
 from 服务端 import OneBot端, 动作服务   # noqa: E402
+from 轮询骨架 import 轮询骨架          # noqa: E402   ← B站/抖音共用的心跳+轮询循环
 
 
 def _回执码(答):
@@ -167,11 +168,23 @@ def _读yaml(路径):
         return {}
 
 
-class 协议端(OneBot端):
+class 协议端(OneBot端, 轮询骨架):
     """一个抖音号 = 一个进程 = 一个 OneBot 端点（跟 QQ / 哔哩哔哩同构）。"""
 
     # 12 事件里的 self.platform。机器人那边靠它分平台，不能标成 qq。
     平台 = "douyin"
+    # 心跳事件里的「平台」用中文名；轮询骨架的失败类是自家 私信.失败
+    平台名 = "抖音"
+    _轮询失败类 = (私信.失败,)
+
+    def _心跳self_id(self):
+        return 私信._整(self.uin)       # 抖音号是长数字串，过一遍再报
+
+    def _过期话(self, e):
+        return "%s —— 把 账号信息.yaml 里 cookie.sessionid 换一份，五分钟后再试。" % e
+
+    def _风控话(self, e, 退避):
+        return "%s —— 退避到 %.0f 秒（抖音对频率敏感，别硬刷）" % (e, 退避)
 
     def __init__(self, 账号目录, 配置):
         self.账号目录 = 账号目录
@@ -456,14 +469,7 @@ class 协议端(OneBot端):
                 "message": "%s" % e,
                 "data": {"类别": e.类别, "可重试": e.值得重试}}
 
-    def 心跳(self):
-        while not self._停.wait(30):
-            self.投递({
-                "time": int(time.time()), "self_id": 私信._整(self.uin),
-                "post_type": "meta_event", "meta_event_type": "heartbeat",
-                "status": {"online": True, "good": True}, "interval": 30000,
-                "平台": "抖音",
-            })
+    # 心跳/轮询 都在 轮询骨架 里（和 B 站共用一份），平台差异走上面的钩子。
 
     # ------------------------------------------------------------ 轮询
     def 扫一轮(self):
@@ -509,40 +515,6 @@ class 协议端(OneBot端):
         if self._游标:
             _写json(self._游标路径, self._游标)
         return 投了
-
-    def 轮询(self):
-        while not self._停.is_set():
-            try:
-                n = self.扫一轮()
-                self._种子 = True
-                self._退避 = self.轮询秒
-                self._统计["轮"] = self._统计.get("轮", 0) + 1
-                self._统计["投递消息"] = self._统计.get("投递消息", 0) + int(n or 0)
-                self._最后成功 = time.time()
-                self._停.wait(1 if n else self.轮询秒)   # 有新消息就快点看下一轮
-            except 私信.失败 as e:
-                self._种子 = True
-                self._统计["失败"] = self._统计.get("失败", 0) + 1
-                if e.是过期:
-                    日志控制.打("错误", "%s —— 把 账号信息.yaml 里 cookie.sessionid 换一份，"
-                                       "五分钟后再试。" % e)
-                    self._停.wait(300)
-                elif e.是风控:
-                    self._退避 = min(max(self._退避 * 1.6, 120), 300)
-                    日志控制.打("错误", "%s —— 退避到 %.0f 秒（抖音对频率敏感，别硬刷）"
-                                       % (e, self._退避))
-                    self._停.wait(self._退避)
-                else:
-                    日志控制.打("错误", "%s —— %.0f 秒后重试" % (e, self.轮询秒))
-                    self._停.wait(self.轮询秒)
-            except Exception as e:                           # noqa: BLE001
-                self._种子 = True
-                # 网络/TLS 抖动别按原节拍硬刷（跟 B 站一个口径）：起步 1 分钟、爬到 5 分钟顶。
-                # 原来这里 wait(轮询秒) 是零退避，断一次就连着撞。
-                self._退避 = min(max(self._退避 * 1.5, 60), 300)
-                日志控制.打("错误", "轮询出错：%s: %s —— %.0f 秒后重试"
-                                    % (type(e).__name__, e, self._退避))
-                self._停.wait(self._退避)
 
     # ------------------------------------------------------------ 动作
     def 处理动作(self, action, params):
