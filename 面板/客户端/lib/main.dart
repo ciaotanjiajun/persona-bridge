@@ -1,0 +1,602 @@
+/// 连接控制台（persona-bridge 面板）| Flutter 客户端入口
+///
+/// 老面板（前端/index.html）的接班人。职责一样：协议端还没起来的时候也要能用 ——
+/// 自己占一个本地端口，管 QQ/B站/抖音 的号、注入、日志、参数。
+/// 服务端（服务端/服务.py）一个字没改，还是那一套 /api/*。
+///
+/// 外观：M3E/MD3 谷歌风格（见 主题.dart）。莫奈取色的种子走 /api/monet（壁纸），
+/// 手动种子优先 —— 跟老面板一个优先级。
+library;
+
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'api.dart';
+import '件.dart';
+import '主题.dart';
+import '页/事件流水.dart';
+import '页/操作输出.dart';
+import '页/接口调试.dart';
+import '页/概览.dart';
+import '页/面板参数.dart';
+import '页/账号.dart';
+import '页/运行日志.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  PanelApi.loadToken();
+  final prefs = await SharedPreferences.getInstance();
+  runApp(PanelApp(prefs: prefs));
+}
+
+/// 外观状态：莫奈取色 + 色系变体 + 动效档。各页都拿它换主题。
+class Look extends ChangeNotifier {
+  Look(this._prefs) {
+    monetOn = _prefs.getBool('莫奈开') ?? true;
+    manualSeed = _prefs.getString('莫奈种子') ?? '';
+    tier = ColorTier.values[_prefs.getInt('色系档') ?? 0];
+    motion = MotionTier.values[_prefs.getInt('动效档') ?? 0];
+  }
+
+  final SharedPreferences _prefs;
+
+  bool monetOn = true;
+  String manualSeed = '';
+  String wallSeed = '';
+  String wallSeedLight = '';
+  String wallSeedDark = '';
+  ColorTier tier = ColorTier.expressive;
+  MotionTier motion = MotionTier.standard;
+
+  /// 有效种子：手动优先，其次壁纸（深色走深色种子）。
+  Color? effectiveSeed(bool dark) {
+    if (!monetOn) return null;
+    if (manualSeed.isNotEmpty) {
+      final v = int.tryParse(manualSeed.replaceFirst('#', ''), radix: 16);
+      if (v != null) return Color(0xFF000000 | v);
+    }
+    final raw = dark
+        ? (wallSeedDark.isNotEmpty ? wallSeedDark : wallSeed)
+        : (wallSeedLight.isNotEmpty ? wallSeedLight : wallSeed);
+    if (raw.isEmpty) return null;
+    final v = int.tryParse(raw.replaceFirst('#', ''), radix: 16);
+    return v == null ? null : Color(0xFF000000 | v);
+  }
+
+  String get stateText {
+    if (!monetOn) return '关闭 · 默认紫';
+    if (manualSeed.isNotEmpty) return '自定义 · ${manualSeed.toUpperCase()}';
+    if (wallSeed.isNotEmpty) return '跟随壁纸';
+    return '跟随壁纸 · 未取到';
+  }
+
+  Future<void> setMonet(bool v) async {
+    monetOn = v;
+    await _prefs.setBool('莫奈开', v);
+    notifyListeners();
+  }
+
+  Future<void> setSeed(String hex) async {
+    final raw = hex.trim().replaceFirst('#', '');
+    manualSeed = raw.isEmpty ? '' : raw.toUpperCase();
+    if (manualSeed.isNotEmpty) monetOn = true;
+    await _prefs.setString('莫奈种子', manualSeed);
+    await _prefs.setBool('莫奈开', monetOn);
+    notifyListeners();
+  }
+
+  Future<void> resetSeed() async {
+    manualSeed = '';
+    monetOn = true;
+    await _prefs.setString('莫奈种子', '');
+    await _prefs.setBool('莫奈开', true);
+    notifyListeners();
+  }
+
+  Future<void> setTier(ColorTier v) async {
+    tier = v;
+    await _prefs.setInt('色系档', v.index);
+    notifyListeners();
+  }
+
+  Future<void> setMotion(MotionTier v) async {
+    motion = v;
+    await _prefs.setInt('动效档', v.index);
+    notifyListeners();
+  }
+
+  /// 服务端给的壁纸种子（手动色优先，不会被它盖掉）。
+  void receiveWall(Map<String, dynamic> d) {
+    wallSeed = (d['种子'] ?? '').toString();
+    wallSeedLight = (d['种子浅'] ?? wallSeed).toString();
+    wallSeedDark = (d['种子深'] ?? wallSeed).toString();
+    notifyListeners();
+  }
+}
+
+class PanelApp extends StatefulWidget {
+  const PanelApp({super.key, required this.prefs});
+
+  final SharedPreferences prefs;
+
+  @override
+  State<PanelApp> createState() => _PanelAppState();
+}
+
+class _PanelAppState extends State<PanelApp> {
+  late final Look look = Look(widget.prefs);
+
+  @override
+  void initState() {
+    super.initState();
+    look.addListener(_refresh);
+    _pullWall();
+  }
+
+  Future<void> _pullWall() async {
+    final d = await PanelApi.monet();
+    if (mounted && d['ok'] == true) look.receiveWall(d);
+  }
+
+  void _refresh() => setState(() {});
+
+  @override
+  void dispose() {
+    look.removeListener(_refresh);
+    look.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dark =
+        WidgetsBinding.instance.platformDispatcher.platformBrightness == Brightness.dark;
+    return MaterialApp(
+      title: '连接控制台',
+      debugShowCheckedModeBanner: false,
+      theme: buildTheme(
+        brightness: Brightness.light,
+        seed: look.effectiveSeed(false),
+        tier: look.tier,
+        motion: look.motion,
+      ),
+      darkTheme: buildTheme(
+        brightness: Brightness.dark,
+        seed: look.effectiveSeed(true),
+        tier: look.tier,
+        motion: look.motion,
+      ),
+      themeMode: dark ? ThemeMode.dark : ThemeMode.system,
+      home: Shell(look: look),
+    );
+  }
+}
+
+class _Page {
+  const _Page(this.name, this.icon, this.build);
+  final String name;
+  final IconData icon;
+  final Widget Function(Look look) build;
+}
+
+final _pages = [
+  _Page('运行概览', Icons.dashboard_outlined, (look) => OverviewPage(look: look)),
+  _Page('平台账号', Icons.people_outline, (look) => AccountsPage(look: look)),
+  _Page('接口调试', Icons.bug_report_outlined, (look) => DebugPage()),
+  _Page('运行日志', Icons.description_outlined, (look) => LogsPage()),
+  _Page('事件流水', Icons.bolt_outlined, (look) => EventsPage()),
+  _Page('操作输出', Icons.terminal_outlined, (look) => OutputPage()),
+  _Page('面板参数', Icons.settings_outlined, (look) => SettingsPage()),
+];
+
+class Shell extends StatefulWidget {
+  const Shell({super.key, required this.look});
+
+  final Look look;
+
+  @override
+  State<Shell> createState() => _ShellState();
+}
+
+class _ShellState extends State<Shell> {
+  int _i = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Theme.of(context).colorScheme;
+    final narrow = MediaQuery.sizeOf(context).width < 900;
+    final page = _pages[_i];
+    return Scaffold(
+      body: Row(
+        children: [
+          if (!narrow)
+            NavigationDrawer(
+              selectedIndex: _i,
+              onDestinationSelected: (v) => setState(() => _i = v),
+              tilePadding: const EdgeInsets.symmetric(horizontal: 12),
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(28, 16, 16, 12),
+                  child: Row(
+                    children: [
+                      // 面板 logo（静态/logo.svg 导出），别用通用图标
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: Image.asset('assets/logo.png',
+                            width: 40, height: 40, fit: BoxFit.cover),
+                      ),
+                      const SizedBox(width: 12),
+                      Text('连接控制台',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w500,
+                            color: s.onSurface,
+                          )),
+                    ],
+                  ),
+                ),
+                for (final p in _pages)
+                  NavigationDrawerDestination(
+                    icon: Icon(p.icon),
+                    label: Text(p.name),
+                  ),
+                const SizedBox(height: 12),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 28),
+                  child: OutlinedButton.icon(
+                    onPressed: () => _openLook(context),
+                    icon: const Icon(Icons.palette_outlined, size: 18),
+                    label: const Text('外观'),
+                  ),
+                ),
+              ],
+            )
+          else
+            NavigationRail(
+              selectedIndex: _i,
+              onDestinationSelected: (v) => setState(() => _i = v),
+              labelType: NavigationRailLabelType.all,
+              leading: Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: IconButton(
+                  onPressed: () => _openLook(context),
+                  icon: const Icon(Icons.palette_outlined),
+                  tooltip: '外观',
+                ),
+              ),
+              destinations: [
+                for (final p in _pages)
+                  NavigationRailDestination(
+                    icon: Icon(p.icon),
+                    label: Text(p.name),
+                  ),
+              ],
+            ),
+          Expanded(
+            child: Column(
+              children: [
+                TopBar(look: widget.look),
+                Expanded(
+                  child: AnimatedSwitcher(
+                    duration: motionDuration(widget.look.motion),
+                    switchInCurve: motionCurve(widget.look.motion),
+                    child: KeyedSubtree(
+                      key: ValueKey(_i),
+                      child: page.build(widget.look),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openLook(BuildContext context) async {
+    await showDialog<void>(
+      context: context,
+      builder: (context) => LookDialog(look: widget.look),
+    );
+    setState(() {});
+  }
+}
+
+/// 顶栏：谁在连 + 在听的端点。
+class TopBar extends StatefulWidget {
+  const TopBar({super.key, required this.look});
+  final Look look;
+
+  @override
+  State<TopBar> createState() => _TopBarState();
+}
+
+class _TopBarState extends State<TopBar> {
+  List<Map<String, dynamic>> _endpoints = [];
+  String _visit = '';
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _pull();
+    _timer = Timer.periodic(const Duration(seconds: 5), (_) => _pull());
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _pull() async {
+    final a = await PanelApi.accounts();
+    if (!mounted) return;
+    final list = <Map<String, dynamic>>[];
+    final groups = a['组们'] ?? a['组'] ?? [];
+    if (groups is List) {
+      for (final g in groups) {
+        if (g is! Map) continue;
+        for (final x in (g['账号'] ?? const []) as List) {
+          if (x is! Map) continue;
+          list.add({
+            '平台': g['平台'] ?? '',
+            '号': x['账号'] ?? '',
+            '端口': x['端口'] ?? '',
+          });
+        }
+      }
+    }
+    final v = await PanelApi.visit();
+    if (!mounted) return;
+    setState(() {
+      _endpoints = list;
+      _visit = (v['谁在连'] ?? v['来源'] ?? '本机').toString();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Theme.of(context).colorScheme;
+    final narrow = MediaQuery.sizeOf(context).width < 900;
+    return Material(
+      color: s.surface.withValues(alpha: 0.88),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        decoration: BoxDecoration(
+          border: Border(
+              bottom:
+                  BorderSide(color: s.outlineVariant.withValues(alpha: 0.45))),
+        ),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: s.surfaceContainerHigh,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(_visit.isEmpty ? '本机' : _visit,
+                  style: TextStyle(fontSize: 12, color: s.onSurfaceVariant)),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final e in _endpoints)
+                    _chip(e['平台'].toString(), e['号'].toString(), e['端口'].toString()),
+                ],
+              ),
+            ),
+            if (narrow)
+              IconButton(
+                onPressed: () => showDialog<void>(
+                    context: context, builder: (c) => LookDialog(look: widget.look)),
+                icon: const Icon(Icons.palette_outlined),
+                tooltip: '外观',
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _chip(String platform, String uin, String port) {
+    final s = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: s.primaryContainer.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(color: s.primary, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 6),
+          Text('$platform · $uin${port.isNotEmpty ? ' | $port' : ''}',
+              style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: s.onPrimaryContainer,
+                  fontFeatures: const [FontFeature.tabularFigures()])),
+        ],
+      ),
+    );
+  }
+}
+
+/// 外观弹层：动效两档 / 色系变体 / 莫奈取色 / 预设种子 / 自定义换色。
+class LookDialog extends StatefulWidget {
+  const LookDialog({super.key, required this.look});
+  final Look look;
+
+  @override
+  State<LookDialog> createState() => _LookDialogState();
+}
+
+class _LookDialogState extends State<LookDialog> {
+  final _hex = TextEditingController();
+
+  static const presets = [
+    ('莫奈紫', '6750A4'),
+    ('海蓝', '0B57D0'),
+    ('青碧', '00696D'),
+    ('松绿', '386A20'),
+    ('沙金', '7A5900'),
+    ('暖橙', 'A8580A'),
+    ('朱红', 'B3261E'),
+    ('藕荷', '7D5260'),
+  ];
+
+  @override
+  void dispose() {
+    _hex.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final look = widget.look;
+    return AlertDialog(
+      title: const Text('外观'),
+      content: SizedBox(
+        width: 460,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _row(
+                '动效档位',
+                Seg<MotionTier>(
+                  segments: [
+                    for (final v in MotionTier.values)
+                      ButtonSegment(value: v, label: Text(v.label)),
+                  ],
+                  selected: {look.motion},
+                  onSelectionChanged: (s) {
+                    look.setMotion(s.first);
+                    setState(() {});
+                  },
+                )),
+            _row(
+                '色系变体',
+                Seg<ColorTier>(
+                  segments: [
+                    for (final v in ColorTier.values)
+                      ButtonSegment(value: v, label: Text(v.label)),
+                  ],
+                  selected: {look.tier},
+                  onSelectionChanged: (s) {
+                    look.setTier(s.first);
+                    setState(() {});
+                  },
+                )),
+            _row(
+              '莫奈取色',
+              Row(
+                children: [
+                  Switch(
+                    value: look.monetOn,
+                    onChanged: (v) {
+                      look.setMonet(v);
+                      setState(() {});
+                    },
+                  ),
+                  const SizedBox(width: 8),
+                  Text(look.stateText, style: const TextStyle(fontSize: 13)),
+                ],
+              ),
+            ),
+            _row(
+                '预设种子',
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final (name, hex) in presets)
+                      ActionChip(
+                        label: Text(name, style: const TextStyle(fontSize: 12)),
+                        avatar: CircleAvatar(
+                            backgroundColor:
+                                Color(0xFF000000 | int.parse(hex, radix: 16)),
+                            radius: 7),
+                        onPressed: () {
+                          look.setSeed(hex);
+                          setState(() {});
+                        },
+                      ),
+                  ],
+                )),
+            _row(
+              '自定义色',
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  SizedBox(
+                    width: 150,
+                    child: TextField(
+                      controller: _hex,
+                      decoration: const InputDecoration(
+                        labelText: '十六进制',
+                        hintText: '6750A4',
+                      ),
+                    ),
+                  ),
+                  OutlinedButton(
+                    onPressed: () {
+                      look.setSeed(_hex.text.trim());
+                      setState(() {});
+                    },
+                    child: const Text('用这个色'),
+                  ),
+                  TextButton(
+                    onPressed: () {
+                      look.resetSeed();
+                      setState(() {});
+                    },
+                    child: const Text('恢复默认'),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('完成'),
+        ),
+      ],
+    );
+  }
+
+  Widget _row(String label, Widget child) => Padding(
+        padding: const EdgeInsets.only(bottom: 14),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            SizedBox(
+              width: 84,
+              child: Text(label,
+                  style: TextStyle(
+                      fontSize: 13,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant)),
+            ),
+            Expanded(child: child),
+          ],
+        ),
+      );
+}
