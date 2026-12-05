@@ -421,14 +421,34 @@ def _抖音落盘(uin, 等=300):
     return 完.returncode == 0, 文
 
 
-def _账号协议端日志(uin, 行数):
-    if not uin:
+def _账号协议端日志(uin, 行数, 平台="全部"):
+    """一个号的协议端日志；号空就按平台把各号的尾巴并成一条时间线。
+
+    平台筛的是「这一路里都有谁」：全部=所有号，QQ/哔哩哔哩/抖音=该平台下的号。
+    journal 的 short-iso 行首就是时间戳（`YYYY-MM-DDTHH:MM:SS`），多号合并按它排。
+    """
+    号们 = []
+    for 平, 号, _目录 in 层路径.账号们():
+        if uin:
+            if str(号) == str(uin):
+                号们.append((平, 号))
+                break
+        elif 平台 in ("", "全部") or 平 == 平台:
+            号们.append((平, 号))
+    if not 号们:
         return []
-    for 平台, 号, _目录 in 层路径.账号们():
-        if str(号) == uin:
-            单元 = 协议端单元(uin, 平台=平台)
-            return QQ能力._读服务(单元 + '.service', 行数) if 单元 else []
-    return []
+    if len(号们) == 1:
+        平, 号 = 号们[0]
+        单元 = 协议端单元(号, 平台=平)
+        return QQ能力._读服务(单元 + '.service', 行数) if 单元 else []
+    并 = []
+    for 平, 号 in 号们:
+        单元 = 协议端单元(号, 平台=平)
+        if not 单元:
+            continue
+        并.extend(QQ能力._读服务(单元 + '.service', 行数))
+    并.sort(key=lambda x: x[:19])
+    return 并[-int(行数):] if 行数 else 并
 
 
 def _号们(值):
@@ -672,6 +692,47 @@ def 网页(端口=0, 地址="", 开浏览器=True):
                 self.close_connection = True
             return False
 
+        def _发Flutter静态(self, 路):
+            """Flutter Web 构建产物（客户端/build/web）。
+
+            只认落在构建根内的普通文件，拒绝 `..` 穿目录。命中就发完并返回 True；
+            没命中返回 None，让后面的路由继续试。
+            """
+            import mimetypes
+            web根 = os.path.join(层路径.面板根, "客户端", "build", "web")
+            if not os.path.isdir(web根):
+                return None
+            rel = 路.lstrip("/")
+            if not rel or rel.endswith("/"):
+                return None
+            full = os.path.normpath(os.path.join(web根, rel))
+            根 = os.path.normpath(web根)
+            if full != 根 and not full.startswith(根 + os.sep):
+                return None
+            if not os.path.isfile(full):
+                return None
+            try:
+                with open(full, "rb") as f:
+                    原 = f.read()
+            except OSError:
+                return None
+            类型 = mimetypes.guess_type(full)[0] or "application/octet-stream"
+            if 类型.startswith("text/") or 类型 in (
+                    "application/javascript", "application/json",
+                    "image/svg+xml", "application/wasm"):
+                类型 += "; charset=utf-8" if 类型.startswith("text/") else ""
+            self.send_response(200)
+            self.send_header("Content-Type", 类型)
+            # Flutter 的 hash 文件名可以长缓存；index/service worker 要跟 页面() 一样不缓存
+            if "/assets/" in 路 or 路.startswith("/canvaskit/"):
+                self.send_header("Cache-Control", "public, max-age=31536000, immutable")
+            else:
+                self.send_header("Cache-Control", "no-store, must-revalidate")
+            self.send_header("Content-Length", str(len(原)))
+            self.end_headers()
+            self._写(原)
+            return True
+
         def do_GET(self):
             路 = self.path.split("?")[0]
             # 浏览器发中文路径时是百分号编码的（/api/%E5%90%8C%E6%AD%A5），
@@ -684,9 +745,13 @@ def 网页(端口=0, 地址="", 开浏览器=True):
                                            ensure_ascii=False))
             if 路 in ("/", "/index.html"):
                 return self._回(页面(), "text/html; charset=utf-8")
+            # Flutter Web 构建产物（客户端/build/web）：main.dart.js / flutter.js /
+            # assets/* / canvaskit/* … 统一走这条，路径必须落在构建根里（防穿目录）。
+            if self._发Flutter静态(路) is not None:
+                return
             if 路.startswith("/assets/"):
-                # 组件与字体：@material/web 用 esbuild 打成的单文件（面板要「标准组件」，
-                # 但不想给这一页上构建链 —— 于是打包产物直接当静态资源发）。
+                # 老面板的组件与字体：@material/web 用 esbuild 打成的单文件（面板要
+                # 「标准组件」，但不想给这一页上构建链 —— 于是打包产物直接当静态资源发）。
                 # 只认白名单里这几个名字，绝不用 路 拼路径（防穿目录）。
                 表 = {
                     "material.js": ("text/javascript; charset=utf-8", "material.js"),
@@ -719,8 +784,12 @@ def 网页(端口=0, 地址="", 开浏览器=True):
                 import urllib.parse as _up
                 参 = dict(_up.parse_qsl(self.path.split("?", 1)[1], keep_blank_values=True)) if "?" in self.path else {}
                 号 = 参.get("uin") or ""
+                平台名 = 参.get("平台") or "全部"
+                平台清单 = ["全部"] + list(层路径.平台们)
+                if 平台名 not in 平台清单:
+                    平台名 = "全部"
                 源表 = 日志源表()
-                源表["协议端"] = lambda n: _账号协议端日志(号, n)
+                源表["协议端"] = lambda n: _账号协议端日志(号, n, 平台名)
                 if "uin" in 参:
                     # 面板日志是全局来源；旧的聊天和钩子日志没有可靠的逐账号标记。
                     源表 = {"协议端": 源表["协议端"], "面板": 源表["面板"],
@@ -738,7 +807,10 @@ def 网页(端口=0, 地址="", 开浏览器=True):
                 except Exception as e:  # noqa: BLE001
                     行 = ["读取失败：%s" % e]
                 return self._回(json.dumps({"ok": True, "源": 名, "行数": len(行),
-                                            "源们": list(源表), "行": 行},
+                                            "源们": list(源表), "行": 行,
+                                            "平台": 平台名, "平台们": 平台清单,
+                                            # 平台筛的是各号协议端日志；面板那路是全局的，筛不了
+                                            "平台可切": 名 == "协议端"},
                                            ensure_ascii=False))
             if 路 == "/api/build":
                 return self._回(json.dumps({"id": 构建号()}, ensure_ascii=False))
