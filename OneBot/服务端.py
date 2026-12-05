@@ -385,11 +385,13 @@ class 钩子:
                               % (service_cmd, len(body or b"")))
         if 日志控制.要("追踪"):
             日志控制.打("追踪", "发包 body=%s" % (body or b"").hex())
-        rid = self._序号
-        self._序号 = (self._序号 + 1) & 0xFFFFFFFF
         槽 = {"事件": threading.Event(), "acked": False, "error": None,
               "message": "", "body": b""}
         with self._锁:
+            # rid 分配必须在锁内：两个线程同时发包时裸读写 _序号 会拿到
+            # 同一个 request_id，后到的回包把前一条的槽顶掉（响应串号）。
+            rid = self._序号
+            self._序号 = (self._序号 + 1) & 0xFFFFFFFF
             self._等待[rid] = 槽
         try:
             self.control.发(OP_SEND_REQUEST, request_id=rid,

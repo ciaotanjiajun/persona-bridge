@@ -15,6 +15,14 @@ from 编解码 import 消息构造
 
 
 @动作("q_raw_image_apply")
+
+def _整(值):
+    """能当 int 就当 int，不能就 0（params 里可能塞 '123abc' 这种）。"""
+    try:
+        return int(str(值 or "0").strip() or 0)
+    except (TypeError, ValueError):
+        return 0
+
 def 图片申请上传(端, params):
     """申请一次图片上传 · 群用 0x11c4_100，私聊用 0x11c5_100。
 
@@ -101,11 +109,11 @@ def 试传一帧(端, params):
         raise NotImplementedError("缺 path")
     信息 = 媒体上传.看图(路)
     if params.get("clientSeq"):
-        信息["clientSeq"] = int(params["clientSeq"])
+        信息["clientSeq"] = _整(params["clientSeq"])
     if params.get("noNeedCompat"):
         信息["noNeedCompat"] = 1
     if params.get("requestId"):
-        信息["requestId"] = int(params["requestId"])
+        信息["requestId"] = _整(params["requestId"])
     码, _树, 正文 = 媒体上传.请求上传(端, 信息, 群号=群号, 对方uid=对方,
                                    request_id=int(params.get("requestId") or 1))
     解析 = 媒体上传.解析上传回包(正文) or {}
@@ -116,11 +124,13 @@ def 试传一帧(端, params):
         return {"status": "failed", "retcode": 1500, "message": "没拿到会话", "data": None}
     解析["fileSha1"] = 信息.get("sha1") or b""
     扩展 = 媒体上传._组扩展(解析, 变体=str(params.get("变体") or ""))
-    数据 = open(路, "rb").read()[:媒体上传.高速块大小]
-    文件md5 = _h.md5(open(路, "rb").read()).digest()
+    # 一份文件读两遍（一遍全量算 md5、一遍取首块）—— 大视频纯浪费 IO
+    全量 = open(路, "rb").read()
+    数据 = 全量[:媒体上传.高速块大小]
+    文件md5 = _h.md5(全量).digest()
     命令号 = 媒体上传.群图命令号 if 群号 else 媒体上传.私聊图命令号
     if params.get("命令号"):
-        命令号 = int(params["命令号"])
+        命令号 = _整(params["命令号"])
     结果 = []
     目标们 = [(x[0], x[1]) for x in 会话["服务器"]]
     if params.get("用申请主机"):

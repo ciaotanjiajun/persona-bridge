@@ -331,9 +331,11 @@ def 自己号(cookie):
         import 登录
         名 = 登录.自己(cookie)
     except Exception:                                        # noqa: BLE001
-        return ""
-    _自己缓存.update(v=str(名.get("uid") or ""), ts=time.time())
-    return _自己缓存["v"]
+        return ""          # 失败别缓存：缓存空串等于十分钟全瞎（回声防护一起瞎）
+    值 = str(名.get("uid") or "")
+    if 值:
+        _自己缓存.update(v=值, ts=time.time())
+    return 值
 
 
 def 转事件(会话, 消息, 自己uin, 自己的uid="", 昵称=""):
@@ -345,7 +347,12 @@ def 转事件(会话, 消息, 自己uin, 自己的uid="", 昵称=""):
       `conv_id:时间戳:发件人`。它**只在本连接内有意义**，反查要去本地索引里找。
     """
     发件人 = str(消息.get("uid") or "")
-    if not 发件人 or (自己的uid and 发件人 == str(自己的uid)) or 消息.get("自己的"):
+    # 自查双保险：自己的uid 是从 profile/self 接口拿的，那个接口一抖就空串，
+    # 只比它就把机器人自己发的话当用户消息投回去了（回声：她答自己）。
+    # 消息解析里那条「自己的」标记也依赖同一个空串 —— 所以拿不到接口结果时
+    # 退回用账号 uin（自己uin）比一遍。
+    我是谁 = str(自己的uid or "").strip() or str(自己uin or "").strip()
+    if not 发件人 or (我是谁 and 发件人 == 我是谁) or 消息.get("自己的"):
         return None
     文字 = str(消息.get("文字") or "").strip()
     if not 文字:
