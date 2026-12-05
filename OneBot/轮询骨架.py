@@ -61,7 +61,9 @@ class 轮询骨架:
                 self._轮询准备()
                 n = self.扫一轮()
                 self._种子 = True
-                self._退避 = self.轮询秒
+                # 成功也别把退避打回原形：B 站那种「成功一次 → -509 → 成功一次」的抖法，
+                # 一重置就永远停在 120 秒起步、爬不到顶。缓慢回落，连击才涨得上去。
+                self._退避 = max(self.轮询秒, self._退避 / 1.2)
                 self._统计["轮"] = self._统计.get("轮", 0) + 1
                 self._统计["投递消息"] = self._统计.get("投递消息", 0) + int(n or 0)
                 self._最后成功 = time.time()
@@ -74,8 +76,9 @@ class 轮询骨架:
                     日志控制.打("错误", self._过期话(e))
                     self._停.wait(300)                 # 过期：每 5 分钟试一次
                 elif getattr(e, "是风控", False):
-                    # -509「请求过于频繁」这类是明说的：起步 2 分钟，逐步爬到 5 分钟顶。
-                    self._退避 = min(max(self._退避 * 1.6, 120), 300)
+                    # -509「请求过于频繁」这类是明说的：起步 2 分钟，逐步爬到 10 分钟顶。
+                    # 顶从 5 分钟拉到 10 分钟：B 站对连着刷的号罚得更久（2026-12-05 日志）。
+                    self._退避 = min(max(self._退避 * 1.6, 120), 600)
                     日志控制.打("错误", self._风控话(e, self._退避))
                     self._停.wait(self._退避)
                 else:
@@ -83,8 +86,8 @@ class 轮询骨架:
                     self._停.wait(self.轮询秒)
             except Exception as e:                     # noqa: BLE001
                 self._种子 = True
-                # 网络/TLS 抖动（handshake timeout、connection reset…）别按原节拍硬刷：
-                # 硬刷只会让平台丢连接丢得更勤。退避起步 1 分钟、爬到 5 分钟顶。
-                self._退避 = min(max(self._退避 * 1.5, 60), 300)
+                # 网络/TLS 抖动（handshake timeout、UNEXPECTED_EOF…）别按原节拍硬刷：
+                # 硬刷只会让平台丢连接丢得更勤。退避起步 1 分钟、爬到 10 分钟顶。
+                self._退避 = min(max(self._退避 * 1.5, 60), 600)
                 日志控制.打("错误", self._出错话(e, self._退避))
                 self._停.wait(self._退避)

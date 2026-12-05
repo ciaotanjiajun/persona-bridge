@@ -1297,6 +1297,18 @@ def 连接视图():
     return [{"平台": k, "账号": v} for k, v in sorted(出.items())]
 
 
+def _前端入口():
+    """面板入口文件：Flutter Web 构建产物优先，没有就退回老的 HTML 面板。
+
+    客户端/ 是 flutter build web 的工程（产物在 客户端/build/web/）。
+    老 前端/index.html 仍保留作兜底 —— 构建目录空了也不至于白屏。
+    """
+    flutter = os.path.join(面板目录, "客户端", "build", "web", "index.html")
+    if os.path.isfile(flutter):
+        return flutter
+    return os.path.join(面板目录, "前端", "index.html")
+
+
 def 构建号():
     """面板的「版本」：取 index.html 的 mtime。
 
@@ -1304,22 +1316,21 @@ def 构建号():
     后台改完，前台看到的还是老页面，白白返工。现在页面里带着构建号，
     前端每 5 秒问一次 /api/build，对不上就自己刷新。
     """
-    路径 = os.path.join(面板目录, "前端", "index.html")
     try:
-        return str(int(os.path.getmtime(路径)))
+        return str(int(os.path.getmtime(_前端入口())))
     except OSError:
         return "0"
 
 
 def 页面():
     """面板的 HTML 是文件，不塞在代码里 —— 改样式/文案不用动 Python。"""
-    路径 = os.path.join(面板目录, "前端", "index.html")
+    路径 = _前端入口()
     try:
         with open(路径, encoding="utf-8") as f:
             文 = f.read()
     except OSError:
-        return "<h1>面板/index.html 不见了</h1>"
-    # 把构建号塞进去，前端拿它跟自己手里的比
+        return "<h1>面板入口不见了（客户端/build/web/index.html 和 前端/index.html 都没有）</h1>"
+    # 把构建号塞进去，前端拿它跟自己手上的比（Flutter 页没有这个占位就原样发）
     return 文.replace("__构建__", 构建号())
 
 

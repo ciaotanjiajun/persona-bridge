@@ -937,8 +937,18 @@
   /* 全站字体：设备的系统字体（规格要求），一处改、处处生效 */
   --字体: system-ui, -apple-system, "Segoe UI", "Noto Sans CJK SC", "Source Han Sans SC",
           Roboto, "Helvetica Neue", Arial, sans-serif;
-  --m3-label-md: 12px; --m3-label-lg: 14px; --m3-body-md: 14px; --m3-body-lg: 16px;
-  --m3-title-md: 16px; --m3-title-lg: 22px; --m3-headline-sm: 24px;
+  /* 字阶 | MD3 那条（16px 根字），全站只许从这里取，别再各处写死像素：
+       display-sm 36  大数字（stat tile 的主数）
+       headline  28/24  短标题、tile 数
+       title     22/16/14  卡片标题 / 组标题 / 行标题
+       body      16/14/12  正文 / 值 / 辅助
+       label     14/12/11  按钮 / 标签片 / 小注
+     字重只有 400 和 500 两档（见上），字阶只管字号。 */
+  --m3-display-sm: 36px;
+  --m3-headline-md: 28px; --m3-headline-sm: 24px;
+  --m3-title-lg: 22px; --m3-title-md: 16px; --m3-title-sm: 14px;
+  --m3-body-lg: 16px; --m3-body-md: 14px; --m3-body-sm: 12px;
+  --m3-label-lg: 14px; --m3-label-md: 12px; --m3-label-sm: 11px;
 }
 
 /* 窗口变窄时控件一起降档：控件 40→36→32、标签片 32→28→24，圆角跟着高度算。
@@ -1158,9 +1168,27 @@ md-outlined-select.selbox {
    以前三张卡各自 overflow:auto，内容一挤就三条灰杠，纯噪音。
    现在整页一个滚动条「放不下才出现」，卡片自己永远不滚：
    服务占满一行，协议端和 QQ 并排，矮屏自动退回单列。 */
-/* 顶上那排三个：也走等宽网格，长短不一的一排看着就散 */
-#ovhost { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
-#ovhost md-filter-chip { width: 100%; }
+/* 顶上那排三个：stat tile —— 大数字 + 标签（Flutter dashboard 的排法），
+   不再是「标签 值」小字行。内存/负载/开机是本机的三个 KPI，就该一眼看到数。 */
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+.tiles .tile {
+  background: var(--surface-container); border-radius: var(--m3-r-lg);
+  padding: 12px 16px 14px; display: grid; gap: 1px; min-width: 0;
+}
+.tiles .tlab {
+  font-size: var(--m3-label-md); font-weight: 500; letter-spacing: .03em;
+  color: var(--on-surface-variant);
+}
+.tiles .tval {
+  font-size: var(--m3-headline-md); font-weight: 500; letter-spacing: -.015em;
+  font-variant-numeric: tabular-nums; line-height: 1.25; color: var(--on-surface);
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.tiles .tsub {
+  font-size: var(--m3-body-sm); color: var(--on-surface-variant);
+  font-variant-numeric: tabular-nums; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 /* 概览和进程页都是「卡片排开、整页一个滚动条」，卡片自己永远不滚 */
 /* 单列，而且用 block 流式：以前是「固定高的 flex 子项 + display:grid」，
    grid 行被摊平成同一高度，卡片装不下就溢出去压下一张 —— 全错位就是这么来的。
@@ -1674,7 +1702,8 @@ input::placeholder, textarea::placeholder { color: var(--outline); }
 }
 /* 账号页底下那段说明：一条一句、行距放宽，不再是一坨 180 字的正文 */
 #acchint { display: grid; gap: 6px; margin-top: 16px; line-height: 1.75; }
-footer { flex: 0 0 auto; max-width: 1040px; margin: 4px auto 8px; padding: 0 16px; color: var(--on-surface-variant); font-size: 12px; }
+/* 页脚删了：那行「只监听本机回环；所有写回都是逐行替换，注释保留」前半句顶栏「本机」
+   那颗 chip 已经在说，后半句是写给改代码的人看的 —— 不该摆在界面上。 */
 
 /* 入场：全站就这一种动效 —— 淡入 + 浮起 6px，时长缓动都取 --动 / --ease。
    以前每张卡片各浮一次、还依次错开 40ms，于是「哪一页看着都一个样」；
@@ -2249,9 +2278,9 @@ md-outlined-segmented-button-set { flex-wrap: wrap; row-gap: var(--相连-缝); 
       <h2>运行概览</h2>
       <span class="hint" id="ovtime">—</span>
       <div class="spacer"></div>
-      <md-outlined-button id="ovgo">刷新</md-outlined-button>
+      <md-filled-tonal-button id="ovgo">刷新</md-filled-tonal-button>
     </header>
-    <div class="list2" id="ovhost"></div>
+    <div class="tiles" id="ovhost"></div>
     <div class="stats" id="ovsvc" style="margin-top:14px"><div class="empty">加载中…</div></div>
   </section>
 
@@ -2276,7 +2305,7 @@ md-outlined-segmented-button-set { flex-wrap: wrap; row-gap: var(--相连-缝); 
       <h2>存储用量</h2>
       <span class="hint" id="cleanhint"></span>
       <div class="spacer"></div>
-      <md-outlined-button id="cleango">刷新</md-outlined-button>
+      <md-filled-tonal-button id="cleango">刷新</md-filled-tonal-button>
     </header>
     <div class="stats" id="cleanlist"><div class="empty">加载中…</div></div>
     <!-- 这一排整排居中（.居中）：它自己一屏放得下，靠左会跟上面的容量列表掰成两个方向。
@@ -2325,7 +2354,7 @@ md-outlined-segmented-button-set { flex-wrap: wrap; row-gap: var(--相连-缝); 
       <input id="dbgcmd" class="dbgin" placeholder="0x8a7 或 MessageSvc.PbSendMsg">
       <input id="dbgsub" class="dbgin tiny" placeholder="子号 0">
       <md-filled-button id="dbggo">发送</md-filled-button>
-      <md-filled-tonal-button id="dbgclear">清空</md-filled-tonal-button>
+      <md-text-button id="dbgclear">清空</md-text-button>
     </div>
     <textarea id="dbgbody" class="dbgbody" placeholder="报文十六进制 | 留空就是空体"></textarea>
     <div id="dbgout" class="logbox">发一条看看</div>
@@ -2342,9 +2371,11 @@ md-outlined-segmented-button-set { flex-wrap: wrap; row-gap: var(--相连-缝); 
         <md-outlined-segmented-button no-checkmark data-v="关" label="手动"></md-outlined-segmented-button>
         <md-outlined-segmented-button no-checkmark data-v="开" label="自动"></md-outlined-segmented-button>
       </md-outlined-segmented-button-set>
-      <md-outlined-button id="loggo">刷新</md-outlined-button>
-      <md-outlined-button id="logout">导出追踪</md-outlined-button>
-      <md-outlined-button id="logtar">打包留样</md-outlined-button>
+      <!-- 按钮分主次：刷新是这一页的主操作（tonal），导出/打包是顺手的（text）。
+           以前三个全是 outlined 并排，谁是常用的看不出来。 -->
+      <md-filled-tonal-button id="loggo">刷新</md-filled-tonal-button>
+      <md-text-button id="logout">导出追踪</md-text-button>
+      <md-text-button id="logtar">打包留样</md-text-button>
     </header>
     <!-- 筛选区四排，一排一件事：标签占同一格（.loglab 两字宽）、控件都从同一根 x 起头。
          以前「平台 / 来源 / 级别」那几排没有标签，芯片从卡片最左边起，
@@ -2388,8 +2419,8 @@ md-outlined-segmented-button-set { flex-wrap: wrap; row-gap: var(--相连-缝); 
         <md-outlined-segmented-button no-checkmark data-v="关" label="手动"></md-outlined-segmented-button>
         <md-outlined-segmented-button no-checkmark data-v="开" label="自动"></md-outlined-segmented-button>
       </md-outlined-segmented-button-set>
-      <md-outlined-button id="evgo">刷新</md-outlined-button>
-      <md-outlined-button id="evclear">清屏</md-outlined-button>
+      <md-filled-tonal-button id="evgo">刷新</md-filled-tonal-button>
+      <md-text-button id="evclear">清屏</md-text-button>
     </header>
     <!-- 这一页跟「运行日志」的分工：日志是**原文**（查问题要一行不落），
          这里把同一份 journal 折成「一条事件一行」：时间 | 类别 | 说了什么。
@@ -2436,13 +2467,12 @@ md-outlined-segmented-button-set { flex-wrap: wrap; row-gap: var(--相连-缝); 
     </header>
     <form id="cfgform"></form>
     <div class="hint" style="margin-top:12px">
-      改地址或端口要重启面板才生效 | <code>systemctl --user restart qqbot-panel</code>
+      改地址或端口要重启面板才生效 | <code>systemctl --user restart persona-bridge-panel</code>
     </div>
   </section>
   </div><!-- /page-cfg -->
 </main>
 
-<footer>连接控制台 | 只监听本机回环；所有写回都是逐行替换，注释保留。</footer>
 </div><!-- /右栏 -->
 
 <!-- 建人格 = 建人格 + 配好名下账号（号填 uin 就行，端口/token 自动） -->
@@ -3021,9 +3051,11 @@ function 大小(字节) {
   return (字节 / 1073741824).toFixed(2) + ' GB';
 }
 // systemd 状态码 → 两字中文：active/inactive/failed 摆在中文 tag 里长短不齐、还中英混排
-// 服务的中文名：systemd 单元名不翻，但摆在标题上的得是中文
-const 服务名 = {'qqbot-protocol': '协议端', 'qqbot-bot': '机器人', 'qqbot-panel': '控制台'};
-const 服务图标 = {'qqbot-protocol': '协', 'qqbot-bot': '机', 'qqbot-panel': '面'};
+// 服务的中文名：systemd 单元名不翻，但摆在标题上的得是中文。
+// 以前这表还写着 qqbot-protocol/qqbot-bot/qqbot-panel —— 那是改名前的单元，
+// 现在服务端 概览() 回的是 persona-bridge-*，查表永远命不中，标题直铺单元名。
+const 服务名 = {'persona-bridge-qq': 'QQ 桥', 'persona-bridge-panel': '连接面板'};
+const 服务图标 = {'persona-bridge-qq': 'Q', 'persona-bridge-panel': '面'};
 
 function 状态文(码) {
   return ({active: '正常', inactive: '已停', failed: '失败', activating: '启动',
@@ -3036,6 +3068,19 @@ function 数行(对们) {
     return 对[1] !== '' && 对[1] !== null && 对[1] !== undefined;
   }).map(function (对) {
     return '<div><span>' + 转义(String(对[0])) + '</span><i>' + 转义(String(对[1])) + '</i></div>';
+  }).join('');
+}
+
+/* 本机 KPI 的 stat tile（容器挂 .tiles）：小标签在上、大数字居中、补充一行小字。
+   [标签, 主数, 补充] —— 补充可空。 */
+function 画瓦(瓦们) {
+  return (瓦们 || []).filter(function (瓦) {
+    return 瓦[1] !== '' && 瓦[1] !== null && 瓦[1] !== undefined;
+  }).map(function (瓦) {
+    return '<div class="tile"><span class="tlab">' + 转义(String(瓦[0])) + '</span>'
+      + '<b class="tval">' + 转义(String(瓦[1])) + '</b>'
+      + (瓦[2] ? '<span class="tsub">' + 转义(String(瓦[2])) + '</span>' : '')
+      + '</div>';
   }).join('');
 }
 
@@ -3065,9 +3110,12 @@ function 名字账号(名, 号) {
 }
 
 // 一行只放一对：标签进第一列、值进第二列（.kv 是 display:grid，这里 display:contents）
-function 键格(标签, 值) {
-  // 值是机器名（单元名、路径、地址）时只显示中文短说法，真名放悬停里
+function 键格(标签, 值, 悬停) {
+  // 值是机器名（单元名、路径、地址）时只显示中文短说法，真名放悬停里。
+  // 以前这里只收两个参数，调用方塞进来的第三项（真名）全被扔了 —— 注释说「放悬停」，
+  // 悬停却一直是空的。现在接上：没悬停名就不带 title，不留空壳属性。
   return '<div><i>' + 转义(标签) + '</i><b'
+    + (悬停 ? ' title="' + 转义(String(悬停)) + '"' : '')
     + '>' + 转义(String(值)) + '</b></div>';
 }
 
@@ -3092,7 +3140,7 @@ function 投递文(地址) {
 
 function 统计条(图标, 主, 键值们, 右) {
   const 值 = 键值们.filter(function (对) { return 对[1] !== '' && 对[1] !== null && 对[1] !== undefined; })
-    .map(function (对) { return 键格(对[0], 对[1]); }).join('');
+    .map(function (对) { return 键格(对[0], 对[1], 对[2]); }).join('');
   return '<div class="stat"><div class="top">'
     + '<div class="av">' + 转义(图标 || '行') + '</div>'
     + '<b>' + 转义(主) + '</b>'
@@ -3108,12 +3156,13 @@ async function 拉概览() {
     $('ovtime').textContent = d.时间 || '';
 
     const 本 = d.本机 || {};
-    const 本机对 = [];
-    if (本.内存总量) 本机对.push(['内存', 大小((本.内存总量 - (本.内存可用 || 0)))
-      + ' | ' + 大小(本.内存总量)]);
-    if (本.负载) 本机对.push(['负载', 本.负载.join(' | ')]);
-    if (本.开机) 本机对.push(['开机', 秒数(本.开机)]);
-    换内容('ovhost', 数行(本机对) || '<span class="hint">本机信息读不到</span>')
+    // 本机三件事做成 stat tile：主数放大、总量/分时放小字
+    const 瓦 = [];
+    if (本.内存总量) 瓦.push(['内存', 大小(本.内存总量 - (本.内存可用 || 0)), '共 ' + 大小(本.内存总量)]);
+    if (本.负载 && 本.负载.length) 瓦.push(['负载', String(本.负载[0]),
+      本.负载.length > 1 ? '5/15 分 ' + 本.负载.slice(1).join(' / ') : '']);
+    if (本.开机) 瓦.push(['开机', 秒数(本.开机), '']);
+    换内容('ovhost', 画瓦(瓦) || '<span class="hint">本机信息读不到</span>')
 
     const 服务 = d.服务 || {};
     const 服务行 = Object.keys(服务).map(function (名) {
