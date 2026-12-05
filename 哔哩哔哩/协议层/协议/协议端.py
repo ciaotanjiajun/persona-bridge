@@ -61,6 +61,7 @@ import 视频            # noqa: E402
 import App私信         # noqa: E402
 import 平板登录        # noqa: E402
 from 服务端 import OneBot端, 动作服务   # noqa: E402
+from 轮询骨架 import 轮询骨架          # noqa: E402   ← B站/抖音共用的心跳+轮询循环
 
 
 def _读yaml(路径):
@@ -81,11 +82,25 @@ def _写json(路径, 值):
     os.replace(临时, 路径)
 
 
-class 协议端(OneBot端):
+class 协议端(OneBot端, 轮询骨架):
     """一个 B 站号 = 一个进程 = 一个 OneBot 端点（与 QQ 侧同构）。"""
 
     # 12 事件的 self.platform 用这个。机器人那边靠它分平台，不能标成 qq。
     平台 = "bilibili"
+    # 心跳事件里的「平台」用中文名；轮询骨架的失败类是自家 私信.失败
+    平台名 = "哔哩哔哩"
+    _轮询失败类 = (私信.失败,)
+
+    def _轮询准备(self):
+        if not self.cookie:
+            self.重新拼cookie()
+
+    def _过期话(self, e):
+        return ("cookie 过期了（-101）：把 账号信息.yaml 里的 SESSDATA 换一份。"
+                " 这次先每 5 分钟重试一次。")
+
+    def _风控话(self, e, 退避):
+        return "%s —— 退避到 %.0f 秒（别硬刷，B 站会罚得更久）" % (e, 退避)
 
     def __init__(self, 账号目录, 配置):
         self.账号目录 = 账号目录
@@ -146,14 +161,7 @@ class 协议端(OneBot端):
         self._统计["事件"] = self._统计.get("事件", 0) + 1
         self.投递(事件)
 
-    def 心跳(self):
-        while not self._停.wait(30):
-            self.投递({
-                "time": int(time.time()), "self_id": int(self.uin),
-                "post_type": "meta_event", "meta_event_type": "heartbeat",
-                "status": {"online": True, "good": True}, "interval": 30000,
-                "平台": "哔哩哔哩",
-            })
+    # 心跳/轮询 都在 轮询骨架 里（和抖音共用一份），平台差异走上面的钩子。
 
     # ------------------------------------------------------------ 轮询
     def _昵称查(self, uid):
@@ -266,48 +274,6 @@ class 协议端(OneBot端):
             _写json(self._游标路径, self._游标)
         self._存索引()
         return 投了
-
-    def 轮询(self):
-        while not self._停.is_set():
-            try:
-                if not self.cookie:
-                    self.重新拼cookie()
-                n = self.扫一轮(1)
-                self._种子 = True
-                self._退避 = self.轮询秒
-                self._统计["轮"] = self._统计.get("轮", 0) + 1
-                self._统计["投递消息"] = self._统计.get("投递消息", 0) + int(n or 0)
-                self._最后成功 = time.time()
-                if n == 0:
-                    self._停.wait(self.轮询秒)
-                else:
-                    time.sleep(1)                           # 有新消息就快点看下一轮
-            except 私信.失败 as e:
-                self._种子 = True
-                self._统计["失败"] = self._统计.get("失败", 0) + 1
-                if e.是过期:
-                    日志控制.打("错误", "cookie 过期了（-101）：把 账号信息.yaml 里的 SESSDATA 换一份。"
-                                        " 这次先每 5 分钟重试一次。")
-                    self._停.wait(300)
-                elif e.是风控:
-                    # -509「请求过于频繁」是明说的：起点 16 秒等于顶风作案。
-                    # 起步 2 分钟，逐步爬到 5 分钟顶。
-                    self._退避 = min(max(self._退避 * 1.6, 120), 300)
-                    日志控制.打("错误", "%s —— 退避到 %.0f 秒（别硬刷，B 站会罚得更久）"
-                                        % (e, self._退避))
-                    self._停.wait(self._退避)
-                else:
-                    日志控制.打("错误", "%s —— %.0f 秒后重试" % (e, self.轮询秒))
-                    self._停.wait(self.轮询秒)
-            except Exception as e:                          # noqa: BLE001
-                self._种子 = True
-                # 网络/TLS 抖动（handshake timeout、connection reset…）别按原节拍硬刷：
-                # 硬刷只会让 B 站丢连接丢得更勤。TLS 被掐多半也是风控的板子，
-                # 退避起步 1 分钟、爬到 5 分钟顶（原上限 60 秒，等于几分钟就又撞上去）。
-                self._退避 = min(max(self._退避 * 1.5, 60), 300)
-                日志控制.打("错误", "轮询出错：%s: %s —— %.0f 秒后重试"
-                                    % (type(e).__name__, e, self._退避))
-                self._停.wait(self._退避)
 
     # ------------------------------------------------------------ 动作
     def _csrf(self):
