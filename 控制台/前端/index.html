@@ -887,7 +887,7 @@
                    menu r12 · snackbar r8 · R_FULL 28 / R_INNER 8（相连组）
    动效            MotionScheme.standard()：一条 cubic-bezier(.2,0,0,1)，进 200 / 出 100，
                    没有过冲、没有回弹（全站唯一的曲线，跟 --ease 同一条）
-   形状台阶        M3 那条 0 / 4 / 8 / 12 / 16 / 28 / full —— 面板只用这几档，
+   形状台阶        M3 那条 0 / 4 / 8 / 12 / 16 / 28 / full —— 控制台只用这几档，
                    不再出现 22、24、26 这种「看着差不多」的数；档位系数写死在 --形-比。
    字重            M3 只有 400（regular）和 500（medium）两档，全站不许出现 600/700。
    相连组          m3e-canvas 的 lib/tokens.ts 里 GAP=3（段与段之间 3dp）、
@@ -895,7 +895,7 @@
                    各自完整的胶囊按 3dp 排过去 —— **内角不削成 8**。
                    之前这里是照 material/web 的相连组做法（外侧胶囊 + 内侧 8），
                    看着像「一条长条两头圆」，跟 m3e-canvas 的排法不是一回事。
-   面板映射：按钮 40（s 档）、header 那颗 chip 40（s 档）、状态 chip 32（xs 档）、
+   控制台映射：按钮 40（s 档）、header 那颗 chip 40（s 档）、状态 chip 32（xs 档）、
    分段按钮 34 内胆 + 2 边距 = 40、下拉 40、输入框 56/16、对话框 28/24/12。 */
 :root {
   /* 尺寸阶梯：全站只有两个基准数，其它都从这里算 —— 这样「统一」和「等比」是同一件事。
@@ -908,7 +908,7 @@
   /* ---------- 形状台阶 | 照 m3e-canvas 的 lib/tokens.ts scaleR() ----------
      m3e-canvas 的「圆角程度」三档就是 scaleR() 里那三个系数：
          square 方形 ×0.35   rounded 圆角 ×1   full 全圆 ×1.6
-     面板取 rounded（用户 23:5x 定的：「沿用 M3 Expressive 的默认值」）。
+     控制台取 rounded（用户 23:5x 定的：「沿用 M3 Expressive 的默认值」）。
      规格给的是三个具体数：按钮 = 胶囊（高的一半）、卡片 20、对话框 28 ——
      所以每个圆角都写成「默认圆角 × --形-比」，换档位只改这一个数。 */
   --形-比: 1;
@@ -1106,7 +1106,7 @@ md-outlined-select.selbox {
 .pgrp[open] > summary::before { transform: rotate(45deg); }
 .pitem {
   /* 自适应：不再写死「标签 | 控件」两列。窗口宽就并排，窄到放不下就自动上下叠 ——
-     把面板拉到半屏、或者字号调大时，不会挤成一条缝。 */
+     把控制台拉到半屏、或者字号调大时，不会挤成一条缝。 */
   display: flex; flex-wrap: wrap; align-items: center;
   gap: 8px 14px; margin-inline: 14px; padding: 9px 6px 9px 10px; position: relative;
   border-top: 1px solid color-mix(in srgb, var(--outline-variant) 30%, transparent);
@@ -1292,7 +1292,7 @@ md-outlined-select.selbox {
 /* 说明文字：哪儿都能用，不止卡片 header 里 */
 .hint { color: var(--on-surface-variant); font-size: 13px; }
 
-/* ---------- 日志面板 ---------- */
+/* ---------- 日志控制台 ---------- */
 /* 一行里摆「说明 + 段组 + 按钮」的横条。段组本身是 md-outlined-segmented-button-set
    （见上面「段组」那一节），这里只管排布。 */
 .segbar { display: flex; gap: 8px; row-gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
@@ -1671,7 +1671,7 @@ input::placeholder, textarea::placeholder { color: var(--outline); }
 .acct.orphan { border-style: dashed; background: transparent; }
 
 /* 确认框：跟配号弹层同一套骨头，只是窄一点、正文能换行（原生 confirm 是浏览器画的，
-   字号配色按钮全不听，还挡在页面正中间跟系统一个样 —— 这个面板一水儿 M3，它是块补丁） */
+   字号配色按钮全不听，还挡在页面正中间跟系统一个样 —— 这个控制台一水儿 M3，它是块补丁） */
 .sheet.asksheet .tip { white-space: pre-wrap; }
 /* 破坏性那颗用 md-text-button 的令牌改字色（M3 的做法是改字色，不是给个红底挡住别人）；
    以前写的是 .danger 类 + 自绘 button 的规则，md 按钮认的是 --md-text-button-* 令牌。 */
@@ -1705,7 +1705,7 @@ input::placeholder, textarea::placeholder { color: var(--outline); }
    现在动的是「整页」这一下：一页只浮一次，眼睛才读得出是换了页。 */
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 /* 这条以前是「系统开了减少动效就全站不动」——深色桌面选项一开，整站就变成死的。
-   这个面板是本机自用的小东西，动效是看得见的状态反馈，所以只压长动画、不压过渡。 */
+   这个控制台是本机自用的小东西，动效是看得见的状态反馈，所以只压长动画、不压过渡。 */
 @media (prefers-reduced-motion: reduce) {
   .card, .tabpage.on { animation-duration: .01s !important; }
 }
@@ -1719,7 +1719,7 @@ input::placeholder, textarea::placeholder { color: var(--outline); }
 /* ---------- 弹层（配置账号 / 确认框）| md-dialog ----------
    以前这是自绘的 .sheetwrap + .sheet 两层 div：遮罩、居中、圆角、阴影、进出场关键帧、
    Esc、点外面关闭、正文滚动区全是我们自己补的 —— 而这些正是 md-dialog 自带的那套。
-   换过来之后：遮罩认 --md-sys-color-scrim（32%）、面板认 surface-container-high、
+   换过来之后：遮罩认 --md-sys-color-scrim（32%）、控制台认 surface-container-high、
    圆角认形状令牌（方形档下 r28 → 9.8），标题／正文／动作行是三个具名 slot，
    滚动只发生在 content 里，进出场是组件自己的动画（不再有 弹入/弹出 那两条关键帧）。
    下面留的都是「弹层里那几张表单」的排版 —— 那是内容，不是组件。 */
@@ -1785,7 +1785,7 @@ md-dialog {
 .sheet .tip { font-size: var(--m3-body-md); line-height: 1.5; color: var(--on-surface-variant); }
 .sheet .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .sheet .part { font-size: 13px; color: var(--on-surface-variant); margin: 0; }
-/* 窄窗口（<620px）下面板常见，两列挤成一团就是"错位"的来源 */
+/* 窄窗口（<620px）下控制台常见，两列挤成一团就是"错位"的来源 */
 @media (max-width: 620px) {
   .sheet .two { grid-template-columns: 1fr; }
 }
@@ -1900,7 +1900,7 @@ md-filled-tonal-icon-button.drop {
 /* 极验那一格：v3 的 embed 控件自带 300 宽，居中摆，四周留一点气；
    没在验证时它根本不进 DOM（要极验 那一步才建），所以不占位。 */
 /* 极验立牌：验证期间摆在页面正中的一块小卡（登录弹层这时是收起来的，见 要极验）。
-   z-index 只要盖住面板正文就行 —— 极验自己那层拼图是 body 上 z-index 上亿的，天然在上面。 */
+   z-index 只要盖住控制台正文就行 —— 极验自己那层拼图是 body 上 z-index 上亿的，天然在上面。 */
 /* 居中别用 `inset: 0` 简写：老一点的引擎不认，认不出来的表现是「position:fixed 但没偏移」
    —— 卡片就掉到整页最底下（用户说的「人机验证还是在底下」很可能就是这个）。
    top/left 50% + translate 是最老实的一套，哪年哪月的引擎都认。
@@ -1932,7 +1932,7 @@ md-filled-tonal-icon-button.drop {
 /* ============================================================
    标准组件桥接层（@material/web）
    ------------------------------------------------------------
-   面板以前所有控件都是手绘的 div/button。现在按钮、输入框、弹层、
+   控制台以前所有控件都是手绘的 div/button。现在按钮、输入框、弹层、
    开关、勾选框、标签片、下拉一律交给 @material/web 的标准组件，
    「库里有的不自己画」。md-* 认的是 --md-sys-* 这套令牌，所以这层只做一件事：
    把我们自己的角色名（--primary / --surface-container …）**映射**过去。
@@ -2450,10 +2450,10 @@ md-outlined-segmented-button-set { flex-wrap: wrap; row-gap: var(--相连-缝); 
   </section>
   </div><!-- /page-out -->
 
-  <!-- 设置：只有「面板自己」这一张卡。
+  <!-- 设置：只有「控制台自己」这一张卡。
        以前这页是「账号参数 + 连接参数」两卡 —— 账号参数那些是**机器人**的
        （人设、模型、行为规则、开关），已经搬到机器人控制台（Bot/机器/控制台/，:8100）。
-       协议端不该知道她有几条记忆、用哪个模型，所以这页只剩面板自己的地址和端口。 -->
+       协议端不该知道她有几条记忆、用哪个模型，所以这页只剩控制台自己的地址和端口。 -->
   <div class="tabpage" id="page-cfg">
   <section class="card">
     <header>
@@ -2897,7 +2897,7 @@ function 再放(框) {
   框.classList.add('换');
 }
 
-// ---------------- 日志面板 ----------------
+// ---------------- 日志控制台 ----------------
 let 日志定时 = null;
 let 当前源 = '';
 function 当前行数() { return 读段('lognum', '300'); }
@@ -2944,10 +2944,10 @@ async function 拉日志(动画) {
   }
 }
 // 日志源的名字：后端还是四个老名字，界面上只摆两个字，全名放悬停
-const 源短名 = {'聊天记录': '聊天', '收发包': '收发', '钩子': '钩子', '面板': '面板'};
+const 源短名 = {'聊天记录': '聊天', '收发包': '收发', '钩子': '钩子', '控制台': '控制台'};
 
 function 填源(们, 当前) {
-  换内容('logsrc', 段们((们 || []).filter(n => n === '协议端' || n === '面板').map(function (n) {
+  换内容('logsrc', 段们((们 || []).filter(n => n === '协议端' || n === '控制台').map(function (n) {
     return {值: n, 字: 源短名[n] || n};
   }), 当前))
 }
@@ -3016,7 +3016,7 @@ function 装扮下拉(选) {
     选.dispatchEvent(new Event('change', {bubbles: true}));   // 老代码听的是原生那个 change
   });
 
-  // options 被别处改写（面板每次刷新都会重填）时，组件里的项跟着换、值跟着对齐
+  // options 被别处改写（控制台每次刷新都会重填）时，组件里的项跟着换、值跟着对齐
   new MutationObserver(抄选项).observe(选, {childList: true});
   选.addEventListener('change', 对齐值);
 
@@ -3225,7 +3225,7 @@ async function 拉概览() {
 // ---------------- 日志与容量 ----------------
 // **只算协议侧自己攒的**：包样本、运行时留样、journal。
 // 机器人的 bot.log / events.jsonl / 备份 / 媒体都是「她」的，归机器人控制台（Bot/机器/控制台/），
-// 面板不替它报账 —— 协议端不该知道那些东西有多少。
+// 控制台不替它报账 —— 协议端不该知道那些东西有多少。
 function 画容量(d) {
   const 项们 = d.项 || [];
   换内容('cleanlist', 项们.map(function (项) {
@@ -3276,7 +3276,7 @@ async function 清理(动作, 说明, 确认语) {
 
 // ---------------- 进程页 ----------------
 // 跟概览分工：概览只说「整体还行吗」，这里说「哪一条要动手」。
-// 每个按钮都落到 systemd / 注入器上，面板自己不造动作。
+// 每个按钮都落到 systemd / 注入器上，控制台自己不造动作。
 // 以前这里没声明这个变量：只有 拉进程数据() 成功后才由赋值顺手造出一个全局，
 // 于是「第一次拉失败」之后每次读它都是 ReferenceError（号卡那行实况就整块空着）。
 let 进程数据 = null;      // /api/procs 最近一次结果
@@ -3395,7 +3395,7 @@ async function 进程动作(动作, 键值) {
   }
 }
 
-// ---------------- 日志级别 | 面板改，协议端一秒内跟着变 ----------------
+// ---------------- 日志级别 | 控制台改，协议端一秒内跟着变 ----------------
 let 级别们 = [], 级别说明 = {}, 当前账号 = '';
 
 async function 拉级别() {
@@ -3413,7 +3413,7 @@ async function 拉级别() {
       return {值: n, 字: n};
     }), 现))
     $('loglevelhint').textContent = 现 ? '「' + 现 + '」' + (级别说明[现] || '') : '';
-  } catch (e) { /* 面板自己都异常时别吵 */ }
+  } catch (e) { /* 控制台自己都异常时别吵 */ }
 }
 
 async function 设级别(级别) {
@@ -3750,7 +3750,7 @@ function 活片(a, 软, uin) {
 
 // 一个号能按的钮（同样只跟着进程实况变）。
 // 规矩：**一个槽只有一个意思**，绝不把「启动载荷」和「卸载」并排摆出来 ——
-// 那是同一件事的两个方向，摆一起看着像面板坏了（2026-11-23 01:1x 用户就是这么问的）。
+// 那是同一件事的两个方向，摆一起看着像控制台坏了（2026-11-23 01:1x 用户就是这么问的）。
 //   没挂           → 〔注入〕
 //   挂着·载荷没跑   → 〔启动载荷〕
 //   挂着·载荷在跑   → 〔卸载〕
@@ -3886,7 +3886,7 @@ async function 刷新() {
     const r = await fetch('/api/accounts');
     d = await r.json();
   } catch (e) {
-    换内容('acctree', '<div class="empty">连不上面板服务 | ' + 转义(e) + '</div>'); return;
+    换内容('acctree', '<div class="empty">连不上控制台服务 | ' + 转义(e) + '</div>'); return;
   }
   const 表 = d.accounts || [];
 
@@ -4021,7 +4021,7 @@ function 号占位(平台) { return 号叫法[平台] || '账号 id「纯数字�
 /* 一个号的「常驻表单」：号（只读，换号要删了重配）+ 这个平台那几格。
    格子的值就是 账号信息.yaml 里的现成值，打开弹层就在。
    格子是按平台来的（QQ 四格，哔哩哔哩五格）——以前写死四格，
-   接 B 站之后会把她那份 cookie / 轮询秒挡在面板外面，改不了。 */
+   接 B 站之后会把她那份 cookie / 轮询秒挡在控制台外面，改不了。 */
 let 表单原值 = {};          // 打开弹层时的值：提交时只写回真改过的那几个键
 
 /* 哪些键**不在账号格子里手填**：哔哩哔哩的登录态（SESSDATA / bili_jct）就是 cookie，
@@ -4291,7 +4291,7 @@ function 关表单() { 收弹层('sheet'); }
 
 /* ---------------- 确认框 | 替掉原生 confirm ----------------
    confirm() 是浏览器画的：字号、配色、圆角、按钮全不听我们的，还正好挡在页面中间，
-   跟这一水儿 M3 的面板格格不入（用户 20:3x 指着截图说「浏览器原生对话框改了」）。
+   跟这一水儿 M3 的控制台格格不入（用户 20:3x 指着截图说「浏览器原生对话框改了」）。
    用法仍然是「等着人点」：const 是 = await 问('删掉这个号', '正文…', {确定:'删掉', 危险:true}) */
 let 问回话 = null;
 
@@ -4461,7 +4461,7 @@ async function 启动载荷(pid) {
    按用户要求跟 PiliPlus 那四种对齐。分工：**登录只产出 cookie**，
    写进哪个号是「写入这个号」那一步（服务端 /api/login 方式=apply）。
    现实（2026-11-23 实测）：扫码、cookie 通；密码、短信 B 站要极验（-105），
-   面板上就直接写明 —— 不让人对着输入框干等。
+   控制台上就直接写明 —— 不让人对着输入框干等。
    扫码只剩网页一条：TV 与国际版两个入口回退了（进度.md 第 19 条）。 */
 let 登录平台 = '', 登录方式 = '扫码';
 let 登录键 = '', 登录图 = '', 登录得 = null, 登录表 = null;
@@ -4832,7 +4832,7 @@ async function 抖音开扫() {
     停轮询();
     登录表 = setInterval(登录轮询一次, 2000);
   } catch (e) {
-    登录说('连不上面板服务 | ' + e, true);
+    登录说('连不上控制台服务 | ' + e, true);
   }
 }
 
@@ -4849,7 +4849,7 @@ async function 登录二维码() {
     if (状态) 状态.textContent = '手机 App 扫这张码「约 3 分钟有效」';
     登录表 = setInterval(登录轮询一次, 2000);
   } catch (e) {
-    登录说('连不上面板服务 | ' + e, true);
+    登录说('连不上控制台服务 | ' + e, true);
   }
 }
 
@@ -5037,7 +5037,7 @@ async function 登录写入() {
       收弹层('login'); 树签 = ''; 刷新();
     }
   } catch (e) {
-    登录说('连不上面板服务 | ' + e, true);
+    登录说('连不上控制台服务 | ' + e, true);
   }
 }
 
@@ -5310,18 +5310,18 @@ $('logtar').addEventListener('click', function () { 导出追踪(true); });
     const 浏 = 浏览器强调色();
     if (浏) {
       取.取色.收壁纸({ 种子: 浏, 种子浅: 浏, 种子深: 浏, 源: '浏览器强调色' });
-      if (window.__画面板) window.__画面板();
+      if (window.__画控制台) window.__画控制台();
       return;
     }
     fetch('/api/monet', { cache: 'no-store' }).then(function (r) { return r.json(); })
       .then(function (d) {
         取.取色.收壁纸(d || {});
-        if (window.__画面板) window.__画面板();
+        if (window.__画控制台) window.__画控制台();
       }).catch(function () { });
   }
 
   取.订阅('取色', function () {
-    if (window.__画面板) window.__画面板();
+    if (window.__画控制台) window.__画控制台();
   });
   拉取色();
   setInterval(拉取色, 60000);   // 换了壁纸，一分钟内跟上（服务端那只缓存 10 秒）
@@ -5334,7 +5334,7 @@ $('logtar').addEventListener('click', function () { 导出追踪(true); });
   const 层 = $('look');
   if (!层) return;
 
-  function 画面板() {
+  function 画控制台() {
     const 动 = 取.动效.取();
     选段($('look_motion'), 动);
 
@@ -5358,18 +5358,18 @@ $('logtar').addEventListener('click', function () { 导出追踪(true); });
     const 六 = $('look_hex');
     if (六 && document.activeElement !== 六) 六.value = 取.取色.手动 || '';
   }
-  window.__画面板 = 画面板;
+  window.__画控制台 = 画控制台;
 
   听段('look_motion', function (值) {
     取.动效.设档(值);
-    画面板();
+    画控制台();
     滑全部();
     提示(值 === '表现力' ? '动效已切到表现力档' : '动效已切回标准档');
   });
 
   $('look_monet').addEventListener('change', function (e) {
     取.取色.设开(!!e.target.selected);
-    画面板();
+    画控制台();
     提示('莫奈取色已' + (取.取色.开 ? '打开' : '关闭') + ' · ' + 取.取色.说明());
   });
 
@@ -5377,7 +5377,7 @@ $('logtar').addEventListener('click', function () { 导出追踪(true); });
     const 片 = e.target && e.target.closest ? e.target.closest('md-filter-chip[data-hex]') : null;
     if (!片) return;
     if (!取.取色.设种子(片.dataset.hex)) { 提示('这个颜色不对', true); return; }
-    画面板();
+    画控制台();
     提示('已换成「' + 片.getAttribute('label') + '」· ' + 取.取色.说明());
   });
 
@@ -5386,26 +5386,26 @@ $('logtar').addEventListener('click', function () { 导出追踪(true); });
     const 值 = (框 && 框.value || '').trim();
     if (!/^#?[0-9a-f]{6}$/i.test(值)) { 提示('写 6 位十六进制，比如 6750A4', true); return; }
     if (!取.取色.设种子(值)) { 提示('这个颜色不对', true); return; }
-    画面板();
+    画控制台();
     提示('已换成自定义色 · ' + 取.取色.说明());
   });
 
   $('look_reset').addEventListener('click', function () {
     取.取色.恢复默认();
-    画面板();
+    画控制台();
     提示('已恢复默认 · ' + 取.取色.说明());
   });
 
   $('look_close').addEventListener('click', function () { 收弹层('look'); });
 
-  $('look').addEventListener('click', function () { 画面板(); 滑全部(); });
+  $('look').addEventListener('click', function () { 画控制台(); 滑全部(); });
 
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape' && $('look') && $('look').open) 收弹层('look');
   });
 
-  取.订阅('动效档', function () { 画面板(); });
-  取.订阅('偏好', function () { 画面板(); });
+  取.订阅('动效档', function () { 画控制台(); });
+  取.订阅('偏好', function () { 画控制台(); });
 })();
 
 // ---------------- 外观 | 动效档位 / 莫奈取色 / 预设种子 / 自定义换色 ----------------
@@ -5414,7 +5414,7 @@ $('logtar').addEventListener('click', function () { 导出追踪(true); });
   if (!取) return;
   if (!$('look')) return;
 
-  function 画面板() {
+  function 画控制台() {
     选段($('look_motion'), 取.动效.取());
 
     const 沼 = $('look_monet');
@@ -5437,18 +5437,18 @@ $('logtar').addEventListener('click', function () { 导出追踪(true); });
     const 六 = $('look_hex');
     if (六 && document.activeElement !== 六) 六.value = 取.取色.手动 || '';
   }
-  window.__画面板 = 画面板;
+  window.__画控制台 = 画控制台;
 
   听段('look_motion', function (值) {
     取.动效.设档(值);
-    画面板();
+    画控制台();
     滑全部();
     提示(值 === '表现力' ? '动效已切到表现力档' : '动效已切回标准档');
   });
 
   $('look_monet').addEventListener('change', function (e) {
     取.取色.设开(!!e.target.selected);
-    画面板();
+    画控制台();
     提示('莫奈取色已' + (取.取色.开 ? '打开' : '关闭') + ' · ' + 取.取色.说明());
   });
 
@@ -5456,7 +5456,7 @@ $('logtar').addEventListener('click', function () { 导出追踪(true); });
     const 片 = e.target && e.target.closest ? e.target.closest('md-filter-chip[data-hex]') : null;
     if (!片) return;
     if (!取.取色.设种子(片.dataset.hex)) { 提示('这个颜色不对', true); return; }
-    画面板();
+    画控制台();
     提示('已换成「' + 片.getAttribute('label') + '」· ' + 取.取色.说明());
   });
 
@@ -5465,31 +5465,31 @@ $('logtar').addEventListener('click', function () { 导出追踪(true); });
     const 值 = (框 && 框.value || '').trim();
     if (!/^#?[0-9a-f]{6}$/i.test(值)) { 提示('写 6 位十六进制，比如 6750A4', true); return; }
     if (!取.取色.设种子(值)) { 提示('这个颜色不对', true); return; }
-    画面板();
+    画控制台();
     提示('已换成自定义色 · ' + 取.取色.说明());
   });
 
   $('look_reset').addEventListener('click', function () {
     取.取色.恢复默认();
-    画面板();
+    画控制台();
     提示('已恢复默认 · ' + 取.取色.说明());
   });
 
   $('look_open').addEventListener('click', function () {
-    画面板();
+    画控制台();
     开弹层('look');
     requestAnimationFrame(function () { 滑全部(); });
   });
   $('look_close').addEventListener('click', function () { 收弹层('look'); });
-  $('look').addEventListener('click', function () { 画面板(); 滑全部(); });
+  $('look').addEventListener('click', function () { 画控制台(); 滑全部(); });
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape' && $('look') && $('look').open) 收弹层('look');
   });
 
-  取.订阅('取色', 画面板);
-  取.订阅('动效档', 画面板);
-  取.订阅('偏好', 画面板);
-  画面板();
+  取.订阅('取色', 画控制台);
+  取.订阅('动效档', 画控制台);
+  取.订阅('偏好', 画控制台);
+  画控制台();
 })();
 
 /* 上次的日志展示选项：分段按钮摆回去（选段属性/属性值两边都写），再决定要不要自动滚。

@@ -25,7 +25,7 @@ import 私信
 def 拆cookie串(串):
     """`a=1; b=2`（或整条从浏览器里复制出来的一串）→ dict。
 
-    跟哔哩哔哩那份同名同用：面板的「粘 Cookie」那一格不关心平台，它只调这个名字。
+    跟哔哩哔哩那份同名同用：控制台的「粘 Cookie」那一格不关心平台，它只调这个名字。
     认不出来就回空 dict，由调用方说清「没有 sessionid」。
     """
     出 = {}
@@ -41,7 +41,7 @@ def _串(cookie):
     """cookie 统一折成 `a=1; b=2` 那一串。
 
     为什么要有这一步：`私信._请求` 的 `cookie` 参数直接塞进 `Cookie` 请求头，
-    它只吃字符串。而面板/账号信息.yaml 给进来的是 dict —— 2026-11-26
+    它只吃字符串。而控制台/账号信息.yaml 给进来的是 dict —— 2026-11-26
     `自己(dict)` 就是这么炸的（`expected string or bytes-like object, got 'dict'`）。
     外面 `验登录态` 先把 dict 折成串，所以只有它没出事，其余几个口全埋着这个坑。
     """
@@ -51,9 +51,9 @@ def _串(cookie):
 
 
 def 验登录态(cookie):
-    """面板「验一下」那一格要的形状：{登录, uin, 昵称, 错误}。
+    """控制台「验一下」那一格要的形状：{登录, uin, 昵称, 错误}。
 
-    cookie 既收 dict 也收整串：面板那条路给的是 dict，人从命令行试的时候多半是整串。
+    cookie 既收 dict 也收整串：控制台那条路给的是 dict，人从命令行试的时候多半是整串。
     """
     if not isinstance(cookie, dict):
         cookie = 拆cookie串(cookie)

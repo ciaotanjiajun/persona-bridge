@@ -28,6 +28,7 @@ class _AccountsPageState extends State<AccountsPage> {
   List<dynamic>? _links; // /api/links 连接清单（端口/投递/来源在这里）
   Map<String, dynamic>? _procs; // /api/procs（协议端状态 + 自启名单 —— 轮询类号看这个）
   String? _err;
+  int _sel = 0; // 宽屏 List-Detail 里选中的号
   Timer? _timer;
 
   @override
@@ -82,7 +83,117 @@ class _AccountsPageState extends State<AccountsPage> {
     // 连接清单：分组 [{平台, 账号: [...]}]，每个号自带 端口/投递/来源/目录
     final links = _links ?? const [];
     final linkedUins = <String>{};
+    // 扁平成一份号表（清单号 + 孤儿号），宽屏主从分栏用它当主列表
+    final rows = <({String platform, Map<String, dynamic> a, Map<String, dynamic>? live, bool orphan})>[];
+    for (final g in links.cast<Map>()) {
+      for (final raw in ((g['账号'] ?? []) as List).cast<Map>()) {
+        final a = raw.cast<String, dynamic>();
+        final u = (a['账号'] ?? a['uin'] ?? '').toString();
+        linkedUins.add(u);
+        rows.add((platform: (g['平台'] ?? a['平台'] ?? '').toString(), a: a, live: live[u], orphan: false));
+      }
+    }
+    for (final a in flat) {
+      final u = (a['账号'] ?? '').toString();
+      if (!linkedUins.contains(u)) {
+        rows.add((platform: (a['平台'] ?? '').toString(), a: a.cast<String, dynamic>(), live: live[u], orphan: true));
+      }
+    }
+    if (_sel >= rows.length) _sel = 0;
 
+    // 宽屏 List-Detail 主从分栏（MD3 Expanded 档）：左号列表右详情卡；
+    // 窄屏维持卡片流（一卡一号全展开）。
+    return LayoutBuilder(builder: (context, c) {
+      if (c.maxWidth >= 1000 && rows.isNotEmpty) {
+        return Column(children: [
+          _head(),
+          Expanded(
+            child: Row(children: [
+              SizedBox(width: 280, child: _masterList(rows)),
+              const SizedBox(width: 16),
+              Expanded(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: _detailCard(rows[_sel]),
+                ),
+              ),
+            ]),
+          ),
+        ]);
+      }
+      return _flow(rows, links, flat, linkedUins);
+    });
+  }
+
+  /// 页面头：标题 + 登录 / 清残留通道
+  Widget _head() => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+        child: Row(
+          children: [
+            const Expanded(
+              child: Text('平台账号',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w500)),
+            ),
+            FilledButton.icon(
+              onPressed: _addAccount,
+              icon: const Icon(Icons.login, size: 18),
+              label: const Text('登录'),
+            ),
+            const SizedBox(width: 8),
+            TextButton(onPressed: _cleanChannels, child: const Text('清残留通道')),
+          ],
+        ),
+      );
+
+  /// 宽屏左栏：号列表（一行一号，InkWell 自带悬停/Tab 焦点）
+  Widget _masterList(
+      List<({String platform, Map<String, dynamic> a, Map<String, dynamic>? live, bool orphan})> rows) {
+    final s = Theme.of(context).colorScheme;
+    return ListView.builder(
+      padding: const EdgeInsets.symmetric(vertical: 16),
+      itemCount: rows.length,
+      itemBuilder: (context, i) {
+        final r = rows[i];
+        final u = (r.a['账号'] ?? r.a['uin'] ?? '').toString();
+        final sel = i == _sel;
+        return InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: () => setState(() => _sel = i),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            decoration: BoxDecoration(
+              color: sel ? s.secondaryContainer : null,
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('${r.a['昵称'] ?? ''}'.isEmpty ? u : '${r.a['昵称']}',
+                  style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: sel ? FontWeight.w600 : FontWeight.w400,
+                      color: sel ? s.onSecondaryContainer : s.onSurface)),
+              Text('${r.platform} · $u',
+                  style: TextStyle(
+                      fontSize: 11,
+                      color: sel ? s.onSecondaryContainer : s.outline)),
+            ]),
+          ),
+        );
+      },
+    );
+  }
+
+  /// 宽屏右栏：选中号的详情（同一张账号卡）
+  Widget _detailCard(
+      ({String platform, Map<String, dynamic> a, Map<String, dynamic>? live, bool orphan}) r) {
+    return r.orphan ? _orphanCard(r.a) : _accountCard(r.platform, r.a, r.live);
+  }
+
+  /// 窄屏：卡片流（一卡一号，全展开）
+  Widget _flow(
+      List<({String platform, Map<String, dynamic> a, Map<String, dynamic>? live, bool orphan})> rows,
+      List<dynamic> links,
+      List<Map> flat,
+      Set<String> linkedUins) {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -102,33 +213,14 @@ class _AccountsPageState extends State<AccountsPage> {
           ],
         ),
         const SizedBox(height: 14),
-        if (links.isEmpty && flat.isEmpty)
+        if (rows.isEmpty)
           const EmptyState('连接这边还没有号')
-        else ...[
-          // 清单里的号（有端口/投递配置的正式号）
-          for (final g in links.cast<Map>()) ...[
+        else
+          for (final r in rows)
             Padding(
-              padding: const EdgeInsets.only(bottom: 8, top: 4),
-              child: Text('${g['平台'] ?? ''}',
-                  style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                      color: Theme.of(context).colorScheme.primary)),
+              padding: const EdgeInsets.only(bottom: 12),
+              child: _detailCard(r),
             ),
-            for (final raw in ((g['账号'] ?? []) as List).cast<Map>()) ...[
-              () {
-                final a = raw.cast<String, dynamic>();
-                final u = (a['账号'] ?? a['uin'] ?? '').toString();
-                linkedUins.add(u);
-                return _accountCard((g['平台'] ?? a['平台'] ?? '').toString(), a, live[u]);
-              }(),
-            ],
-          ],
-          // 孤儿号：跑着但清单里没登记
-          for (final a in flat)
-            if (!linkedUins.contains((a['账号'] ?? '').toString()))
-              _orphanCard(a.cast<String, dynamic>()),
-        ],
         const SizedBox(height: 8),
       ],
     );
@@ -391,33 +483,39 @@ class _AccountsPageState extends State<AccountsPage> {
     String platform = 'QQ';
     final ok = await showDialog<bool>(
       context: context,
-      builder: (c) => AlertDialog(
+      builder: (c) => Padding(
+        // 键盘弹出防遮挡：软键盘弹出时让弹层上浮，内容可滚
+        padding: EdgeInsets.only(bottom: MediaQuery.of(c).viewInsets.bottom),
+        child: AlertDialog(
         title: const Text('加一个号'),
         content: StatefulBuilder(
-          builder: (c, set) => Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: ctrl,
-                decoration: const InputDecoration(labelText: '号（纯数字，号本身就是 uin）'),
-              ),
-              const SizedBox(height: 12),
-              Seg<String>(
-                segments: const [
-                  ButtonSegment(value: 'QQ', label: Text('QQ')),
-                  ButtonSegment(value: '哔哩哔哩', label: Text('哔哩哔哩')),
-                  ButtonSegment(value: '抖音', label: Text('抖音')),
-                ],
-                selected: {platform},
-                onSelectionChanged: (s) => set(() => platform = s.first),
-              ),
-            ],
+          builder: (c, set) => SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: ctrl,
+                  decoration: const InputDecoration(labelText: '号（纯数字，号本身就是 uin）'),
+                ),
+                const SizedBox(height: 12),
+                Seg<String>(
+                  segments: const [
+                    ButtonSegment(value: 'QQ', label: Text('QQ')),
+                    ButtonSegment(value: '哔哩哔哩', label: Text('哔哩哔哩')),
+                    ButtonSegment(value: '抖音', label: Text('抖音')),
+                  ],
+                  selected: {platform},
+                  onSelectionChanged: (s) => set(() => platform = s.first),
+                ),
+              ],
+            ),
           ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('取消')),
           FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('创建')),
         ],
+        ),
       ),
     );
     if (ok != true || !mounted) return;

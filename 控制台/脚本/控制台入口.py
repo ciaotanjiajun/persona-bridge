@@ -35,20 +35,34 @@ import urllib.error
 import urllib.request
 import webbrowser
 
-Bot根 = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # …/Bot
+def _找Bot根():
+    """从本文件向上找「同时有 机器/ 和 连接/ 的那层」= Bot 根。
+
+    这文件挪过两次家（共享/ → 面板/控制台/ → 控制台/脚本/），每挪一次
+    写死的层数就断一次 —— 自己找才稳，不数层数。
+    """
+    d = os.path.dirname(os.path.abspath(__file__))
+    for _ in range(6):
+        if os.path.isdir(os.path.join(d, "机器")) and os.path.isdir(os.path.join(d, "连接")):
+            return d
+        d = os.path.dirname(d)
+    return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+Bot根 = _找Bot根()
 
 两端 = {
     "连接": {
         "单元": "persona-bridge-panel",
         "名字": "连接控制台",
-        "入口": os.path.join(Bot根, "连接", "面板", "服务.py"),
-        "配置": os.path.join(Bot根, "连接", "面板", "面板配置.yaml"),
+        "入口": os.path.join(Bot根, "连接", "控制台", "服务端", "服务.py"),
+        "配置": os.path.join(Bot根, "连接", "控制台", "控制台配置.yaml"),
         "默认端口": 8000,
     },
     "机器人": {
         "单元": "persona-machine-web",
         "名字": "机器人控制台",
-        "入口": os.path.join(Bot根, "机器", "控制台", "服务.py"),
+        "入口": os.path.join(Bot根, "机器", "控制台", "服务端", "服务.py"),
         "配置": os.path.join(Bot根, "机器", "控制台", "控制台配置.yaml"),
         "默认端口": 8100,
     },
