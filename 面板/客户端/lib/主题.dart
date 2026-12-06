@@ -7,8 +7,8 @@
 ///     菜单 12、snackbar 8、按钮=胶囊。圆角档位系数同款（rounded ×1）。
 /// 动：标准档 cubic-bezier(.2,0,0,1) 进 200 / 出 100（m3e-canvas MotionScheme.standard）；
 ///     表现力档给一点回弹。系统「减弱动效」由系统自己压。
-/// 字：Flutter 的 TextTheme 本身就是 MD3 字阶（display/headline/title/body/label），
-///     字重只用 400/500 两档（M3 规矩）。
+/// 字：全站只有五档 —— 11 辅助 / 13 正文 / 15 小标题·操作 / 18 页标题 / 24 大数字。
+///     任何 Text 只能取档，别再发明第六种字号。字重只用 400/500 两档（M3 规矩）。
 library;
 
 import 'package:flex_seed_scheme/flex_seed_scheme.dart';
@@ -107,7 +107,7 @@ ThemeData buildTheme({
         color: scheme.onSurface,
       ),
       contentTextStyle: TextStyle(
-        fontSize: 14,
+        fontSize: 13,
         fontWeight: FontWeight.w400,
         height: 1.5,
         color: scheme.onSurfaceVariant,
@@ -124,7 +124,7 @@ ThemeData buildTheme({
       behavior: SnackBarBehavior.floating,
       elevation: 6,
       backgroundColor: scheme.inverseSurface,
-      contentTextStyle: TextStyle(color: scheme.onInverseSurface, fontSize: 14),
+      contentTextStyle: TextStyle(color: scheme.onInverseSurface, fontSize: 13),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Shape.sm)),
     ),
     popupMenuTheme: PopupMenuThemeData(
@@ -146,7 +146,7 @@ ThemeData buildTheme({
         minimumSize: const Size(0, 40),
         padding: const EdgeInsets.symmetric(horizontal: 16),
         shape: const StadiumBorder(),
-        textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+        textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
@@ -156,7 +156,7 @@ ThemeData buildTheme({
         shape: const StadiumBorder(),
         side: BorderSide(color: scheme.outline),
         foregroundColor: scheme.primary,
-        textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+        textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
       ),
     ),
     textButtonTheme: TextButtonThemeData(
@@ -164,7 +164,7 @@ ThemeData buildTheme({
         minimumSize: const Size(0, 40),
         padding: const EdgeInsets.symmetric(horizontal: 12),
         foregroundColor: scheme.primary,
-        textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+        textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
       ),
     ),
     iconButtonTheme: IconButtonThemeData(
@@ -188,10 +188,10 @@ ThemeData buildTheme({
         borderRadius: BorderRadius.circular(Shape.lg),
         borderSide: BorderSide(color: scheme.primary, width: 1.5),
       ),
-      hintStyle: TextStyle(fontSize: 13.5, color: scheme.outline),
+      hintStyle: TextStyle(fontSize: 13, color: scheme.outline),
       labelStyle: TextStyle(
-          fontSize: 12, letterSpacing: 0.02, color: scheme.onSurfaceVariant),
-      floatingLabelStyle: TextStyle(fontSize: 12, color: scheme.primary),
+          fontSize: 11, letterSpacing: 0.02, color: scheme.onSurfaceVariant),
+      floatingLabelStyle: TextStyle(fontSize: 11, color: scheme.primary),
     ),
 
     // ---- 字阶：MD3 字阶（Flutter TextTheme 默认就是那条）----

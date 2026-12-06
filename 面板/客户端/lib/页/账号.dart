@@ -172,7 +172,7 @@ class _AccountsPageState extends State<AccountsPage> {
         actions.add(const SizedBox(width: 8));
         actions.add(Flexible(
           child: Text('未检测到该账号的 QQ 进程',
-              style: TextStyle(fontSize: 11.5, color: s.onSurfaceVariant)),
+              style: TextStyle(fontSize: 11, color: s.onSurfaceVariant)),
         ));
       } else {
         pill = StatusPill(!attached ? '未挂' : (running ? '在跑' : '已挂'),
@@ -250,7 +250,7 @@ class _AccountsPageState extends State<AccountsPage> {
                     const SizedBox(height: 2),
                     Text('平台 $platform · 端口 ${link['端口'] ?? '—'} · 投递 ${link['投递'] ?? 'off'}',
                         style: TextStyle(
-                            fontSize: 12,
+                            fontSize: 13,
                             color: s.onSurfaceVariant,
                             fontFeatures: const [FontFeature.tabularFigures()])),
                     if (dir.isNotEmpty) ...[
@@ -362,7 +362,7 @@ class _AccountsPageState extends State<AccountsPage> {
                     style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
                 const SizedBox(height: 2),
                 Text('平台 $platform · pid ${pid ?? '—'} · 这个号连接这边还没有登记',
-                    style: TextStyle(fontSize: 12, color: s.onSurfaceVariant)),
+                    style: TextStyle(fontSize: 13, color: s.onSurfaceVariant)),
               ],
             ),
           ),

@@ -105,7 +105,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       width: 250,
                       child: SwitchListTile(
                         contentPadding: EdgeInsets.zero,
-                        title: Text(k, style: const TextStyle(fontSize: 13.5)),
+                        title: Text(k, style: const TextStyle(fontSize: 15)),
                         value: _form[k] == true || _form[k] == '是',
                         onChanged: (v) => setState(() {
                           _form[k] = v;
@@ -137,7 +137,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Text('改地址或端口要重启面板才生效 | systemctl --user restart persona-bridge-panel',
-                  style: TextStyle(fontSize: 12, color: s.onSurfaceVariant)),
+                  style: TextStyle(fontSize: 13, color: s.onSurfaceVariant)),
             ),
           ],
         ),
