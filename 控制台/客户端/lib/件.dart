@@ -29,6 +29,8 @@ class BigNumberCard extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(label,
+              maxLines: 1,
+              overflow: TextOverflow.visible,
               style: TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.w500,
@@ -248,7 +250,7 @@ class EmptyState extends StatelessWidget {
   }
 }
 
-/// 卡片：圆角 20、surfaceContainerLow、一圈淡描边 —— 全站唯一的箱子。
+/// 卡片：圆角 20、surfaceContainer、一圈淡描边 —— 全站唯一的箱子。
 class CardBox extends StatelessWidget {
   const CardBox({super.key, required this.title, this.actions, required this.children, this.foot});
 
@@ -264,7 +266,7 @@ class CardBox extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
       decoration: BoxDecoration(
-        color: s.surfaceContainerLow,
+        color: s.surfaceContainer,
         borderRadius: BorderRadius.circular(Shape.xl),
         border: Border.all(color: s.outlineVariant.withValues(alpha: 0.4)),
       ),
