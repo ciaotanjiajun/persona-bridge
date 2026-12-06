@@ -83,7 +83,7 @@ class _SettingsPageState extends State<SettingsPage> {
           children: [
             const Expanded(
               child:
-                  Text('面板参数', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w500)),
+                  Text('连接参数', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w500)),
             ),
             FilledButton(
               onPressed: _dirty ? _save : null,
