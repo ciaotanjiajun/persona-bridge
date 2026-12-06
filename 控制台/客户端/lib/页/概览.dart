@@ -83,6 +83,7 @@ class _OverviewPageState extends State<OverviewPage> {
     final qq = ((d['QQ'] as List?) ?? const []).cast<Map>();
 
     return ListView(
+      shrinkWrap: true,
       padding: const EdgeInsets.all(16),
       children: [
         Row(
@@ -144,7 +145,7 @@ class _OverviewPageState extends State<OverviewPage> {
             if (accts.isEmpty)
               const EmptyState('还没有配过号')
             else
-              for (final a in accts) _account(a.cast<String, dynamic>()),
+              for (final a in accts) _account(a),
           ],
         ),
         const SizedBox(height: 16),
@@ -154,7 +155,7 @@ class _OverviewPageState extends State<OverviewPage> {
             if (qq.isEmpty)
               const EmptyState('QQ 没在跑')
             else
-              for (final q in qq) _qqProc(q.cast<String, dynamic>()),
+              for (final q in qq) _qqProc(q),
           ],
         ),
         const SizedBox(height: 16),
@@ -221,7 +222,7 @@ class _OverviewPageState extends State<OverviewPage> {
     );
   }
 
-  Widget _account(Map<String, dynamic> b) {
+  Widget _account(Map<dynamic, dynamic> b) {
     final online = b['在线'] == true;
     final healthy = b['健康'];
     return Padding(
@@ -264,7 +265,7 @@ class _OverviewPageState extends State<OverviewPage> {
     );
   }
 
-  Widget _qqProc(Map<String, dynamic> b) {
+  Widget _qqProc(Map<dynamic, dynamic> b) {
     final injected = b['已注入'] == true;
     final running = b['载荷在跑'] == true;
     return Padding(
