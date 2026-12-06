@@ -169,9 +169,21 @@ class _PanelAppState extends State<PanelApp> {
         motion: look.motion,
       ),
       themeMode: dark ? ThemeMode.dark : ThemeMode.system,
+      // Web/桌面鼠标滚动要有显式 Scrollbar；触屏滚动物理自适应
+      scrollBehavior: const _ConsoleScrollBehavior(),
       home: Shell(look: look),
     );
   }
+}
+
+class _ConsoleScrollBehavior extends ScrollBehavior {
+  const _ConsoleScrollBehavior();
+  @override
+  Widget buildScrollbar(BuildContext context, Widget child, ScrollableDetails details) =>
+      Scrollbar(controller: details.controller, child: child);
+  @override
+  Widget buildOverscrollIndicator(BuildContext context, Widget child, ScrollableDetails details) =>
+      child;
 }
 
 class _Page {
@@ -206,12 +218,40 @@ class _ShellState extends State<Shell> {
   @override
   Widget build(BuildContext context) {
     final s = Theme.of(context).colorScheme;
-    final narrow = MediaQuery.sizeOf(context).width < 900;
+    // MD3 Window Size Classes（自适应导航，与机器控制台同一套）：
+    //   Compact(<600) 手机 → 底部 NavigationBar；Medium(600–840) 平板 → NavigationRail；
+    //   Expanded(>840) 桌面/Web 宽屏 → 常驻 NavigationDrawer。
+    final w = MediaQuery.sizeOf(context).width;
+    final bool compact = w < 600;
+    final bool medium = w < 840;
     final page = _pages[_i];
     return Scaffold(
+      // Compact 用底部导航（单手拇指热区）：前 5 个常用的进底栏，
+      // 其余的收进「更多」弹层。
+      bottomNavigationBar: compact
+          ? NavigationBar(
+              selectedIndex: _i < 5 ? _i : 5,
+              onDestinationSelected: (v) {
+                if (v == 5) {
+                  _more(context);
+                } else {
+                  setState(() => _i = v);
+                }
+              },
+              destinations: [
+                for (final p in _pages.take(5))
+                  NavigationDestination(icon: Icon(p.icon), label: p.name),
+                const NavigationDestination(
+                  icon: Icon(Icons.more_horiz_outlined),
+                  label: '更多',
+                  selectedIcon: Icon(Icons.more_horiz),
+                ),
+              ],
+            )
+          : null,
       body: Row(
         children: [
-          if (!narrow)
+          if (!medium)
             NavigationDrawer(
               selectedIndex: _i,
               onDestinationSelected: (v) => setState(() => _i = v),
@@ -253,7 +293,7 @@ class _ShellState extends State<Shell> {
                 ),
               ],
             )
-          else
+          else if (medium)
             NavigationRail(
               selectedIndex: _i,
               onDestinationSelected: (v) => setState(() => _i = v),
@@ -302,6 +342,30 @@ class _ShellState extends State<Shell> {
       builder: (context) => LookDialog(look: widget.look),
     );
     setState(() {});
+  }
+
+  /// Compact 底栏「更多」：把第 6 页起的入口列出来
+  Future<void> _more(BuildContext context) async {
+    final s = Theme.of(context).colorScheme;
+    final pick = await showModalBottomSheet<int>(
+      context: context,
+      builder: (c) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 8),
+            for (int i = 5; i < _pages.length; i++)
+              ListTile(
+                leading: Icon(_pages[i].icon, color: s.onSurfaceVariant),
+                title: Text(_pages[i].name),
+                onTap: () => Navigator.pop(c, i),
+              ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (pick != null) setState(() => _i = pick);
   }
 }
 
