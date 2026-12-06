@@ -1900,7 +1900,7 @@ def 等载荷(钩子对象, 间隔=3, 提醒=60):
                 # 可能挑中了一个正要退出的旧进程，下一轮重挑
                 钩子对象.pid = None
         else:
-            原因 = "找不到挂着载荷的 QQ 主进程"
+            原因 = "找不到挂着载荷的 QQ 主进程（找过 %s）" % (钩子对象.运行时目录 or "?")
         if time.time() >= 下次提醒:
             下次提醒 = time.time() + 提醒
             日志控制.打("常规", "等 QQ「%s」已等 %d 秒" % (原因, int(time.time() - 开始)))
@@ -1947,8 +1947,20 @@ def main():
                                                   账号值["端口"])
         if 账号值.get("token"):
             net["onebot_token"] = 账号值["token"]
-        if 账号值.get("运行时"):
-            os.environ["QQHOOK_RUNTIME_DIR"] = 账号值["运行时"]
+        运 = str(账号值.get("运行时") or "").strip()
+        if not 运 and 真标签.isdigit():
+            # 运行时 一格是注入侧回写的，账号文件被重建过就会丢（2026-12-06 丢过一次：
+            # 载荷明明活着，协议端退到基目录去找 socket，永远「找不到挂着载荷的 QQ 主进程」）。
+            # 运行时目录名就是 qqprobe-<uin>，按号名精确找回来；里面没有
+            # mojo socket 就照旧等，不猜别的目录。
+            候 = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp",
+                              "qqprobe-%s" % 真标签)
+            if glob.glob(os.path.join(候, "mojo.*.control.sock")):
+                运 = 候
+                日志控制.打("常规", "账号信息.yaml 的 运行时 是空的（重建文件会丢这格）"
+                                  "—— 按号名找回来：%s" % 运)
+        if 运:
+            os.environ["QQHOOK_RUNTIME_DIR"] = 运
         if str(账号值.get("投递") or "").strip().lower() in ("off", "none", "-"):
             投递关 = True
             日志控制.打("常规", "账号 %s 的事件不投递「off」" % args.账号)
