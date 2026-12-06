@@ -25,7 +25,7 @@ class _LogsPageState extends State<LogsPage> {
   List<String> _plats = const ['全部', 'QQ', '哔哩哔哩', '抖音'];
   bool _platOn = true;
   List<String> _rows = [];
-  List<String> _sources = ['协议端', '面板'];
+  List<String> _sources = ['协议端']; // 等服务端「源们」回来就换全表
   Timer? _timer;
   final _scroll = ScrollController();
 
@@ -51,7 +51,12 @@ class _LogsPageState extends State<LogsPage> {
     setState(() {
       _rows = ((d['行'] as List?) ?? const []).map((e) => e.toString()).toList();
       final s = ((d['源们'] as List?) ?? const []).map((e) => e.toString()).toList();
-      if (s.isNotEmpty) _sources = s.where((n) => n == '协议端' || n == '面板').toList();
+      if (s.isNotEmpty) {
+        // 服务端给什么源就切什么（聊天记录/收发包/钩子/控制台/协议端…）。
+        // 以前这里只认「协议端/面板」，where 一过滤「来源」就只剩一项可切。
+        _sources = s;
+        if (!_sources.contains(_src)) _src = _sources.first;
+      }
       final ps = ((d['平台们'] as List?) ?? const []).map((e) => e.toString()).toList();
       if (ps.isNotEmpty) _plats = ps;
       _platOn = d['平台可切'] != false;
