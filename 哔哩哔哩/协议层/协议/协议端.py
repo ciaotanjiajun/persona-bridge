@@ -92,8 +92,14 @@ class 协议端(OneBot端, 轮询骨架):
     _轮询失败类 = (私信.失败,)
 
     def _轮询准备(self):
-        if not self.cookie:
-            self.重新拼cookie()
+        """每轮扫之前：账号信息.yaml 变了就重读 cookie。
+
+        以前只在 cookie 为空时才重拼 —— 于是「cookie 填进去了，但进程比文件旧」
+        就永远不生效，只能重启协议端（2026-12-06 两个平台同时栽在这儿：登录态
+        明明落了盘，协议端还喊 sessionid/SESSDATA 是空的）。改看文件改没改：
+        mtime 变了就重新载 配置.cookie 并重拼。一次 stat 而已，轮询本来就是秒级。
+        """
+        self._配置若变则读()
 
     def _过期话(self, e):
         return ("cookie 过期了（-101）：把 账号信息.yaml 里的 SESSDATA 换一份。"

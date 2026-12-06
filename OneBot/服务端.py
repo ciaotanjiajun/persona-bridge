@@ -602,3 +602,43 @@ class OneBot端:
     def 处理动作(self, action, params):
         """子类必须实现：把 OneBot 的 action 翻译成这个平台的动作。"""
         raise NotImplementedError("这个连接没实现动作 %s" % action)
+
+    # ------------------------------------------------------------ 配置热更新
+    def _配置若变则读(self):
+        """`账号信息.yaml` 变了就把 cookie 这类配置重读一遍。
+
+        为什么要有（2026-12-06）：协议端启动时读一次 配置，之后再不重读 ——
+        登录态补进 yaml 之后进程还拿着旧的空 cookie 天天喊「sessionid/SESSDATA 是空的」，
+        人看着登录态明明写进去了，查半天才发现要重启才生效。改文件不重启就生效，
+        这才算落了盘就算数。
+
+        只重读一格（cookie），别的键不跟着变：端口、投递地址这类是要稳定的服务参数，
+        半路换了会跟已起的 HTTP 服务对不上。mtime 没变就直接返回，一次 stat 的事。
+        """
+        路 = os.path.join(getattr(self, "账号目录", ""), "账号信息.yaml")
+        try:
+            时 = os.path.getmtime(路)
+        except OSError:
+            return                                   # 文件不在，按原来那份跑
+        if 时 == getattr(self, "_配置时刻", None):
+            return
+        self._配置时刻 = 时
+        值 = None
+        try:
+            import yaml
+            with open(路, encoding="utf-8") as f:
+                值 = yaml.safe_load(f) or {}
+        except Exception as e:                      # noqa: BLE001
+            日志控制.打("警告", "账号信息.yaml 读不动（%s: %s）—— 还按原来那份 cookie 跑"
+                       % (type(e).__name__, e))
+            return
+        新cookie = (值 or {}).get("cookie")
+        旧 = (getattr(self, "配置", {}) or {}).get("cookie")
+        if 新cookie is not None and 新cookie != 旧:
+            self.配置["cookie"] = 新cookie
+            try:
+                self.重新拼cookie()
+            except Exception as e:                  # noqa: BLE001
+                日志控制.打("警告", "cookie 重拼失败：%s: %s" % (type(e).__name__, e))
+                return
+            日志控制.打("常规", "账号信息.yaml 的登录态变了，已重读 cookie（不用重启）")
