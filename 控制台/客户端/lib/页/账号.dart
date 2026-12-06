@@ -101,10 +101,10 @@ class _AccountsPageState extends State<AccountsPage> {
     }
     if (_sel >= rows.length) _sel = 0;
 
-    // 宽屏 List-Detail 主从分栏（MD3 Expanded 档）：左号列表右详情卡；
-    // 窄屏维持卡片流（一卡一号全展开）。
+    // 宽屏 List-Detail 主从分栏（MD3 Expanded 档 840）：左号列表右详情卡；
+    // 窄屏维持卡片流（一卡一号全展开）。断点跟插件扩展页一致。
     return LayoutBuilder(builder: (context, c) {
-      if (c.maxWidth >= 1000 && rows.isNotEmpty) {
+      if (c.maxWidth >= 840 && rows.isNotEmpty) {
         return Column(children: [
           _head(),
           Expanded(
@@ -150,7 +150,8 @@ class _AccountsPageState extends State<AccountsPage> {
       List<({String platform, Map<String, dynamic> a, Map<String, dynamic>? live, bool orphan})> rows) {
     final s = Theme.of(context).colorScheme;
     return ListView.builder(
-      padding: const EdgeInsets.symmetric(vertical: 16),
+      // 顶跟右栏详情同起（12）：一个 16 一个 12 会错开一截，看着像没对齐
+      padding: const EdgeInsets.symmetric(vertical: 12),
       itemCount: rows.length,
       itemBuilder: (context, i) {
         final r = rows[i];
@@ -261,11 +262,8 @@ class _AccountsPageState extends State<AccountsPage> {
           icon: const Icon(Icons.play_arrow, size: 18),
           label: const Text('启动载荷'),
         ));
-        actions.add(const SizedBox(width: 8));
-        actions.add(Flexible(
-          child: Text('未检测到该账号的 QQ 进程',
-              style: TextStyle(fontSize: 11, color: s.onSurfaceVariant)),
-        ));
+        actions.add(Text('未检测到该账号的 QQ 进程',
+            style: TextStyle(fontSize: 11, color: s.onSurfaceVariant)));
       } else {
         pill = StatusPill(!attached ? '未挂' : (running ? '在跑' : '已挂'),
             level: !attached ? '' : (running ? 'on' : 'warn'));
@@ -299,7 +297,6 @@ class _AccountsPageState extends State<AccountsPage> {
             label: const Text('注入'),
           ));
         }
-        actions.add(const SizedBox(width: 6));
         actions.add(_autoInjectChip(live));
       }
     } else {
@@ -329,6 +326,8 @@ class _AccountsPageState extends State<AccountsPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // 头一行只放：头像 + 名号 + 状态药丸。按钮别挤这一行 ——
+          // 窗口一窄药丸/按钮就把名字压歪，整行看着就是「错位」。
           Row(
             children: [
               CircleAvatar(radius: 20, child: Text(_firstChar(nickname.isEmpty ? u : nickname))),
@@ -354,9 +353,16 @@ class _AccountsPageState extends State<AccountsPage> {
                 ),
               ),
               pill,
-              const SizedBox(width: 8),
+            ],
+          ),
+          const SizedBox(height: 10),
+          // 动作单独一行：窄了换行也不动头部
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
               ...actions,
-              const SizedBox(width: 4),
               IconButton(
                 tooltip: '这个号的参数（端口 / 投递 / 令牌）',
                 onPressed: () => _accountParams(platform, u),
@@ -442,37 +448,44 @@ class _AccountsPageState extends State<AccountsPage> {
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: s.outlineVariant.withValues(alpha: 0.35)),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          CircleAvatar(radius: 20, child: Text(_firstChar(nickname.isEmpty ? u : nickname))),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(_nameUin(nickname, u),
-                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
-                const SizedBox(height: 2),
-                Text('平台 $platform · pid ${pid ?? '—'} · 这个号连接这边还没有登记',
-                    style: TextStyle(fontSize: 13, color: s.onSurfaceVariant)),
-              ],
+          Row(
+            children: [
+              CircleAvatar(radius: 20, child: Text(_firstChar(nickname.isEmpty ? u : nickname))),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(_nameUin(nickname, u),
+                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+                    const SizedBox(height: 2),
+                    Text('平台 $platform · pid ${pid ?? '—'} · 这个号连接这边还没有登记',
+                        style: TextStyle(fontSize: 13, color: s.onSurfaceVariant)),
+                  ],
+                ),
+              ),
+              StatusPill('未登记', level: 'warn'),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            FilledButton.icon(
+              onPressed: pid == null
+                  ? null
+                  : () async {
+                      final r1 = await PanelApi.registerAccount(platform, u);
+                      out.value = '登记 $u：${r1['输出'] ?? r1['message'] ?? ''}';
+                      final r2 = await PanelApi.inject('$pid', u, platform);
+                      out.value = '注入 $u：${r2['输出'] ?? r2['message'] ?? ''}';
+                      _pull();
+                    },
+              icon: const Icon(Icons.arrow_downward, size: 18),
+              label: const Text('登记并注入'),
             ),
-          ),
-          StatusPill('未登记', level: 'warn'),
-          const SizedBox(width: 8),
-          FilledButton.icon(
-            onPressed: pid == null
-                ? null
-                : () async {
-                    final r1 = await PanelApi.registerAccount(platform, u);
-                    out.value = '登记 $u：${r1['输出'] ?? r1['message'] ?? ''}';
-                    final r2 = await PanelApi.inject('$pid', u, platform);
-                    out.value = '注入 $u：${r2['输出'] ?? r2['message'] ?? ''}';
-                    _pull();
-                  },
-            icon: const Icon(Icons.arrow_downward, size: 18),
-            label: const Text('登记并注入'),
-          ),
+          ]),
         ],
       ),
     );

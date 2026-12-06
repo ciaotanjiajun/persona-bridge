@@ -68,7 +68,7 @@ class _OverviewPageState extends State<OverviewPage> {
     if (host['内存总量'] != null) {
       final total = (host['内存总量'] as num).toDouble();
       final free = ((host['内存可用'] ?? 0) as num).toDouble();
-      tiles.add({'label': '内存', 'value': '${_size(total - free)} / ${_size(total)}'});
+      tiles.add({'label': '内存', 'value': '${fmtSize(total - free)} / ${fmtSize(total)}'});
     }
     final load = (host['负载'] as List?) ?? [];
     if (load.isNotEmpty) {
@@ -211,7 +211,7 @@ class _OverviewPageState extends State<OverviewPage> {
           KvGrid(pairs: [
             ['状态', _stateText((b['状态'] ?? '').toString())],
             ['时长', _dur(((b['已活'] ?? 0) as num).toDouble())],
-            ['内存', _size(((b['内存'] ?? 0) as num).toDouble())],
+            ['内存', fmtSize((b['内存'] ?? 0) as num)],
             ['进程', '${b['pid'] ?? '无'}'],
             ['重启', (b['重启'] ?? 0) == 0 ? '没重启过' : '${b['重启']} 次'],
             ['单元', unit.contains('@') ? '按号' : '常驻', unit],
@@ -255,7 +255,7 @@ class _OverviewPageState extends State<OverviewPage> {
             ['级别', '${b['日志级别'] ?? '—'}'],
             ['收包', '${(b['计数'] is Map ? b['计数']['收包'] : 0) ?? 0}'],
             ['发包', '${(b['计数'] is Map ? b['计数']['发包'] : 0) ?? 0}'],
-            ['收流', _size(((b['计数'] is Map ? (b['计数']['收到字节'] ?? 0) : 0) as num).toDouble())],
+            ['收流', fmtSize(b['计数'] is Map ? (b['计数']['收到字节'] ?? 0) : 0)],
             ['时长', _dur(((b['已活'] ?? 0) as num).toDouble())],
             ['上收', b['距上次收包'] == null ? '—' : '${_dur((b['距上次收包'] as num).toDouble())}前'],
           ]),
@@ -287,7 +287,7 @@ class _OverviewPageState extends State<OverviewPage> {
           KvGrid(pairs: [
             ['进程', '${b['pid'] ?? ''}'],
             ['时长', _dur(((b['已活'] ?? 0) as num).toDouble())],
-            ['内存', _size(((b['内存'] ?? 0) as num).toDouble())],
+            ['内存', fmtSize((b['内存'] ?? 0) as num)],
             ['配置', _pathText(b['配置根']), '${b['配置根'] ?? ''}'],
           ]),
         ],
@@ -316,7 +316,7 @@ class _OverviewPageState extends State<OverviewPage> {
                 ],
               ),
               KvGrid(pairs: [
-                ['占盘', _size(((x['大小'] ?? 0) as num).toDouble())],
+                ['占盘', fmtSize((x['大小'] ?? 0) as num)],
                 ['份数', x['文件数'] == null || x['文件数'] == 0 ? '—' : '${x['文件数']} 个'],
                 ['备注', '${x['备注'] ?? ''}'],
               ]),
@@ -328,7 +328,7 @@ class _OverviewPageState extends State<OverviewPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('合计 ${_size(((d['合计'] ?? 0) as num).toDouble())}',
+            Text('合计 ${fmtSize((d['合计'] ?? 0) as num)}',
                 style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
             KvGrid(pairs: [
               ['时间', '${d['时间'] ?? ''}'],
@@ -357,13 +357,6 @@ String _stateText(String code) => const {
           'reloading': '重载',
         }[code] ??
         (code.isEmpty ? '未知' : code);
-
-String _size(double bytes) {
-  if (bytes < 1024) return '${bytes.toInt()} B';
-  if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
-  if (bytes < 1024 * 1024 * 1024) return '${(bytes / 1048576).toStringAsFixed(1)} MB';
-  return '${(bytes / 1073741824).toStringAsFixed(2)} GB';
-}
 
 String _dur(double secs) {
   if (secs < 60) return '${secs.toInt()} 秒';

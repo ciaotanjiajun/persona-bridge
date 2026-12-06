@@ -324,7 +324,14 @@ class _ShellState extends State<Shell> {
                     switchInCurve: motionCurve(widget.look.motion),
                     child: KeyedSubtree(
                       key: ValueKey(_i),
-                      child: page.build(widget.look),
+                      // 宽屏最大宽度约束（MD3 自适应）：跟机器控制台(:8100)同一套 ——
+                      // 正文居中不无限拉宽，两侧留白；窄窗口照常铺满。
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 960),
+                          child: page.build(widget.look),
+                        ),
+                      ),
                     ),
                   ),
                 ),

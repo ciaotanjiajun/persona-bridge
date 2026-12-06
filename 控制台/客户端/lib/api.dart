@@ -98,8 +98,13 @@ class PanelApi {
     int lines = 300,
     String uin = '',
     String plat = '全部',
-  }) =>
-      get('/api/logs', {'源': src, '行数': '$lines', 'uin': uin, '平台': plat});
+  }) {
+    // uin 空＝全部号：**不带这个参数**。服务端见「uin」在不在分两种源表 ——
+    // 空串也带着它，源表就被收窄成逐号那几路，「来源」筛选只剩一项可切。
+    final q = {'源': src, '行数': '$lines', '平台': plat};
+    if (uin.isNotEmpty) q['uin'] = uin;
+    return get('/api/logs', q);
+  }
 
   static Future<Map<String, dynamic>> logLevel() => get('/api/logs/level');
 
