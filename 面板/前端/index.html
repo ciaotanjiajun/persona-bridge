@@ -1041,7 +1041,7 @@ md-outlined-select.selbox {
 /* ---------- 参数页 ----------
    账号参数那张卡是唯一「内部滚」的地方：字段多到一百多个，
    但表单区自己有界、保存按钮永远在，翻再远也不用往回找。 */
-/* 以前卡片是 flex 抢高度：下面那张「面板参数 + 自动维护」一高，上面那张表单就被挤成一条缝。
+/* 以前卡片是 flex 抢高度：下面那张「连接参数 + 自动维护」一高，上面那张表单就被挤成一条缝。
    现在跟别的页一样 —— 卡片按内容长，整页一个滚动条。 */
 /* 参数页同上 */
 #pform { margin-top: 12px; }
@@ -1597,7 +1597,7 @@ button .i { font-size: 17px; line-height: 1; }
 /* ---------- 输入框 | 全站一套 ----------
    以前这里有五套：参数页 40 高 / 12 圆角 / surface-container-low 底，
    调试台 40 / 12 / container，弹层 56 / 16 / container-highest + outline 描边，
-   「面板参数」那张卡又是 56 / 16 / 浮动小标签。同一页并排都能看出是两种控件。
+   「连接参数」那张卡又是 56 / 16 / 浮动小标签。同一页并排都能看出是两种控件。
    现在只有一条：高 = 控件高（跟按钮同高）、圆角 = 字段档 16、container 底、
    outline-variant 描边、聚焦就是 primary 描边 + 1 圈内描边（不用外发光圈——
    发光圈是另一套语言，别的控件都不发光）。
@@ -2251,7 +2251,7 @@ md-outlined-segmented-button-set { flex-wrap: wrap; row-gap: var(--相连-缝); 
       <md-item type="button" data-to="page-log" data-名="运行日志"><md-icon slot="start">description</md-icon><div slot="headline">运行日志</div></md-item>
       <md-item type="button" data-to="page-ev" data-名="事件流水"><md-icon slot="start">bolt</md-icon><div slot="headline">事件流水</div></md-item>
       <md-item type="button" data-to="page-out" data-名="操作输出"><md-icon slot="start">terminal</md-icon><div slot="headline">操作输出</div></md-item>
-      <md-item type="button" data-to="page-cfg" data-名="面板参数"><md-icon slot="start">settings</md-icon><div slot="headline">面板参数</div></md-item>
+      <md-item type="button" data-to="page-cfg" data-名="连接参数"><md-icon slot="start">settings</md-icon><div slot="headline">连接参数</div></md-item>
     </md-list>
   </nav>
 </aside>
@@ -2451,18 +2451,18 @@ md-outlined-segmented-button-set { flex-wrap: wrap; row-gap: var(--相连-缝); 
   </div><!-- /page-out -->
 
   <!-- 设置：只有「面板自己」这一张卡。
-       以前这页是「账号参数 + 面板参数」两卡 —— 账号参数那些是**机器人**的
+       以前这页是「账号参数 + 连接参数」两卡 —— 账号参数那些是**机器人**的
        （人设、模型、行为规则、开关），已经搬到机器人控制台（Bot/机器/控制台/，:8100）。
        协议端不该知道她有几条记忆、用哪个模型，所以这页只剩面板自己的地址和端口。 -->
   <div class="tabpage" id="page-cfg">
   <section class="card">
     <header>
-      <h2>面板参数</h2>
+      <h2>连接参数</h2>
       <div class="spacer"></div>
     </header>
     <form id="cfgform"></form>
     <div class="hint" style="margin-top:12px">
-      改地址或端口要重启面板才生效 | <code>systemctl --user restart persona-bridge-panel</code>
+      改地址或端口要重启控制台才生效 | <code>systemctl --user restart persona-bridge-panel</code>
     </div>
   </section>
   </div><!-- /page-cfg -->
@@ -3049,7 +3049,7 @@ function 大小(字节) {
 // 服务的中文名：systemd 单元名不翻，但摆在标题上的得是中文。
 // 以前这表还写着 qqbot-protocol/qqbot-bot/qqbot-panel —— 那是改名前的单元，
 // 现在服务端 概览() 回的是 persona-bridge-*，查表永远命不中，标题直铺单元名。
-const 服务名 = {'persona-bridge-qq': 'QQ 桥', 'persona-bridge-panel': '连接面板'};
+const 服务名 = {'persona-bridge-qq': 'QQ 桥', 'persona-bridge-panel': '连接控制台'};
 const 服务图标 = {'persona-bridge-qq': 'Q', 'persona-bridge-panel': '面'};
 
 function 状态文(码) {
@@ -3934,7 +3934,7 @@ function 设间隔(秒) {
   if (间隔 > 0) 定时 = setInterval(刷新, 间隔 * 1000);
 }
 
-/* ---------------- 面板参数表单 ---------------- */
+/* ---------------- 连接参数表单 ---------------- */
 function 建表单(配置) {
   if (表单已建 || !配置) return;
   const f = $('cfgform');

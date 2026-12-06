@@ -200,7 +200,7 @@ final _pages = [
   _Page('运行日志', Icons.description_outlined, (look) => LogsPage()),
   _Page('事件流水', Icons.bolt_outlined, (look) => EventsPage()),
   _Page('操作输出', Icons.terminal_outlined, (look) => OutputPage()),
-  _Page('面板参数', Icons.settings_outlined, (look) => SettingsPage()),
+  _Page('连接参数', Icons.settings_outlined, (look) => SettingsPage()),
 ];
 
 class Shell extends StatefulWidget {
