@@ -199,12 +199,13 @@ class _OverviewPageState extends State<OverviewPage> {
                 child: Icon(Icons.dns_outlined, size: 17, color: s.onPrimaryContainer),
               ),
               const SizedBox(width: 10),
-              Expanded(
+              Flexible(
                 child: Text(_serviceName(unit),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
               ),
+              const SizedBox(width: 8),
               StatusPill(up ? '在跑' : '停了', level: up ? 'on' : 'err'),
             ],
           ),
@@ -233,13 +234,12 @@ class _OverviewPageState extends State<OverviewPage> {
             children: [
               CircleAvatar(radius: 16, child: Text(_firstChar(b['昵称'] ?? b['uin']))),
               const SizedBox(width: 10),
-              Flexible(
+              Expanded(
                 child: Text(_nameUin(b['昵称'], b['uin']),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
               ),
-              const SizedBox(width: 8),
               StatusPill(online ? '在线' : (b['在线'] == false ? '离线' : '在线未知'),
                   level: online ? 'on' : (b['在线'] == false ? 'err' : '')),
               const SizedBox(width: 6),
