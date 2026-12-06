@@ -68,22 +68,14 @@ class _OverviewPageState extends State<OverviewPage> {
     if (host['内存总量'] != null) {
       final total = (host['内存总量'] as num).toDouble();
       final free = ((host['内存可用'] ?? 0) as num).toDouble();
-      tiles.add({'label': '内存', 'value': _size(total - free), 'sub': '共 ${_size(total)}'});
+      tiles.add({'label': '内存', 'value': '${_size(total - free)} / ${_size(total)}'});
     }
     final load = (host['负载'] as List?) ?? [];
     if (load.isNotEmpty) {
-      tiles.add({
-        'label': '负载',
-        'value': '${load[0]}',
-        'sub': load.length > 1 ? '5/15 分 ${load.skip(1).join(' / ')}' : '',
-      });
+      tiles.add({'label': '负载', 'value': load.join(' / ')});
     }
     if (host['开机'] != null) {
-      tiles.add({
-        'label': '开机',
-        'value': _dur((host['开机'] as num).toDouble()),
-        'sub': '',
-      });
+      tiles.add({'label': '开机', 'value': _dur((host['开机'] as num).toDouble())});
     }
 
     final services = ((d['服务'] as Map?) ?? {}).cast<String, dynamic>();
@@ -101,30 +93,28 @@ class _OverviewPageState extends State<OverviewPage> {
             ),
             Text((d['时间'] ?? '').toString(),
                 style: TextStyle(
-                    fontSize: 12,
+                    fontSize: 13,
                     color: Theme.of(context).colorScheme.onSurfaceVariant)),
             const SizedBox(width: 12),
             FilledButton.tonal(onPressed: _pull, child: const Text('刷新')),
           ],
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 12),
         if (tiles.isEmpty)
           const EmptyState('本机信息读不到')
         else
-          GridView.count(
-            crossAxisCount: tiles.length >= 3 ? 3 : tiles.length,
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            mainAxisSpacing: 10,
-            crossAxisSpacing: 10,
-            childAspectRatio: 2.9,
+          // 高度跟着内容走，别用固定宽高比把卡拉出大空底
+          Row(
             children: [
-              for (final t in tiles)
-                BigNumberCard(
-                  label: t['label']!,
-                  value: t['value']!,
-                  sub: t['sub']!.isEmpty ? null : t['sub'],
+              for (var i = 0; i < tiles.length; i++) ...[
+                if (i > 0) const SizedBox(width: 8),
+                Expanded(
+                  child: BigNumberCard(
+                    label: tiles[i]['label']!,
+                    value: tiles[i]['value']!,
+                  ),
                 ),
+              ],
             ],
           ),
         const SizedBox(height: 16),

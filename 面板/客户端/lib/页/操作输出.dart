@@ -52,7 +52,7 @@ class OutputPage extends StatelessWidget {
                   child: SelectableText(
                     v,
                     style: TextStyle(
-                      fontSize: 12.5,
+                      fontSize: 13,
                       height: 1.65,
                       fontFamily: 'monospace',
                       color: Theme.of(context).colorScheme.onSurface,

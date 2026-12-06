@@ -76,7 +76,7 @@ class _DebugPageState extends State<DebugPage> {
               decoration: const InputDecoration(
                 hintText: '报文十六进制 | 留空就是空体',
               ),
-              style: const TextStyle(fontFamily: 'monospace', fontSize: 12.5),
+              style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
             ),
             const SizedBox(height: 12),
             const EmptyState('发一条看看', icon: Icons.send_outlined),
