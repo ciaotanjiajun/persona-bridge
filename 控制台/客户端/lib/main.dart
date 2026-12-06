@@ -330,7 +330,9 @@ class _ShellState extends State<Shell> {
                         alignment: Alignment.topCenter,
                         child: ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 960),
-                          child: page.build(widget.look),
+                          child: SizedBox.expand(
+                            child: page.build(widget.look),
+                          ),
                         ),
                       ),
                     ),
