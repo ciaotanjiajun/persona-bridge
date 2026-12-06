@@ -83,7 +83,6 @@ class _OverviewPageState extends State<OverviewPage> {
     final qq = ((d['QQ'] as List?) ?? const []).cast<Map>();
 
     return ListView(
-      shrinkWrap: true,
       padding: const EdgeInsets.all(16),
       children: [
         Row(
@@ -234,12 +233,13 @@ class _OverviewPageState extends State<OverviewPage> {
             children: [
               CircleAvatar(radius: 16, child: Text(_firstChar(b['昵称'] ?? b['uin']))),
               const SizedBox(width: 10),
-              Expanded(
+              Flexible(
                 child: Text(_nameUin(b['昵称'], b['uin']),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
               ),
+              const SizedBox(width: 8),
               StatusPill(online ? '在线' : (b['在线'] == false ? '离线' : '在线未知'),
                   level: online ? 'on' : (b['在线'] == false ? 'err' : '')),
               const SizedBox(width: 6),
@@ -277,10 +277,13 @@ class _OverviewPageState extends State<OverviewPage> {
             children: [
               CircleAvatar(radius: 16, child: Text(_firstChar(b['昵称'] ?? b['uin']))),
               const SizedBox(width: 10),
-              Expanded(
+              Flexible(
                 child: Text(_nameUin(b['昵称'], b['uin']),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
               ),
+              const SizedBox(width: 8),
               StatusPill(!injected ? '未挂' : (running ? '在跑' : '已挂'),
                   level: !injected ? '' : (running ? 'on' : 'warn')),
             ],

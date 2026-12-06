@@ -84,7 +84,7 @@ class KvGrid extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Expanded(child: _cell(clean[i], s)),
                   const SizedBox(width: 8),
