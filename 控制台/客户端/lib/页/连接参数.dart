@@ -1,4 +1,4 @@
-/// 面板参数 | 面板自己的地址、端口、开关（账号参数归机器人控制台）
+/// 控制台参数 | 控制台自己的地址、端口、开关（账号参数归机器人控制台）
 library;
 
 import 'package:flutter/material.dart';
@@ -136,7 +136,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 color: s.surfaceContainer,
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: Text('改地址或端口要重启面板才生效 | systemctl --user restart persona-bridge-panel',
+              child: Text('改地址或端口要重启控制台才生效 | systemctl --user restart persona-bridge-panel',
                   style: TextStyle(fontSize: 13, color: s.onSurfaceVariant)),
             ),
           ],

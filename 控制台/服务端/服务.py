@@ -2,17 +2,17 @@
 # -*- coding: utf-8 -*-
 """服务.py —— 连接控制台的 HTTP 服务（整个「连接」的，不属于某个平台）
 
-面板是「连接」的东西：**平台 → 账号**（平铺）。人格只在机器人控制台那边。
+控制台是「连接」的东西：**平台 → 账号**（平铺）。人格只在机器人控制台那边。
 底下每个平台各自提供能力 —— 现在只有 QQ，它的能力在
 `连接/QQ/宿主层/工具/注入.py` 里：认账号、探进程、注入、卸载、端口归属。
 这一层只做三件事：读配置、发页面、把 /api/* 路由到对应能力。
 
 为什么单独一个文件：以前整份塞在 QQ 的 注入.py 里，等于把整个连接的控制台
-当成了 QQ 的一个功能。接第二个平台时，那个平台的宿主层不该长出一个面板。
+当成了 QQ 的一个功能。接第二个平台时，那个平台的宿主层不该长出一个控制台。
 
 用法：
-    python3 面板/服务.py                # 按 面板/面板配置.yaml 起
-    python3 面板/服务.py --端口 8000    # 临时覆盖
+    python3 控制台/服务.py                # 按 控制台/控制台配置.yaml 起
+    python3 控制台/服务.py --端口 8000    # 临时覆盖
 """
 
 import importlib.util
@@ -26,7 +26,7 @@ import time
 import urllib.parse
 import sys
 
-本层 = os.path.dirname(os.path.abspath(__file__))          # 连接/面板/服务端
+本层 = os.path.dirname(os.path.abspath(__file__))          # 连接/控制台/服务端
 连接根 = os.path.dirname(os.path.dirname(本层))            # 连接
 ONEBOT = os.path.join(连接根, "OneBot")
 QQ宿主 = os.path.join(连接根, "QQ", "宿主层")
@@ -38,8 +38,10 @@ import 层路径  # noqa: E402
 
 # 和机器人控制台（机器/控制台/服务.py）共用的那一份：现在看的是哪个人格。
 # 目录关系问 层路径，别在这儿再拼一次路径。
-# 两端状态/访问 在 面板/控制台/（按作用分目录后），要加进 sys.path。
-for _p in (层路径.面板根, os.path.join(层路径.面板根, "控制台")):
+# 两端状态/同步统一 在 控制台/脚本/（按作用分目录后）；访问 在 服务端/（同目录）。
+for _p in (层路径.控制台根,
+           os.path.join(层路径.控制台根, "脚本"),
+           os.path.join(层路径.控制台根, "控制台")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 import 两端状态  # noqa: E402
@@ -75,7 +77,7 @@ _调协议端 = QQ能力._调协议端
 协议端单元 = QQ能力.协议端单元       # 平台 → unit 模板在 层路径 里，别在这儿拼名字
 全部账号配置 = QQ能力.全部账号配置
 写账号配置 = QQ能力.写账号配置
-写面板配置 = QQ能力.写面板配置
+写控制台配置 = QQ能力.写控制台配置
 列清单 = QQ能力.列清单
 删账号配置 = QQ能力.删账号配置
 协议端在听 = QQ能力.协议端在听
@@ -99,19 +101,19 @@ _调协议端 = QQ能力._调协议端
 索引 = QQ能力.索引
 建账号 = QQ能力.建账号
 认账号 = QQ能力.认账号
-读面板配置 = QQ能力.读面板配置
+读控制台配置 = QQ能力.读控制台配置
 账号配置路径 = QQ能力.账号配置路径
 进程动作 = QQ能力.进程动作
 进程页 = QQ能力.进程页
 追踪打包 = QQ能力.追踪打包
 追踪报告 = QQ能力.追踪报告
-面板配置键 = QQ能力.面板配置键
+控制台配置键 = QQ能力.控制台配置键
 页面 = QQ能力.页面
 
 
 # 各平台的「登录」能力：`连接/<平台>/协议层/登录.py`（现在只有哔哩哔哩有）。
 # 为什么按平台动态找、而不是把哔哩哔哩那套写死在这儿：QQ 没有登录这回事（QQ 自己登），
-# 将来哪个平台能扫码/短信登，加一个 登录.py 就自动出现在面板上，这里一行不用改。
+# 将来哪个平台能扫码/短信登，加一个 登录.py 就自动出现在控制台上，这里一行不用改。
 # 这些模块 `import 签名` 之类（同目录），所以先把它那个协议层目录塞进 sys.path。
 平台登录 = {}
 for _平台 in 层路径.平台们:
@@ -136,7 +138,7 @@ for _平台 in 层路径.平台们:
     try:
         _spec2.loader.exec_module(_模)
     except Exception as _e:         # noqa: BLE001
-        print("[面板] %s 的 登录.py 载不进来：%s: %s" % (_平台, type(_e).__name__, _e))
+        print("[控制台] %s 的 登录.py 载不进来：%s: %s" % (_平台, type(_e).__name__, _e))
         continue
     平台登录[_平台] = _模
 
@@ -165,7 +167,7 @@ for _平台 in 层路径.平台们:
     try:
         _spec3.loader.exec_module(_模)
     except Exception as _e:         # noqa: BLE001
-        print("[面板] %s 的 平板登录.py 载不进来：%s: %s" % (_平台, type(_e).__name__, _e))
+        print("[控制台] %s 的 平板登录.py 载不进来：%s: %s" % (_平台, type(_e).__name__, _e))
         continue
     平台平板登录[_平台] = _模
 
@@ -191,7 +193,7 @@ def _写app凭据(平台, uin, 结):
         raise RuntimeError("扫码回包里没有像样的 mid：%r" % uin)
     目 = 层路径.账号目录(uin)
     if not 目:
-        raise RuntimeError("uid %s 还没建号 —— 先在面板建一个号，再来扫平板码" % uin)
+        raise RuntimeError("uid %s 还没建号 —— 先在控制台建一个号，再来扫平板码" % uin)
     运 = os.path.join(目, "运行时")
     os.makedirs(运, exist_ok=True)
     路 = os.path.join(运, "App凭据.json")
@@ -211,7 +213,7 @@ def _写app凭据(平台, uin, 结):
 def _回写cookie(uin, 新cookie):
     """扫码拿到的 cookie（SESSDATA/bili_jct…）写回 账号信息.yaml 的 cookie: 段。
 
-    以前这块漏了：平板码一次给 cookie **加** access_token，但面板只落了 token
+    以前这块漏了：平板码一次给 cookie **加** access_token，但控制台只落了 token
     （_写app凭据），cookie 只在回包里丢给前端、前端没往 yaml 写 ——
     于是 cookie 仍然要人手抄、掉了就得重抄（2026-12-06 就是这么丢的）。
     只改 cookie: 段里这几行，别的字节不动。
@@ -258,7 +260,7 @@ def _回写cookie(uin, 新cookie):
 
 # ---------------------------------------------------------------- 浏览器扫码（抖音）
 # 抖音的登录态正本是**一份浏览器资料目录**（见 连接/抖音/协议层/扫码登录.py 的文件头），
-# 所以面板这边没有「取一张码回来画」这回事：要真开一个窗口，人拿手机扫。
+# 所以控制台这边没有「取一张码回来画」这回事：要真开一个窗口，人拿手机扫。
 # 于是这里是个**任务**：点一下 → 起进程（窗口弹出来）→ 前端轮询任务状态。
 #
 # 为什么不把 抖音/协议层/扫码登录.py import 进来：它 `import 私信`、`import 登录`，
@@ -361,7 +363,7 @@ def _搬资料到号(资料, 账号目录):
 
 
 def _登录模块(平台):
-    """取某个平台的登录能力；不支持就抛（调用方把话原样回给面板）。"""
+    """取某个平台的登录能力；不支持就抛（调用方把话原样回给控制台）。"""
     名 = str(平台 or "").strip()
     模 = 平台登录.get(名)
     if not 模:
@@ -378,7 +380,7 @@ def _验完写进账号(平台, uin, cookie, 投递="", 重启=True, 日志=True
     """登录拿到 cookie 之后那一步：这个 uid 有账号就写进去，没有就建一个再写。
 
     为什么登录和写账号分开两件事：登录是 passport 的事（只产出 cookie），
-    写哪个号的哪个文件是连接侧的事（层路径/注入的事）。面板把两步串起来。
+    写哪个号的哪个文件是连接侧的事（层路径/注入的事）。控制台把两步串起来。
 
     **要写哪几格是平台自己的知识**（`层路径.账号键表` / `嵌入键表`），别在这儿写死。
     以前这里写死 SESSDATA + bili_jct，于是抖音扫码扫上了、人按「写入这个号」，
@@ -517,7 +519,7 @@ def _号们(值):
 # ---------------- 莫奈动态取色 | 跟随壁纸 ----------------
 # 深度自己的外观服务就在做这件事：com.deepin.daemon.Appearance 的
 # GetActiveColors 给的就是从壁纸里挑出来的强调色（浅色一个、深色一个），
-# 换壁纸它自己会重算 —— 所以面板不用去解码图片（Android 那套是拿图片再量化一遍）。
+# 换壁纸它自己会重算 —— 所以控制台不用去解码图片（Android 那套是拿图片再量化一遍）。
 # 问不到服务时，退一步：读壁纸文件，按「彩度 × 出现率」挑一个当种子。
 _取色 = {"时候": 0.0, "值": None}
 _外观服务 = "com.deepin.daemon.Appearance"
@@ -569,10 +571,10 @@ def _图里挑色(路径):
 
 
 def 取色(强制=False):
-    """壁纸主色。给面板前端拿去生成整套 M3 配色（「莫奈」/ Material You 那套）。
+    """壁纸主色。给控制台前端拿去生成整套 M3 配色（「莫奈」/ Material You 那套）。
 
     返回 {"ok", "源", "壁纸", "种子": "#RRGGBB", "种子浅", "种子深"}
-    缓存 10 秒：面板打开、切深浅、点一下「跟随壁纸」都会问到它。
+    缓存 10 秒：控制台打开、切深浅、点一下「跟随壁纸」都会问到它。
     """
     现在 = time.time()
     if not 强制 and _取色["值"] is not None and 现在 - _取色["时候"] < 10:
@@ -636,19 +638,19 @@ def _监听地址(服务, 配=None):
 
 
 def 网页(端口=0, 地址="", 开浏览器=True):
-    """起面板。参数全从 面板/面板配置.yaml 来，命令行只做临时覆盖。
+    """起控制台。参数全从 控制台/控制台配置.yaml 来，命令行只做临时覆盖。
 
-    端口已经被占(面板已经开着)就不再起第二个 —— 直接把浏览器叫到那个地址上，
-    免得同一个人开两个面板还分不清哪个是最新的。
+    端口已经被占(控制台已经开着)就不再起第二个 —— 直接把浏览器叫到那个地址上，
+    免得同一个人开两个控制台还分不清哪个是最新的。
     """
-    配置 = 读面板配置()
+    配置 = 读控制台配置()
     端口 = int(端口 or 配置["监听端口"])
     地址 = 地址 or 配置["监听地址"]
     开浏览器 = 配置["自动开浏览器"] if 开浏览器 is None else 开浏览器
 
     if _端口占用(地址, 端口):
         网址 = "http://%s:%d/" % (地址, 端口)
-        print("[面板] %s 已经在跑了，直接打开浏览器" % 网址, flush=True)
+        print("[控制台] %s 已经在跑了，直接打开浏览器" % 网址, flush=True)
         if 开浏览器:
             _开(网址)
         return 0
@@ -657,7 +659,7 @@ def 网页(端口=0, 地址="", 开浏览器=True):
     import json
 
     # 注入 / 卸载 / 启动 / 删号 一次只做一件。
-    # 面板是多线程 HTTP，手指连点两下就是两份并发 ptrace；而"卸载还没落地就又注入"
+    # 控制台是多线程 HTTP，手指连点两下就是两份并发 ptrace；而"卸载还没落地就又注入"
     # 正是把 QQ 搞崩的那种时序（SnowLuma / NotRainMeow 用一条 promise 链串起来躲这件事）。
     操作锁 = threading.Lock()
     class 处理(BaseHTTPRequestHandler):
@@ -705,7 +707,7 @@ def 网页(端口=0, 地址="", 开浏览器=True):
 
         def _访问信息(self, 参=None):
             """这一趟从哪儿来、要不要令牌（顶栏那颗小标签和 /api/访问 都读它）。"""
-            配 = 读面板配置()
+            配 = 读控制台配置()
             层 = 访问.分层(self.client_address[0])
             # **听着的地址**要用服务器自己的（配置文件改了但没重启时，配置里那个是「以后」，
             # 命令行 --地址 覆盖掉的更是压根没进文件）—— 用配置值会把令牌闸判错。
@@ -722,13 +724,13 @@ def 网页(端口=0, 地址="", 开浏览器=True):
             信 = self._访问信息(参)
             if not 信["要令牌"]:
                 return True
-            配 = 读面板配置()
+            配 = 读控制台配置()
             if 访问.比对(访问.取令牌(self.headers, 参), 配.get("访问令牌") or ""):
                 return True
             正文 = ("<!doctype html><meta charset=\"utf-8\"><title>要令牌</title>"
                     "<h2>这个控制台要令牌</h2><p>它在「%s」上听着，从%s进来得带令牌："
                     "在网址后面加 <code>?令牌=…</code>。令牌写在 "
-                    "<code>连接/面板/面板配置.yaml</code> 的「访问令牌」那一行。</p>"
+                    "<code>连接/控制台/控制台配置.yaml</code> 的「访问令牌」那一行。</p>"
                     % (信["监听"], 信["访问"])).encode("utf-8")
             try:
                 self.send_response(401)
@@ -747,7 +749,7 @@ def 网页(端口=0, 地址="", 开浏览器=True):
             没命中返回 None，让后面的路由继续试。
             """
             import mimetypes
-            web根 = os.path.join(层路径.面板根, "客户端", "build", "web")
+            web根 = os.path.join(层路径.控制台根, "客户端", "build", "web")
             if not os.path.isdir(web根):
                 return None
             rel = 路.lstrip("/")
@@ -798,7 +800,7 @@ def 网页(端口=0, 地址="", 开浏览器=True):
             if self._发Flutter静态(路) is not None:
                 return
             if 路.startswith("/assets/"):
-                # 老面板的组件与字体：@material/web 用 esbuild 打成的单文件（面板要
+                # 老控制台的组件与字体：@material/web 用 esbuild 打成的单文件（控制台要
                 # 「标准组件」，但不想给这一页上构建链 —— 于是打包产物直接当静态资源发）。
                 # 只认白名单里这几个名字，绝不用 路 拼路径（防穿目录）。
                 表 = {
@@ -813,7 +815,7 @@ def 网页(端口=0, 地址="", 开浏览器=True):
                 if 名 in 表:
                     类型, 文件名 = 表[名]
                     try:
-                        with open(os.path.join(层路径.面板根, "静态", 文件名), "rb") as f:
+                        with open(os.path.join(层路径.控制台根, "静态", 文件名), "rb") as f:
                             原 = f.read()
                     except OSError:
                         return self.send_error(404)
@@ -827,7 +829,7 @@ def 网页(端口=0, 地址="", 开浏览器=True):
             if 路 == "/api/configs":
                 return self._回(json.dumps({"accounts": 全部账号配置()}, ensure_ascii=False))
             if 路 == "/api/config":
-                return self._回(json.dumps(读面板配置(), ensure_ascii=False))
+                return self._回(json.dumps(读控制台配置(), ensure_ascii=False))
             if 路 == "/api/logs":
                 import urllib.parse as _up
                 参 = dict(_up.parse_qsl(self.path.split("?", 1)[1], keep_blank_values=True)) if "?" in self.path else {}
@@ -839,8 +841,8 @@ def 网页(端口=0, 地址="", 开浏览器=True):
                 源表 = 日志源表()
                 源表["协议端"] = lambda n: _账号协议端日志(号, n, 平台名)
                 if "uin" in 参:
-                    # 面板日志是全局来源；旧的聊天和钩子日志没有可靠的逐账号标记。
-                    源表 = {"协议端": 源表["协议端"], "面板": 源表["面板"],
+                    # 控制台日志是全局来源；旧的聊天和钩子日志没有可靠的逐账号标记。
+                    源表 = {"协议端": 源表["协议端"], "控制台": 源表["控制台"],
                              "全局聊天": 源表["聊天记录"], "QQ 全局钩子": 源表["钩子"]}
                 名 = 参.get("源") or ("协议端" if "uin" in 参 else "收发包")
                 if 名 not in 源表:
@@ -857,7 +859,7 @@ def 网页(端口=0, 地址="", 开浏览器=True):
                 return self._回(json.dumps({"ok": True, "源": 名, "行数": len(行),
                                             "源们": list(源表), "行": 行,
                                             "平台": 平台名, "平台们": 平台清单,
-                                            # 平台筛的是各号协议端日志；面板那路是全局的，筛不了
+                                            # 平台筛的是各号协议端日志；控制台那路是全局的，筛不了
                                             "平台可切": 名 == "协议端"},
                                            ensure_ascii=False))
             if 路 == "/api/build":
@@ -932,7 +934,7 @@ def 网页(端口=0, 地址="", 开浏览器=True):
                     条 = _扫码读(任务)
                     if not 条:
                         return self._回(json.dumps({"ok": True, "状态": "已过期",
-                                                    "提示": "这个扫码任务不在了（面板重启过？）再点一次"},
+                                                    "提示": "这个扫码任务不在了（控制台重启过？）再点一次"},
                                                    ensure_ascii=False))
                     态 = 条.get("状态") or "等待"
                     if 条.get("回包"):
@@ -1062,8 +1064,8 @@ def 网页(端口=0, 地址="", 开浏览器=True):
                                            ensure_ascii=False, default=str))
             if 路 == "/api/accounts":
                 清单 = 列清单()
-                最新 = 读面板配置()
-                # 面板是「连接级」的：把「这个号来自哪个平台」摆在每条上，
+                最新 = 读控制台配置()
+                # 控制台是「连接级」的：把「这个号来自哪个平台」摆在每条上，
                 # 前端才能把它塞进 平台 → 账号 那一格，而不是另起一张表。
                 for 条 in 清单:
                     条.setdefault("平台", "QQ")
@@ -1081,13 +1083,13 @@ def 网页(端口=0, 地址="", 开浏览器=True):
                     # 端口分段：每个平台一段千位（层路径.端口段表），前端只在说明里念一遍，
                     # 挑口还是后端 _空闲端口 干的 —— 前端别自己算端口。
                     "端口段": {软: 层路径.起端口(软) for 软 in 层路径.平台们},
-                    # 哪些平台有登录能力（连接/<平台>/协议层/登录.py）：面板据此决定
+                    # 哪些平台有登录能力（连接/<平台>/协议层/登录.py）：控制台据此决定
                     # 要不要摆「用 X 登录」那个按钮，别在前端猜平台名。
                     "可登录": sorted(平台登录),
                     # 来源那几档（连接/OneBot/来源.py）：前端摆提示、做下拉都按这份念，
                     # 不在页面里再抄一遍牌子名 —— 加一个来源只改那一个文件。
                     "来源们": list(来源表.全部),
-                    # 配置每轮重读：以前用启动时的快照，面板上把自动注入开关点开之后，
+                    # 配置每轮重读：以前用启动时的快照，控制台上把自动注入开关点开之后，
                     # 页面底部还一直写着「自动注入关」，看着像没生效。
                     "刷新间隔": 最新["刷新间隔"], "配置": 最新},
                     ensure_ascii=False, default=str))
@@ -1136,7 +1138,7 @@ def 网页(端口=0, 地址="", 开浏览器=True):
                 # 登录统一入口：方式 = tv（平板扫码）/ cookie / sms / sms-login / password / apply
                 # 注：原来的方式 qr（网页扫码）2026-11-23 删了 —— 扫码统一走 tv。
                 # 登录（passport 的事：只产出 cookie）与写入账号（连接侧的事）分开，
-                # 面板那边把两件事串起来 —— 这样"换 cookie"和"新建号"不必各写一套登录。
+                # 控制台那边把两件事串起来 —— 这样"换 cookie"和"新建号"不必各写一套登录。
                 长 = int(self.headers.get("Content-Length") or 0)
                 try:
                     参 = _json.loads(self.rfile.read(长).decode("utf-8") or "{}")
@@ -1323,7 +1325,7 @@ def 网页(端口=0, 地址="", 开浏览器=True):
                     return self._回(_json.dumps({"ok": False, "message": "请求体要 JSON"},
                                                 ensure_ascii=False))
                 值 = {}
-                for k in 面板配置键:
+                for k in 控制台配置键:
                     if k not in 参:
                         continue
                     v = 参[k]
@@ -1337,13 +1339,13 @@ def 网页(端口=0, 地址="", 开浏览器=True):
                         v = "是" if v in (True, "是", "1", "true", "on") else "否"
                     值[k] = v
                 try:
-                    新 = 写面板配置(值)
+                    新 = 写控制台配置(值)
                 except Exception as e:  # noqa: BLE001
                     return self._回(_json.dumps({"ok": False, "message": "%s: %s"
                                                  % (type(e).__name__, e)}, ensure_ascii=False))
                 return self._回(_json.dumps({"ok": True, "配置": 新, "输出":
-                                             "已写回 面板/面板配置.yaml。" +
-                                             ("(改了地址/端口要重启面板才生效："
+                                             "已写回 控制台/控制台配置.yaml。" +
+                                             ("(改了地址/端口要重启控制台才生效："
                                               "systemctl --user restart persona-bridge-panel)"
                                               if ("监听端口" in 值 or "监听地址" in 值) else "")},
                                             ensure_ascii=False))
@@ -1463,7 +1465,7 @@ def 网页(端口=0, 地址="", 开浏览器=True):
                     if 路 == "/api/delete-account":
                         uin = str(参.get("uin") or "")
                         # 2026-11-23 07:0x 事故：一个号目录凭空没了（`哔哩哔哩/` 空着），
-                        # 事后谁也说不清是谁删的 —— 面板日志只打启动行，暂停表在内存里，
+                        # 事后谁也说不清是谁删的 —— 控制台日志只打启动行，暂停表在内存里，
                         # 零痕迹。从此每次删号都在 journal 里留一行：谁、何时、删哪个号。
                         print("[删号] %s uin=%s 来自 %s | UA=%s"
                               % (time.strftime("%Y-%m-%d %H:%M:%S"), uin,
@@ -1550,7 +1552,7 @@ def 网页(端口=0, 地址="", 开浏览器=True):
             上次名单 = None
             上次让路 = []
             while True:
-                # 名单**每轮重读**：以前只在启动时读一次，于是面板上把开关关掉了，
+                # 名单**每轮重读**：以前只在启动时读一次，于是控制台上把开关关掉了，
                 # 卸载之后照旧按旧名单挂回去，看着像"关了还自动注入"。
                 白名单 = 自动注入白名单()
                 名单 = "、".join(白名单) or "空 · 点号后面的「自动注入」开关加进来"
@@ -1571,7 +1573,7 @@ def 网页(端口=0, 地址="", 开浏览器=True):
                 if 待挂:
                     进程 = next((p for p in 主进程们() if p["pid"] == 待挂[0]["pid"]), None)
                     # 手动注入/卸载正在跑 → 这一轮不动手，等下一轮。
-                    # 以前这里不拿锁，等于跟面板上的手按动作同时 ptrace（真崩 QQ 的时序）。
+                    # 以前这里不拿锁，等于跟控制台上的手按动作同时 ptrace（真崩 QQ 的时序）。
                     if 进程 and 操作锁.acquire(blocking=False):
                         try:
                             print("[自动] " + 处理一个(进程).replace("\n", " | "), flush=True)
@@ -1584,13 +1586,13 @@ def 网页(端口=0, 地址="", 开浏览器=True):
 
     服 = ThreadingHTTPServer((地址, 端口), 处理)
     网址 = "http://%s:%d/" % (地址, 端口)
-    print("[面板] %s  (配置：面板/面板配置.yaml；Ctrl-C 退出)" % 网址, flush=True)
+    print("[控制台] %s  (配置：控制台/控制台配置.yaml；Ctrl-C 退出)" % 网址, flush=True)
     if 开浏览器:
         _开(网址)
     try:
         服.serve_forever()
     except KeyboardInterrupt:
-        print("\n[面板] 关了")
+        print("\n[控制台] 关了")
     服.server_close()
     return 0
 
@@ -1599,7 +1601,7 @@ def 网页(端口=0, 地址="", 开浏览器=True):
 if __name__ == "__main__":
     import argparse
     ap = argparse.ArgumentParser(description="连接控制台（平台 / 账号）")
-    ap.add_argument("--端口", type=int, default=0, help="临时覆盖 面板配置.yaml 的监听端口")
+    ap.add_argument("--端口", type=int, default=0, help="临时覆盖 控制台配置.yaml 的监听端口")
     ap.add_argument("--地址", default="", help="临时覆盖监听地址")
     ap.add_argument("--不开浏览器", dest="不开", action="store_true")
     ap.add_argument("--开浏览器", dest="不开", action="store_false")

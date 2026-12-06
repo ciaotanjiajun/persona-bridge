@@ -1,11 +1,11 @@
-/// 连接控制台（persona-bridge 面板）| Flutter 客户端入口
+/// 连接控制台（persona-bridge 控制台）| Flutter 客户端入口
 ///
-/// 老面板（前端/index.html）的接班人。职责一样：协议端还没起来的时候也要能用 ——
+/// 老控制台（前端/index.html）的接班人。职责一样：协议端还没起来的时候也要能用 ——
 /// 自己占一个本地端口，管 QQ/B站/抖音 的号、注入、日志、参数。
 /// 服务端（服务端/服务.py）一个字没改，还是那一套 /api/*。
 ///
 /// 外观：M3E/MD3 谷歌风格（见 主题.dart）。莫奈取色的种子走 /api/monet（壁纸），
-/// 手动种子优先 —— 跟老面板一个优先级。
+/// 手动种子优先 —— 跟老控制台一个优先级。
 library;
 
 import 'dart:async';
@@ -20,7 +20,7 @@ import '页/事件流水.dart';
 import '页/操作输出.dart';
 import '页/接口调试.dart';
 import '页/概览.dart';
-import '页/面板参数.dart';
+import '页/连接参数.dart';
 import '页/账号.dart';
 import '页/运行日志.dart';
 
@@ -261,7 +261,7 @@ class _ShellState extends State<Shell> {
                   padding: const EdgeInsets.fromLTRB(28, 16, 16, 12),
                   child: Row(
                     children: [
-                      // 面板 logo（静态/logo.svg 导出），别用通用图标
+                      // 控制台 logo（静态/logo.svg 导出），别用通用图标
                       ClipRRect(
                         borderRadius: BorderRadius.circular(12),
                         child: Image.asset('assets/logo.png',
@@ -531,10 +531,14 @@ class _LookDialogState extends State<LookDialog> {
   @override
   Widget build(BuildContext context) {
     final look = widget.look;
-    return AlertDialog(
+    // 键盘弹出防遮挡：内容可滚 + 底部让出 viewInsets（手机浏览器软键盘会盖输入框）
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: AlertDialog(
       title: const Text('外观'),
       content: SizedBox(
         width: 460,
+        child: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -637,6 +641,7 @@ class _LookDialogState extends State<LookDialog> {
             ),
           ],
         ),
+        ),
       ),
       actions: [
         FilledButton(
@@ -644,6 +649,7 @@ class _LookDialogState extends State<LookDialog> {
           child: const Text('完成'),
         ),
       ],
+      ),
     );
   }
 
