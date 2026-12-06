@@ -40,7 +40,8 @@ import urllib.request
 QQ根 = os.path.dirname(协议层)                             # QQ
 连接根 = os.path.dirname(QQ根)                             # 连接
 ONEBOT = os.path.join(连接根, "OneBot")
-for _p in (本层, 协议层, ONEBOT):
+宿主工具 = os.path.join(QQ根, "宿主层", "工具")
+for _p in (本层, 协议层, ONEBOT, 宿主工具):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
@@ -1832,6 +1833,51 @@ def 读平铺yaml(路径):
     return 结果
 
 
+def 昵称自愈(账号值, 号):
+    """`账号信息.yaml` 的 昵称 丢了就从 QQ 自己的 login.db 找回来。
+
+    昵称本来由注入侧 `记账号` 回写（从 QQ 加密的 login.db 解出 1000=uin/1007=昵称），
+    但账号文件重建过就会丢这行、而 QQ 不重新注入就没人补 —— 面板上那个号就永远没名字
+    （2026-12-06 栽过：QQ/B站/抖音 三个号只有 QQ 卡片是空的）。
+    这里只在「昵称空着」时找，找到了就写回文件；找不到照旧空着，不猜。
+    """
+    if str(账号值.get("昵称") or "").strip():
+        return
+    try:
+        import 注入                                   # 宿主层/工具/注入.py（同一套解密器）
+    except Exception:                                 # noqa: BLE001
+        return
+    出 = []
+    for 根 in ("/home/Rinagi/.config", os.path.expanduser("~/.config-QQ-%s" % 号)):
+        try:
+            出 = 注入.账号清单(根) or []
+        except Exception:                             # noqa: BLE001
+            出 = []
+        出 = [条 for 条 in 出 if str(条.get("uin")) == str(号) and 条.get("昵称")]
+        if 出:
+            break
+    if not 出:
+        return
+    名 = str(出[0]["昵称"]).strip()
+    try:
+        路 = os.path.join(层路径.账号目录(str(号)) or "", "账号信息.yaml")
+        行们 = open(路, encoding="utf-8").read().splitlines()
+        for i, 行 in enumerate(行们):
+            if 行.split("#")[0].strip().startswith("昵称:"):
+                行们[i] = "昵称: %s" % json.dumps(名, ensure_ascii=False)
+                break
+        else:
+            for i, 行 in enumerate(行们):
+                if 行.split("#")[0].strip().startswith("uin:"):
+                    行们.insert(i + 1, "昵称: %s" % json.dumps(名, ensure_ascii=False))
+                    break
+        open(路, "w", encoding="utf-8").write("\n".join(行们) + "\n")
+        日志控制.打("常规", "昵称是空的（重建文件会丢这行）—— 从 QQ 自己的登录库找回来：%s" % 名)
+    except Exception as e:                            # noqa: BLE001
+        日志控制.打("警告", "昵称找回来了但写不进 账号信息.yaml：%s: %s"
+                   % (type(e).__name__, e))
+
+
 def 读账号配置(账号=""):
     """多账号：账号目录里的 账号信息.yaml 覆盖全局网络配置。
 
@@ -1941,6 +1987,8 @@ def main():
         日志控制.强制(args.日志级别)
     日志控制.打("常规", "日志级别＝%s「%s」"
                  % (日志控制.级别(), 日志控制.说明.get(日志控制.级别(), "")))
+    if 号:
+        昵称自愈(账号值, 号)               # 昵称丢了自己找回来（面板那格名字的来源）
     if 账号值:
         if 账号值.get("端口"):
             net["onebot_url"] = "http://%s:%s" % (net.get("listen_host", "127.0.0.1"),
