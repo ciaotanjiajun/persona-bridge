@@ -25,6 +25,13 @@
     后者拿普通号去扫，手机 App 会回「该账号暂不支持该平台登录」——
     当初「TV 入口」整个回退，就是栽在这个 appkey 上。
     android_hd 这一对没有这个限制（PiliPlus 用户天天在用），2026-11-23 实测 auth_code 返回 code=0。
+
+**国际版账号走不通这套（2026-12-06 用户定）**：
+    机器人在用的 B 站号是国际版账号，**只能 cookie 登录** —— 这套 app 码、
+    以及 密码/短信，对国际版号都不行。PiliPlus 里也只有「Cookie」那条路是它的活路。
+    所以给国际版号换登录态：浏览器里登 B 站，从登录态取 SESSDATA/bili_jct
+    写进 账号信息.yaml 的 cookie: 段（面板的「Cookie」登录方式干的就是这个）。
+    国内号不受影响，仍以这套 app 扫码为主路径（一次给 cookie + access_token）。
 """
 
 import hashlib

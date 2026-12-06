@@ -208,6 +208,54 @@ def _写app凭据(平台, uin, 结):
     return 路
 
 
+def _回写cookie(uin, 新cookie):
+    """扫码拿到的 cookie（SESSDATA/bili_jct…）写回 账号信息.yaml 的 cookie: 段。
+
+    以前这块漏了：平板码一次给 cookie **加** access_token，但面板只落了 token
+    （_写app凭据），cookie 只在回包里丢给前端、前端没往 yaml 写 ——
+    于是 cookie 仍然要人手抄、掉了就得重抄（2026-12-06 就是这么丢的）。
+    只改 cookie: 段里这几行，别的字节不动。
+    """
+    新cookie = dict(新cookie or {})
+    要写的 = {k: 新cookie.get(k) for k in ("SESSDATA", "bili_jct")
+              if str(新cookie.get(k) or "").strip()}
+    if not 要写的:
+        return
+    目 = 层路径.账号目录(str(uin or ""))
+    if not 目:
+        return
+    单 = os.path.join(目, "账号信息.yaml")
+    try:
+        with open(单, encoding="utf-8") as f:
+            行们 = f.read().splitlines()
+    except OSError:
+        return
+    出 = []
+    在cookie段 = False
+    for 行 in 行们:
+        if 行.rstrip() == "cookie:":
+            在cookie段 = True
+            出.append(行)
+            continue
+        if 在cookie段:
+            name = 行.split(":", 1)[0].strip()
+            if name in 要写的:
+                出.append("  %s: '%s'" % (name, 要写的.pop(name).replace("'", "''")))
+                continue
+            在cookie段 = False
+        出.append(行)
+    for name, v in 要写的.items():
+        出.append("  %s: '%s'" % (name, v.replace("'", "''")))
+    try:
+        临时 = 单 + ".tmp"
+        with open(临时, "w", encoding="utf-8") as f:
+            f.write("\n".join(出) + "\n")
+        os.chmod(临时, 0o600)
+        os.replace(临时, 单)
+    except OSError:
+        pass
+
+
 # ---------------------------------------------------------------- 浏览器扫码（抖音）
 # 抖音的登录态正本是**一份浏览器资料目录**（见 连接/抖音/协议层/扫码登录.py 的文件头），
 # 所以面板这边没有「取一张码回来画」这回事：要真开一个窗口，人拿手机扫。
@@ -971,6 +1019,9 @@ def 网页(端口=0, 地址="", 开浏览器=True):
                         我 = _登录模块(平台).验登录态(结.get("cookie") or {})
                     except Exception:              # noqa: BLE001
                         我 = {}
+                    # cookie 也一并写进 账号信息.yaml（验过了才写，见下面「国内站不认」那段）
+                    if 我.get("登录"):
+                        _回写cookie(uin, 结.get("cookie") or {})
                     天 = int((结.get("expires_in") or 0) // 86400)
                     if not 我.get("登录"):
                         # 平板回的 cookie_info 万一国内站不认，就别往号里写 ——

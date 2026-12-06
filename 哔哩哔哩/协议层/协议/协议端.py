@@ -328,7 +328,12 @@ class 协议端(OneBot端, 轮询骨架):
                   refresh_token=新.get("refresh_token") or "",
                   mid=新.get("mid") or 现.get("mid") or "",
                   过期时刻=int(time.time()) + int(新.get("expires_in") or 0))
-        return self._存app凭据(出)
+        self._存app凭据(出)
+        # 续期回包也带一份新 cookie（cookie_info）：顺手写回 账号信息.yaml，
+        # 别让它变成「要人再手抄一次」的东西。
+        if 新.get("cookie"):
+            self._回写cookie(新["cookie"])
+        return 出
 
     def _用app发(self, 对方, 卡):
         """用 App 身份发一张分享卡。token 过期就地续一次再重试，别让调用方管这事。"""
@@ -861,6 +866,61 @@ class 协议端(OneBot端, 轮询骨架):
         except Exception as e:                              # noqa: BLE001
             日志控制.打("错误", "查自己是谁失败：%s" % e)
         return self.自己
+
+    def _回写cookie(self, 新cookie):
+        """扫码/续期拿到的 cookie（SESSDATA/bili_jct…）写回 账号信息.yaml 的 cookie: 段。
+
+        以前这块漏了：平板扫码其实**带回 cookie**（cookie_info.cookies），
+        刷新续期也带回，但两处都只落 App凭据.json、没回写 —— 于是 cookie 还是
+        「人抄的、掉了要重抄」。接上之后，B 站跟抖音一样：扫一次码，cookie 自己滚，
+        不用手抄（2026-12-06 就是 SESSDATA 手抄那份丢了、全盘找不回来才补的）。
+
+        只改 cookie: 段里这几行，别的字节不动 —— 这份 yaml 人也在改（端口、注释）。
+        """
+        新cookie = dict(新cookie or {})
+        要写的 = {k: 新cookie.get(k) for k in ("SESSDATA", "bili_jct")
+                  if str(新cookie.get(k) or "").strip()}
+        if not 要写的:
+            return
+        单 = os.path.join(self.账号目录, "账号信息.yaml")
+        try:
+            with open(单, encoding="utf-8") as f:
+                行们 = f.read().splitlines()
+        except OSError as e:
+            日志控制.打("警告", "cookie 写回：读不到 %s（%s）" % (单, e))
+            return
+        出 = []
+        在cookie段 = False
+        改了 = False
+        for 行 in 行们:
+            if 行.rstrip() == "cookie:":
+                在cookie段 = True
+                出.append(行)
+                continue
+            if 在cookie段:
+                name = 行.split(":", 1)[0].strip()
+                if name in 要写的:
+                    if name in 要写的:
+                        出.append("  %s: '%s'" % (name, 要写的.pop(name).replace("'", "''")))
+                        改了 = True
+                    continue
+                在cookie段 = False                      # 出 cookie 段了，后面正常
+            出.append(行)
+        # cookie: 段里还有没写的键（原文件没这几行），补在段末
+        for name, v in 要写的.items():
+            出.append("  %s: '%s'" % (name, v.replace("'", "''")))
+            改了 = True
+        if not 改了:
+            return
+        try:
+            临时 = 单 + ".tmp"
+            with open(临时, "w", encoding="utf-8") as f:
+                f.write("\n".join(出) + "\n")
+            os.chmod(临时, 0o600)
+            os.replace(临时, 单)
+            日志控制.打("常规", "cookie 已写回 账号信息.yaml（%s）" % "、".join(要写的))
+        except OSError as e:
+            日志控制.打("警告", "cookie 写回失败：%s" % e)
 
     def _回写昵称(self, 昵称):
         """把「我是谁」的昵称写回 账号信息.yaml 的 `昵称:` 那一行。
