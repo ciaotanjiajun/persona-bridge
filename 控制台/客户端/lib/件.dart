@@ -122,9 +122,12 @@ class KvGrid extends StatelessWidget {
             child: Tooltip(
               message: tip,
               triggerMode: tip.isNotEmpty ? TooltipTriggerMode.tap : TooltipTriggerMode.manual,
+              // 值必须一行收尾：软换行（softWrap:false）+ 截断，别让「232 MB」
+              // 这种带空格的值在一格里折成两行。
               child: Text(p[1],
                   textAlign: TextAlign.right,
                   maxLines: 1,
+                  softWrap: false,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                       fontSize: 13,

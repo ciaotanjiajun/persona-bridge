@@ -183,7 +183,7 @@ class _OverviewPageState extends State<OverviewPage> {
     final s = Theme.of(context).colorScheme;
     final up = b['状态'] == 'active';
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.symmetric(vertical: 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -199,7 +199,7 @@ class _OverviewPageState extends State<OverviewPage> {
                 child: Icon(Icons.dns_outlined, size: 17, color: s.onPrimaryContainer),
               ),
               const SizedBox(width: 10),
-              IntrinsicWidth(
+              Flexible(
                 child: Text(_serviceName(unit),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -226,7 +226,7 @@ class _OverviewPageState extends State<OverviewPage> {
     final online = b['在线'] == true;
     final healthy = b['健康'];
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.symmetric(vertical: 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -234,12 +234,15 @@ class _OverviewPageState extends State<OverviewPage> {
             children: [
               CircleAvatar(radius: 16, child: Text(_firstChar(b['昵称'] ?? b['uin']))),
               const SizedBox(width: 10),
-              Flexible(
+              // 名字按内容收窄（IntrinsicWidth），药丸紧随其后 —— 别用 Flexible/Expanded，
+              // 否则宽屏下名字把整行撑满，药丸被推到最右边、跟名字断开。
+              IntrinsicWidth(
                 child: Text(_nameUin(b['昵称'], b['uin']),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
               ),
+              const SizedBox(width: 8),
               StatusPill(online ? '在线' : (b['在线'] == false ? '离线' : '在线未知'),
                   level: online ? 'on' : (b['在线'] == false ? 'err' : '')),
               const SizedBox(width: 6),
@@ -269,7 +272,7 @@ class _OverviewPageState extends State<OverviewPage> {
     final injected = b['已注入'] == true;
     final running = b['载荷在跑'] == true;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.symmetric(vertical: 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -277,12 +280,13 @@ class _OverviewPageState extends State<OverviewPage> {
             children: [
               CircleAvatar(radius: 16, child: Text(_firstChar(b['昵称'] ?? b['uin']))),
               const SizedBox(width: 10),
-              Flexible(
+              IntrinsicWidth(
                 child: Text(_nameUin(b['昵称'], b['uin']),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
               ),
+              const SizedBox(width: 8),
               StatusPill(!injected ? '未挂' : (running ? '在跑' : '已挂'),
                   level: !injected ? '' : (running ? 'on' : 'warn')),
             ],
@@ -303,13 +307,14 @@ class _OverviewPageState extends State<OverviewPage> {
     return [
       for (final x in items)
         Padding(
-          padding: const EdgeInsets.symmetric(vertical: 6),
+          padding: const EdgeInsets.symmetric(vertical: 14),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
-                  IntrinsicWidth(
+                  // 容量条目名放缩：名字长就截，药丸不至于被挤没
+                  Flexible(
                     child: Text('${x['名'] ?? ''} | ${x['说明'] ?? ''}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -330,7 +335,7 @@ class _OverviewPageState extends State<OverviewPage> {
           ),
         ),
       Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
+        padding: const EdgeInsets.symmetric(vertical: 14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

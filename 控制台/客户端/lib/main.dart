@@ -168,7 +168,7 @@ class _PanelAppState extends State<PanelApp> {
         tier: look.tier,
         motion: look.motion,
       ),
-      themeMode: ThemeMode.dark,
+      themeMode: dark ? ThemeMode.dark : ThemeMode.system,
       // Web/桌面鼠标滚动要有显式 Scrollbar；触屏滚动物理自适应
       scrollBehavior: const _ConsoleScrollBehavior(),
       home: Shell(look: look),
@@ -327,8 +327,14 @@ class _ShellState extends State<Shell> {
                       key: ValueKey(_i),
                       // 宽屏最大宽度约束（MD3 自适应）：跟机器控制台(:8100)同一套 ——
                       // 正文居中不无限拉宽，两侧留白；窄窗口照常铺满。
-                      child: SizedBox.expand(
-                        child: page.build(widget.look),
+                      child: Align(
+                        alignment: Alignment.topCenter,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 960),
+                          child: SizedBox.expand(
+                            child: page.build(widget.look),
+                          ),
+                        ),
                       ),
                     ),
                   ),
