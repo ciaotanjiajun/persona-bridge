@@ -332,12 +332,25 @@ class _AccountsPageState extends State<AccountsPage> {
             children: [
               CircleAvatar(radius: 20, child: Text(_firstChar(nickname.isEmpty ? u : nickname))),
               const SizedBox(width: 10),
+              // 名字和状态药丸必须在同一行、紧挨着（名字 Flexible 收窄，药丸紧跟），
+              // 别把名字块 Expanded 掉 —— 那样药丸会被顶到卡片最右边，看着跟名字断开。
+              // 副标题另起一行，仍是整行宽。
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(_nameUin(nickname, u),
-                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(_nameUin(nickname, u),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+                        ),
+                        const SizedBox(width: 8),
+                        pill,
+                      ],
+                    ),
                     const SizedBox(height: 2),
                     Text('平台 $platform · 端口 ${link['端口'] ?? '—'} · 投递 ${link['投递'] ?? 'off'}',
                         style: TextStyle(
@@ -352,7 +365,6 @@ class _AccountsPageState extends State<AccountsPage> {
                   ],
                 ),
               ),
-              pill,
             ],
           ),
           const SizedBox(height: 10),
@@ -459,15 +471,24 @@ class _AccountsPageState extends State<AccountsPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(_nameUin(nickname, u),
-                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(_nameUin(nickname, u),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+                        ),
+                        const SizedBox(width: 8),
+                        const StatusPill('未登记', level: 'warn'),
+                      ],
+                    ),
                     const SizedBox(height: 2),
                     Text('平台 $platform · pid ${pid ?? '—'} · 这个号连接这边还没有登记',
                         style: TextStyle(fontSize: 13, color: s.onSurfaceVariant)),
                   ],
                 ),
               ),
-              StatusPill('未登记', level: 'warn'),
             ],
           ),
           const SizedBox(height: 10),

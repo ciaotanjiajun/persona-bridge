@@ -111,7 +111,10 @@ class KvGrid extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Flexible(
+          // 标签固定一列宽、值紧跟其后左对齐 —— 值不再被顶到格子最右边。
+          // 宽屏卡片一格 400+ 宽时，「标签 …… 值」那种靠右收尾看着像两段断开的字。
+          SizedBox(
+            width: 64,
             child: Text(p[0],
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -125,7 +128,6 @@ class KvGrid extends StatelessWidget {
               // 值必须一行收尾：软换行（softWrap:false）+ 截断，别让「232 MB」
               // 这种带空格的值在一格里折成两行。
               child: Text(p[1],
-                  textAlign: TextAlign.right,
                   maxLines: 1,
                   softWrap: false,
                   overflow: TextOverflow.ellipsis,
