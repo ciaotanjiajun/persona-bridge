@@ -109,14 +109,18 @@ class _LogsPageState extends State<LogsPage> {
         // 挤了横向滚不换行。用 Choice（原生 FilterChip）而不是 Seg：
         // SegmentedButton 是一整条外框胶囊，选中段的直角会被外框圆角切成
         // 「方框」—— 机器端(:8100) 早改成一颗颗独立胶囊，这里跟它统一。
-        if (_platOn)
-          FilterRow(label: '平台', children: [
+        // 平台筛选组始终显示；只有「协议端」来源能按平台筛（别的来源是全局日志、
+        // 筛不了平台），非协议端时整组置灰禁用，不再整行闪没。
+        Opacity(
+          opacity: _platOn ? 1 : 0.4,
+          child: FilterRow(label: '平台', children: [
             for (final n in _plats)
-              Choice(n, selected: _plat == n, onTap: () {
+              Choice(n, selected: _plat == n, onTap: _platOn ? () {
                 setState(() => _plat = n);
                 _pull();
-              }),
+              } : null),
           ]),
+        ),
         FilterRow(label: '来源', children: [
           for (final n in _sources)
             Choice(n, selected: _src == n, onTap: () {
