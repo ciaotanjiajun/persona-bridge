@@ -254,6 +254,10 @@ class _AccountsPageState extends State<AccountsPage> {
     final String kvPidLabel;
     final String kvPidValue;
 
+    // 协议端（这个号对应的 systemd 单元）：启停/重启 走 /api/proc
+    final ep = _endpointOf(u);
+    final epUp = (ep?['状态'] ?? '') == 'active';
+
     if (isQQ) {
       final pid = live?['pid'];
       final attached = live?['已注入'] == true;
@@ -307,18 +311,39 @@ class _AccountsPageState extends State<AccountsPage> {
       }
     } else {
       // 轮询类（哔哩哔哩/抖音）：不注进程，活着与否只看协议端（老面板原话）
-      final ep = _endpointOf(u);
-      final epState = ep == null ? '' : (ep['状态'] ?? '').toString();
       kvPidLabel = '单元';
       kvPidValue = ep == null ? '—' : '${ep['单元'] ?? '—'}';
       if (ep == null) {
         pill = const StatusPill('没有配置', level: 'warn');
-      } else if (epState == 'active') {
+      } else if (epUp) {
         pill = const StatusPill('协议端在跑', level: 'on');
       } else {
         pill = const StatusPill('协议端停了', level: 'warn');
       }
       actions.add(_autoStartChip(platform, u));
+    }
+
+    // 协议端启停（老面板每个号都有这一组，之前搬 Flutter 时漏了）
+    if (ep == null) {
+      actions.add(OutlinedButton(
+        onPressed: () => _procAction('启动', u),
+        child: const Text('启动协议端'),
+      ));
+    } else if (epUp) {
+      actions.add(OutlinedButton(
+        onPressed: () => _procAction('重启', u),
+        child: const Text('重启协议端'),
+      ));
+      actions.add(OutlinedButton(
+        onPressed: () => _procAction('停止', u),
+        child: const Text('停止协议端'),
+      ));
+    } else {
+      actions.add(FilledButton.icon(
+        onPressed: () => _procAction('启动', u),
+        icon: const Icon(Icons.power_settings_new, size: 18),
+        label: const Text('启动协议端'),
+      ));
     }
 
     return Container(
@@ -394,6 +419,8 @@ class _AccountsPageState extends State<AccountsPage> {
             ['来源', srcName.isEmpty ? '—' : srcName],
             ['投递', '${link['投递'] ?? 'off'}'],
             [kvPidLabel, kvPidValue],
+            // 协议端（systemd 单元）状态也摆出来：只看载荷看不出协议端死没死
+            if (ep != null) ['协议端', '${ep['单元'] ?? ''} · ${_stateText('${ep['状态'] ?? ''}')}'],
           ]),
         ],
       ),
@@ -401,6 +428,37 @@ class _AccountsPageState extends State<AccountsPage> {
   }
 
   /// /api/procs 的「协议端」里找这个号：{uin, 端口, 单元, 平台, 状态}
+  /// 协议端启停：停止要问一句（停了就不回消息），动作结果写到「操作输出」。
+  Future<void> _procAction(String action, String uin) async {
+    if (action == '停止') {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: const Text('停止协议端'),
+          content: const Text('停掉之后这个号就不回消息了，直到你再点启动。继续？'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('算了')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('停止')),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    }
+    final r = await PanelApi.procAction(action, uin);
+    out.value = '$action协议端 $uin：${r['输出'] ?? r['message'] ?? ''}';
+    _pull();
+  }
+
+  String _stateText(String code) => const {
+        'active': '正常',
+        'inactive': '已停',
+        'failed': '失败',
+        'activating': '启动中',
+        'deactivating': '停止中',
+        'reloading': '重载中',
+      }[code] ??
+      (code.isEmpty ? '未知' : code);
+
   Map<String, dynamic>? _endpointOf(String uin) {
     final list = ((_procs?['协议端'] ?? const []) as List).cast<Map>();
     for (final ep in list) {

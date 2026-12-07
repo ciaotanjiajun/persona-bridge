@@ -84,6 +84,11 @@ class PanelApi {
   static Future<Map<String, dynamic>> links() => get('/api/links');
 
   static Future<Map<String, dynamic>> procs() => get('/api/procs');
+
+  /// 协议端启停：动作 = 启动 / 停止 / 重启，带 uin 定位是哪个号。
+  /// 老面板同一套（POST /api/proc）。
+  static Future<Map<String, dynamic>> procAction(String action, String uin) =>
+      post('/api/proc', {'动作': action, 'uin': uin});
   static Future<Map<String, dynamic>> clean() => get('/api/clean');
   static Future<Map<String, dynamic>> config() => get('/api/config');
   static Future<Map<String, dynamic>> saveConfig(Map<String, dynamic> form) =>
