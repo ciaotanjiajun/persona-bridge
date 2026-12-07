@@ -335,13 +335,16 @@ class LogLine extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (time.isNotEmpty)
-            Text(time.length >= 19 ? time.substring(11, 19) : time,
-                style: TextStyle(
-                  fontSize: 11,
-                  fontFamily: 'monospace',
-                  color: s.outline,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                )),
+            SizedBox(
+              width: 60,
+              child: Text(time.length >= 19 ? time.substring(11, 19) : time,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontFamily: 'monospace',
+                    color: s.outline,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  )),
+            ),
           if (time.isNotEmpty) const SizedBox(width: 10),
           if (tag.isNotEmpty) ...[
             Text(tag,

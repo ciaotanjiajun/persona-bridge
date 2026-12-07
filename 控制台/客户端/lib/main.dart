@@ -168,7 +168,7 @@ class _PanelAppState extends State<PanelApp> {
         tier: look.tier,
         motion: look.motion,
       ),
-      themeMode: dark ? ThemeMode.dark : ThemeMode.system,
+      themeMode: ThemeMode.dark,
       // Web/桌面鼠标滚动要有显式 Scrollbar；触屏滚动物理自适应
       scrollBehavior: const _ConsoleScrollBehavior(),
       home: Shell(look: look),
