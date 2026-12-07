@@ -562,35 +562,27 @@ class _LookDialogState extends State<LookDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _row(
-                '动效档位',
-                Seg<MotionTier>(
-                  segments: [
-                    for (final v in MotionTier.values)
-                      ButtonSegment(value: v, label: Text(v.label)),
-                  ],
-                  selected: {look.motion},
-                  onSelectionChanged: (s) {
-                    look.setMotion(s.first);
-                    setState(() {});
-                  },
-                )),
-            _row(
-                '色系变体',
-                Seg<ColorTier>(
-                  segments: [
-                    for (final v in ColorTier.values)
-                      ButtonSegment(value: v, label: Text(v.label)),
-                  ],
-                  selected: {look.tier},
-                  onSelectionChanged: (s) {
-                    look.setTier(s.first);
-                    setState(() {});
-                  },
-                )),
-            _row(
+            // 老面板 .lookrow 那一套：一行一个「标签 + 控件 + 尾注」，标签列固定 84 ——
+            // 中文标签长短不一也不会把右边控件推得左右乱跳（规格 §6）。
+            _lookRow(
+              '动效档位',
+              Seg<MotionTier>(
+                segments: [
+                  for (final v in MotionTier.values)
+                    ButtonSegment(value: v, label: Text(v.label)),
+                ],
+                selected: {look.motion},
+                onSelectionChanged: (s) {
+                  look.setMotion(s.first);
+                  setState(() {});
+                },
+              ),
+              end: '系统减弱动效时自动降为无动画',
+            ),
+            _lookRow(
               '莫奈取色',
               Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   Switch(
                     value: look.monetOn,
@@ -600,55 +592,63 @@ class _LookDialogState extends State<LookDialog> {
                     },
                   ),
                   const SizedBox(width: 8),
-                  Text(look.stateText, style: const TextStyle(fontSize: 13)),
+                  Text(look.monetOn ? '开' : '关',
+                      style: const TextStyle(fontSize: 13)),
                 ],
               ),
+              end: look.stateText,
             ),
-            _row(
-                '预设种子',
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final (name, hex) in presets)
-                      ActionChip(
-                        label: Text(name, style: const TextStyle(fontSize: 13)),
-                        avatar: CircleAvatar(
-                            backgroundColor:
-                                Color(0xFF000000 | int.parse(hex, radix: 16)),
-                            radius: 7),
-                        onPressed: () {
-                          look.setSeed(hex);
-                          setState(() {});
-                        },
-                      ),
-                  ],
-                )),
-            _row(
-              '自定义色',
+            _lookRow(
+              '预设种子',
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  SizedBox(
-                    width: 150,
-                    child: TextField(
-                      controller: _hex,
-                      decoration: const InputDecoration(
-                        labelText: '十六进制',
-                        hintText: '6750A4',
-                      ),
+                  for (final (name, hex) in presets)
+                    ActionChip(
+                      label: Text(name, style: const TextStyle(fontSize: 13)),
+                      avatar: CircleAvatar(
+                          backgroundColor:
+                              Color(0xFF000000 | int.parse(hex, radix: 16)),
+                          radius: 7),
+                      onPressed: () {
+                        look.setSeed(hex);
+                        setState(() {});
+                      },
                     ),
+                ],
+              ),
+            ),
+            _lookRow(
+              '自定义色',
+              SizedBox(
+                width: 148,
+                child: TextField(
+                  controller: _hex,
+                  decoration: const InputDecoration(
+                    labelText: '十六进制',
+                    hintText: '6750A4',
                   ),
+                ),
+              ),
+              end: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
                   OutlinedButton(
                     onPressed: () {
-                      look.setSeed(_hex.text.trim());
+                      final v = _hex.text.trim();
+                      if (!RegExp(r'^#?[0-9a-fA-F]{6}\$').hasMatch(v)) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('写 6 位十六进制，比如 6750A4')));
+                        return;
+                      }
+                      look.setSeed(v);
                       setState(() {});
                     },
                     child: const Text('用这个色'),
                   ),
-                  TextButton(
+                  const SizedBox(width: 8),
+                  OutlinedButton(
                     onPressed: () {
                       look.resetSeed();
                       setState(() {});
@@ -657,6 +657,22 @@ class _LookDialogState extends State<LookDialog> {
                   ),
                 ],
               ),
+            ),
+            // 色系变体不在老面板里，用同一套排法收在最后一行，别单独占一格造成错位
+            _lookRow(
+              '色系变体',
+              Seg<ColorTier>(
+                segments: [
+                  for (final v in ColorTier.values)
+                    ButtonSegment(value: v, label: Text(v.label)),
+                ],
+                selected: {look.tier},
+                onSelectionChanged: (s) {
+                  look.setTier(s.first);
+                  setState(() {});
+                },
+              ),
+              end: '换了整套 M3 角色的取色方式',
             ),
           ],
         ),
@@ -672,20 +688,41 @@ class _LookDialogState extends State<LookDialog> {
     );
   }
 
-  Widget _row(String label, Widget child) => Padding(
-        padding: const EdgeInsets.only(bottom: 14),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            SizedBox(
-              width: 84,
-              child: Text(label,
-                  style: TextStyle(
-                      fontSize: 13,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant)),
+  /// 一行「标签 + 控件 + 尾注」：标签列固定 84，控件跟着走，尾注靠右不换行。
+  ///
+  /// 跟老面板 .lookrow 同一排法。以前用 Row+Expanded，控件一挤就把标签
+  /// 压成两行、整行高矮不齐，看着就是错位。
+  Widget _lookRow(String label, Widget child, {Object? end}) {
+    // end 收字符串最省事：三段里只有右尾注用到，写成一行提示时直接传文本
+    final Widget? tail = end == null
+        ? null
+        : (end is Widget ? end : Text(end.toString()));
+    final s = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          SizedBox(
+            width: 84,
+            child: Text(label,
+                style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    height: 1.4,
+                    color: s.onSurfaceVariant)),
+          ),
+          const SizedBox(width: 14),
+          Expanded(child: child),
+          if (tail != null) ...[
+            const SizedBox(width: 14),
+            DefaultTextStyle(
+              style: TextStyle(fontSize: 13, height: 1.4, color: s.onSurfaceVariant),
+              child: tail,
             ),
-            Expanded(child: child),
           ],
-        ),
-      );
+        ],
+      ),
+    );
+  }
 }
