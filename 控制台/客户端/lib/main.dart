@@ -277,6 +277,7 @@ class _ShellState extends State<Shell> {
                     ],
                   ),
                 ),
+                const SizedBox(height: 12),
                 for (final p in _pages)
                   NavigationDrawerDestination(
                     icon: Icon(p.icon),

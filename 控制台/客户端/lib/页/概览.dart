@@ -199,7 +199,7 @@ class _OverviewPageState extends State<OverviewPage> {
                 child: Icon(Icons.dns_outlined, size: 17, color: s.onPrimaryContainer),
               ),
               const SizedBox(width: 10),
-              Flexible(
+              IntrinsicWidth(
                 child: Text(_serviceName(unit),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -234,7 +234,7 @@ class _OverviewPageState extends State<OverviewPage> {
             children: [
               CircleAvatar(radius: 16, child: Text(_firstChar(b['昵称'] ?? b['uin']))),
               const SizedBox(width: 10),
-              Expanded(
+              Flexible(
                 child: Text(_nameUin(b['昵称'], b['uin']),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -277,7 +277,7 @@ class _OverviewPageState extends State<OverviewPage> {
             children: [
               CircleAvatar(radius: 16, child: Text(_firstChar(b['昵称'] ?? b['uin']))),
               const SizedBox(width: 10),
-              Expanded(
+              Flexible(
                 child: Text(_nameUin(b['昵称'], b['uin']),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -309,11 +309,14 @@ class _OverviewPageState extends State<OverviewPage> {
             children: [
               Row(
                 children: [
-                  Expanded(
+                  IntrinsicWidth(
                     child: Text('${x['名'] ?? ''} | ${x['说明'] ?? ''}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style:
                             const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
                   ),
+                  const SizedBox(width: 8),
                   StatusPill(x['能清'] == true ? '能清' : '自清',
                       level: x['能清'] == true ? 'warn' : ''),
                 ],
