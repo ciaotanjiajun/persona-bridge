@@ -103,20 +103,31 @@ class _OverviewPageState extends State<OverviewPage> {
         if (tiles.isEmpty)
           const EmptyState('本机信息读不到')
         else
-          // 高度跟着内容走，别用固定宽高比把卡拉出大空底
-          Row(
-            children: [
-              for (var i = 0; i < tiles.length; i++) ...[
-                if (i > 0) const SizedBox(width: 8),
-                Expanded(
-                  child: BigNumberCard(
-                    label: tiles[i]['label']!,
-                    value: tiles[i]['value']!,
-                  ),
-                ),
-              ],
-            ],
-          ),
+          // 高度跟着内容走；宽了一行三个，窄了 2×2 折行，别把大数字压成省略号
+          LayoutBuilder(builder: (context, c) {
+            final cols = c.maxWidth >= 720 ? tiles.length : 2;
+            final rows = <Widget>[];
+            for (var i = 0; i < tiles.length; i += cols) {
+              if (i > 0) rows.add(const SizedBox(height: 8));
+              final slice = tiles.sublist(i, (i + cols).clamp(0, tiles.length));
+              rows.add(Row(
+                children: [
+                  for (var j = 0; j < cols; j++) ...[
+                    if (j > 0) const SizedBox(width: 8),
+                    Expanded(
+                      child: j < slice.length
+                          ? BigNumberCard(
+                              label: slice[j]['label']!,
+                              value: slice[j]['value']!,
+                            )
+                          : const SizedBox.shrink(),
+                    ),
+                  ],
+                ],
+              ));
+            }
+            return Column(crossAxisAlignment: CrossAxisAlignment.start, children: rows);
+          }),
         const SizedBox(height: 16),
         CardBox(
           title: '服务',
@@ -234,9 +245,11 @@ class _OverviewPageState extends State<OverviewPage> {
             children: [
               CircleAvatar(radius: 16, child: Text(_firstChar(b['昵称'] ?? b['uin']))),
               const SizedBox(width: 10),
-              // 名字按内容收窄（IntrinsicWidth），药丸紧随其后 —— 别用 Flexible/Expanded，
-              // 否则宽屏下名字把整行撑满，药丸被推到最右边、跟名字断开。
-              IntrinsicWidth(
+              // 名字用 Flexible：Text 会按内容收窄，药丸紧跟着它，还能在挤的时候让位。
+              // 别用 IntrinsicWidth —— 它算出的宽度比实际排版少一两个像素，
+              // 结果名字末尾被截掉换成「…」（喵呜 1508472365 → 喵呜 150847…）。
+              // 也别用 Expanded —— 那样会把药丸顶到整行最右边，跟名字断开。
+              Flexible(
                 child: Text(_nameUin(b['昵称'], b['uin']),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -280,7 +293,7 @@ class _OverviewPageState extends State<OverviewPage> {
             children: [
               CircleAvatar(radius: 16, child: Text(_firstChar(b['昵称'] ?? b['uin']))),
               const SizedBox(width: 10),
-              IntrinsicWidth(
+              Flexible(
                 child: Text(_nameUin(b['昵称'], b['uin']),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
