@@ -108,7 +108,12 @@ class _AccountsPageState extends State<AccountsPage> {
         return Column(children: [
           _head(),
           Expanded(
-            child: Row(children: [
+            // crossAxisAlignment 必须是 start：Row 默认 center，右栏是
+            // SingleChildScrollView（只占内容高度），会被垂直居中 ——
+            // 详情卡就漂到整页中间，跟左栏的号列表错开一大截。
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
               SizedBox(width: 280, child: _masterList(rows)),
               const SizedBox(width: 16),
               Expanded(
@@ -117,7 +122,8 @@ class _AccountsPageState extends State<AccountsPage> {
                   child: _detailCard(rows[_sel]),
                 ),
               ),
-            ]),
+              ],
+            ),
           ),
         ]);
       }
