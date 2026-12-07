@@ -75,18 +75,11 @@ class _EventsPageState extends State<EventsPage> {
           ],
         ),
         FilterRow(label: '条数', children: [
-          Seg<int>(
-            segments: const [
-              ButtonSegment(value: 200, label: Text('200')),
-              ButtonSegment(value: 400, label: Text('400')),
-              ButtonSegment(value: 800, label: Text('800')),
-            ],
-            selected: {_lines},
-            onSelectionChanged: (v) {
-              setState(() => _lines = v.first);
+          for (final n in const [200, 400, 800])
+            Choice('$n', selected: _lines == n, onTap: () {
+              setState(() => _lines = n);
               _pull();
-            },
-          ),
+            }),
         ]),
         const SizedBox(height: 12),
         Container(

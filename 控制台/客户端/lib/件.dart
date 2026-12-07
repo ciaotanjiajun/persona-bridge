@@ -430,6 +430,28 @@ class EventRow extends StatelessWidget {
 }
 
 /// 页头工具条里的一条「标签 + 控件」。
+/// 筛选芯片 | M3 的「筛选」控件就是芯片（md-filter-chip）。
+///
+/// 一颗一颗独立的圆角胶囊，选中换实底。跟机器端(:8100)同一套。
+/// **不要**用 SegmentedButton 排筛选项 —— 那是一整条外框胶囊，
+/// 选中段的直角会被外框圆角切成「方框」。
+class Choice extends StatelessWidget {
+  const Choice(this.text, {super.key, required this.selected, this.onTap});
+
+  final String text;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return FilterChip(
+      label: Text(text),
+      selected: selected,
+      onSelected: onTap == null ? null : (_) => onTap!(),
+    );
+  }
+}
+
 class FilterRow extends StatelessWidget {
   const FilterRow({super.key, required this.label, required this.children});
 

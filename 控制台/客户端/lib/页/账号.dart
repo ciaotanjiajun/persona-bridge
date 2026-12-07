@@ -596,14 +596,15 @@ class _AccountsPageState extends State<AccountsPage> {
                   decoration: const InputDecoration(labelText: '号（纯数字，号本身就是 uin）'),
                 ),
                 const SizedBox(height: 12),
-                Seg<String>(
-                  segments: const [
-                    ButtonSegment(value: 'QQ', label: Text('QQ')),
-                    ButtonSegment(value: '哔哩哔哩', label: Text('哔哩哔哩')),
-                    ButtonSegment(value: '抖音', label: Text('抖音')),
+                // 平台是筛选项，用 Choice（一颗颗独立胶囊），跟日志页统一。
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final n in const ['QQ', '哔哩哔哩', '抖音'])
+                      Choice(n, selected: platform == n,
+                          onTap: () => set(() => platform = n)),
                   ],
-                  selected: {platform},
-                  onSelectionChanged: (s) => set(() => platform = s.first),
                 ),
               ],
             ),
