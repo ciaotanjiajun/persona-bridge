@@ -56,6 +56,7 @@ class 轮询骨架:
             })
 
     def 轮询(self):
+        _日志轮 = 0                     # 节流：每 30 轮打一条常规日志，别刷屏
         while not self._停.is_set():
             try:
                 self._轮询准备()
@@ -67,6 +68,11 @@ class 轮询骨架:
                 self._统计["轮"] = self._统计.get("轮", 0) + 1
                 self._统计["投递消息"] = self._统计.get("投递消息", 0) + int(n or 0)
                 self._最后成功 = time.time()
+                # 常规日志：每 30 轮打一条心跳，证明「还在跑」，不是哑巴。
+                _日志轮 += 1
+                if _日志轮 % 30 == 0:
+                    日志控制.打("常规", "轮询心跳：累计 %d 轮，投递 %d 条，退避 %.0f 秒" % (
+                        self._统计["轮"], self._统计["投递消息"], self._退避))
                 # 有新消息就快点看下一轮；用 wait 不用 sleep——停的时候要能立刻走
                 self._停.wait(1 if n else self.轮询秒)
             except self._轮询失败类 as e:
