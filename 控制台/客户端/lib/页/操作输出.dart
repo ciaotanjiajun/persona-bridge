@@ -18,21 +18,15 @@ class OutputPage extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        Row(
-          children: [
-            const Expanded(
-              child: Text('操作输出',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w500)),
+        PageHeader(title: '操作输出', actions: [
+          ValueListenableBuilder<String>(
+            valueListenable: out,
+            builder: (context, v, _) => TextButton(
+              onPressed: v.isEmpty ? null : () => out.value = '',
+              child: const Text('清屏'),
             ),
-            ValueListenableBuilder<String>(
-              valueListenable: out,
-              builder: (context, v, _) => TextButton(
-                onPressed: v.isEmpty ? null : () => out.value = '',
-                child: const Text('清屏'),
-              ),
-            ),
-          ],
-        ),
+          ),
+        ]),
         const SizedBox(height: 14),
         ValueListenableBuilder<String>(
           valueListenable: out,

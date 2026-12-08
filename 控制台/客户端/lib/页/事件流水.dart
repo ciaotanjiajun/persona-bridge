@@ -51,29 +51,24 @@ class _EventsPageState extends State<EventsPage> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        Row(
-          children: [
-            const Expanded(
-              child:
-                  Text('事件流水', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w500)),
-            ),
-            Seg<bool>(
-              segments: const [
-                ButtonSegment(value: false, label: Text('手动')),
-                ButtonSegment(value: true, label: Text('自动')),
-              ],
-              selected: {_auto},
-              onSelectionChanged: (v) => setState(() => _auto = v.first),
-            ),
-            const SizedBox(width: 8),
-            FilledButton.tonal(onPressed: _pull, child: const Text('刷新')),
-            const SizedBox(width: 4),
-            TextButton(
-              onPressed: () => setState(() => _rows = []),
-              child: const Text('清屏'),
-            ),
-          ],
-        ),
+        PageHeader(title: '事件流水', actions: [
+          Seg<bool>(
+            segments: const [
+              ButtonSegment(value: false, label: Text('手动')),
+              ButtonSegment(value: true, label: Text('自动')),
+            ],
+            selected: {_auto},
+            onSelectionChanged: (v) => setState(() => _auto = v.first),
+          ),
+          const SizedBox(width: 8),
+          FilledButton.tonal(onPressed: _pull, child: const Text('刷新')),
+          const SizedBox(width: 4),
+          TextButton(
+            onPressed: () => setState(() => _rows = []),
+            child: const Text('清屏'),
+          ),
+        ]),
+        const SizedBox(height: 14),
         FilterRow(label: '条数', children: [
           for (final n in const [200, 400, 800])
             Choice('$n', selected: _lines == n, onTap: () {

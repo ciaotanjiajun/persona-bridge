@@ -1,12 +1,47 @@
-/// 面板的共享零件 | 概览大数字、键值网格、状态药丸、空状态、日志行
+/// 控制台共享零件 | 页头、概览大数字、键值网格、状态药丸、空状态、日志行
 ///
-/// 形制对齐老面板（前端/index.html）里已经调好的那套：值靠右收尾、标签一列值一列、
-/// 状态三档只走角色色、空状态有脸。这里只是换成 Flutter 的写法。
+/// 机器端(:8100)与连接端(:8000)共用同一套组件 —— 视觉/组件/交互完全一致。
+/// **本文件两端镜像**：改一处就必须同步另一处，别让两个控制台长歪。
 library;
 
 import 'package:flutter/material.dart';
 
 import '主题.dart';
+
+/// 留白规格 | 全站统一，页头/间距都从这里认，别再各页各写一个数。
+///
+/// - 页面内容边距：16（`EdgeInsets.all(16)`；底部撑满的页可用 `fromLTRB(16, 16, 16, 0)`）
+/// - 页头与其下第一块（筛选行/正文）：`SizedBox(height: 14)`
+/// - 筛选行组与其下正文：`SizedBox(height: 12)`（FilterRow 自带行间 8 不动）
+/// - 相邻卡片/大区块之间：`SizedBox(height: 12)`（表单卡堆）/ 16（仪表、概览的大分区）
+class PageHeader extends StatelessWidget {
+  const PageHeader({super.key, required this.title, this.actions = const []});
+
+  /// 页面标题（全中文）。
+  final String title;
+
+  /// 右侧动作（按钮/药丸/说明文字），垂直居中、从左到右挨个排。
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) {
+    // 定高 40：不管右边摆不摆按钮、按钮多高，标题都钉在同一高度上。
+    // 以前有的页拿 Row 裸排（按钮把标题顶矮半截）、有的页裸 Text 顶格，
+    // 标题位置跟着动作区走 —— 用户说「有的模块标题位置不一样」就是这。
+    return SizedBox(
+      height: 40,
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(title,
+                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w500)),
+          ),
+          ...actions,
+        ],
+      ),
+    );
+  }
+}
 
 /// 本机 KPI 的大数字卡（概览顶上那排）。
 class BigNumberCard extends StatelessWidget {
@@ -184,7 +219,6 @@ class StatusPill extends StatelessWidget {
   const StatusPill(this.text, {super.key, this.level = ''});
 
   final String text;
-
   /// ''=常态 · 'on' · 'warn' · 'err'
   final String level;
 
@@ -428,6 +462,7 @@ class EventRow extends StatelessWidget {
     );
   }
 }
+
 /// 胶囊导航栏里的一条选项数据（标签 + 是否选中 + 点按）。
 ///
 /// 「胶囊导航栏」= 一条胶囊外框包住整排选项，当前项是框里的实底小胶囊
@@ -651,6 +686,11 @@ class _CapItem extends StatelessWidget {
     );
   }
 }
+/// 字节数 → 人话（B / KB / MB / GB，统一 1 位小数、GB 2 位）。
+///
+/// 两个控制台全站唯一的一套换算 —— 以前四处各写各的（仪表 有 GB、插件扩展 的
+/// `_size`/`_bytes` 涨到 MB 就不再往上、概览 的 GB 又是 2 位小数），同一个数
+/// 在不同地方看着不一样大，用户说的「大小不一致」就是这。
 /// 精度规矩：B 整数、KB/MB 1 位、GB 2 位（GB 太大 1 位看不出差别）。
 String fmtSize(dynamic bytes) {
   final b = (bytes is num) ? bytes.toDouble() : double.tryParse('$bytes') ?? 0;

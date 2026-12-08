@@ -71,40 +71,35 @@ class _LogsPageState extends State<LogsPage> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        Row(
-          children: [
-            const Expanded(
-              child:
-                  Text('运行日志', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w500)),
-            ),
-            Seg<bool>(
-              segments: const [
-                ButtonSegment(value: false, label: Text('手动')),
-                ButtonSegment(value: true, label: Text('自动')),
-              ],
-              selected: {_auto},
-              onSelectionChanged: (v) => setState(() => _auto = v.first),
-            ),
-            const SizedBox(width: 8),
-            FilledButton.tonal(onPressed: _pull, child: const Text('刷新')),
-            const SizedBox(width: 4),
-            TextButton(
-              onPressed: () async {
-                final r = await PanelApi.get('/api/logs/export/trace', {'账号': _uin, '行数': '3000'});
-                out.value = '导出追踪：${r['message'] ?? '已下载'}';
-              },
-              child: const Text('导出追踪'),
-            ),
-            TextButton(
-              onPressed: () async {
-                final r = await PanelApi.get(
-                    '/api/logs/export/trace', {'账号': _uin, '行数': '3000', '打包': '是'});
-                out.value = '打包留样：${r['message'] ?? '已下载'}';
-              },
-              child: const Text('打包留样'),
-            ),
-          ],
-        ),
+        PageHeader(title: '运行日志', actions: [
+          Seg<bool>(
+            segments: const [
+              ButtonSegment(value: false, label: Text('手动')),
+              ButtonSegment(value: true, label: Text('自动')),
+            ],
+            selected: {_auto},
+            onSelectionChanged: (v) => setState(() => _auto = v.first),
+          ),
+          const SizedBox(width: 8),
+          FilledButton.tonal(onPressed: _pull, child: const Text('刷新')),
+          const SizedBox(width: 4),
+          TextButton(
+            onPressed: () async {
+              final r = await PanelApi.get('/api/logs/export/trace', {'账号': _uin, '行数': '3000'});
+              out.value = '导出追踪：${r['message'] ?? '已下载'}';
+            },
+            child: const Text('导出追踪'),
+          ),
+          TextButton(
+            onPressed: () async {
+              final r = await PanelApi.get(
+                  '/api/logs/export/trace', {'账号': _uin, '行数': '3000', '打包': '是'});
+              out.value = '打包留样：${r['message'] ?? '已下载'}';
+            },
+            child: const Text('打包留样'),
+          ),
+        ]),
+        const SizedBox(height: 14),
         // 筛选行序照老前端 page-log：平台 → 来源 → 条数，一组一行定高 44、
         // 挤了横向滚不换行。用 Choice（原生 FilterChip）而不是 Seg：
         // SegmentedButton 是一整条外框胶囊，选中段的直角会被外框圆角切成

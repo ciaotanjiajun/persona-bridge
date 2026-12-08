@@ -134,21 +134,15 @@ class _AccountsPageState extends State<AccountsPage> {
   /// 页面头：标题 + 登录 / 清残留通道
   Widget _head() => Padding(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-        child: Row(
-          children: [
-            const Expanded(
-              child: Text('平台账号',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w500)),
-            ),
-            FilledButton.icon(
-              onPressed: _addAccount,
-              icon: const Icon(Icons.login, size: 18),
-              label: const Text('登录'),
-            ),
-            const SizedBox(width: 8),
-            TextButton(onPressed: _cleanChannels, child: const Text('清残留通道')),
-          ],
-        ),
+        child: PageHeader(title: '平台账号', actions: [
+          FilledButton.icon(
+            onPressed: _addAccount,
+            icon: const Icon(Icons.login, size: 18),
+            label: const Text('登录'),
+          ),
+          const SizedBox(width: 8),
+          TextButton(onPressed: _cleanChannels, child: const Text('清残留通道')),
+        ]),
       );
 
   /// 宽屏左栏：号列表（一行一号，InkWell 自带悬停/Tab 焦点）
@@ -204,21 +198,15 @@ class _AccountsPageState extends State<AccountsPage> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        Row(
-          children: [
-            const Expanded(
-              child: Text('平台账号',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w500)),
-            ),
-            FilledButton.icon(
-              onPressed: _addAccount,
-              icon: const Icon(Icons.login, size: 18),
-              label: const Text('登录'),
-            ),
-            const SizedBox(width: 8),
-            TextButton(onPressed: _cleanChannels, child: const Text('清残留通道')),
-          ],
-        ),
+        PageHeader(title: '平台账号', actions: [
+          FilledButton.icon(
+            onPressed: _addAccount,
+            icon: const Icon(Icons.login, size: 18),
+            label: const Text('登录'),
+          ),
+          const SizedBox(width: 8),
+          TextButton(onPressed: _cleanChannels, child: const Text('清残留通道')),
+        ]),
         const SizedBox(height: 14),
         if (rows.isEmpty)
           const EmptyState('连接这边还没有号')

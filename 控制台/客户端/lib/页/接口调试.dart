@@ -32,7 +32,7 @@ class _DebugPageState extends State<DebugPage> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        const Text('接口调试', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w500)),
+        const PageHeader(title: '接口调试'),
         const SizedBox(height: 14),
         CardBox(
           title: '发一条',

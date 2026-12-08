@@ -85,21 +85,14 @@ class _OverviewPageState extends State<OverviewPage> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        Row(
-          children: [
-            const Expanded(
-              child: Text('运行概览',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w500)),
-            ),
-            Text((d['时间'] ?? '').toString(),
-                style: TextStyle(
-                    fontSize: 13,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant)),
-            const SizedBox(width: 12),
-            FilledButton.tonal(onPressed: _pull, child: const Text('刷新')),
-          ],
-        ),
-        const SizedBox(height: 12),
+        PageHeader(title: '运行概览', actions: [
+          Text((d['时间'] ?? '').toString(),
+              style: TextStyle(
+                  fontSize: 13, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+          const SizedBox(width: 12),
+          FilledButton.tonal(onPressed: _pull, child: const Text('刷新')),
+        ]),
+        const SizedBox(height: 14),
         if (tiles.isEmpty)
           const EmptyState('本机信息读不到')
         else
