@@ -45,9 +45,8 @@ class _AccountsPageState extends State<AccountsPage> {
   }
 
   Future<void> _pull() async {
-    final a = await PanelApi.accounts();
-    final l = await PanelApi.links();
-    final p = await PanelApi.procs();
+    // 三个接口互不依赖，并行拉取减少等待
+    final (a, l, p) = await (PanelApi.accounts(), PanelApi.links(), PanelApi.procs()).wait;
     if (!mounted) return;
     setState(() {
       if (a['ok'] == false) {

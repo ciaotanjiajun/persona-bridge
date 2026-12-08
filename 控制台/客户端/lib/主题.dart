@@ -1,11 +1,9 @@
-/// 面板主题 | M3E + MD3 谷歌风格
+/// 面板主题 | MD3（Material You）谷歌风格
 ///
 /// 色：种子色 → 全套 ColorScheme，走 flex_seed_scheme（PiliPlus 同款做法）。
-///     变体两档：`expressive`（M3E，谷歌 2025 起的新风格）/ `tonalSpot`（MD3 基线，
-///     Android 12/13 那套 Material You 默认）。默认 M3E。
-/// 形：形状台阶照 m3e-canvas 的 KIND_SPEC —— 卡片 20、对话框 28、字段 16、
-///     菜单 12、snackbar 8、按钮=胶囊。圆角档位系数同款（rounded ×1）。
-/// 动：标准档 cubic-bezier(.2,0,0,1) 进 200 / 出 100（m3e-canvas MotionScheme.standard）；
+///     固定 `tonalSpot`（MD3 基线，Android 12/13 那套 Material You 默认）。
+/// 形：卡片 20、对话框 28、字段 16、菜单 12、snackbar 8、按钮=胶囊。
+/// 动：标准档 cubic-bezier(.2,0,0,1) 进 200 / 出 100；
 ///     表现力档给一点回弹。系统「减弱动效」由系统自己压。
 /// 字：全站只有五档 —— 11 辅助 / 13 正文 / 15 小标题·操作 / 18 页标题 / 24 大数字。
 ///     任何 Text 只能取档，别再发明第六种字号。字重只用 400/500 两档（M3 规矩）。
@@ -13,16 +11,6 @@ library;
 
 import 'package:flex_seed_scheme/flex_seed_scheme.dart';
 import 'package:flutter/material.dart';
-
-/// 色系变体两档（外观弹层里可换）。
-enum ColorTier {
-  expressive('M3E 表现力', FlexSchemeVariant.expressive),
-  baseline('MD3 基线', FlexSchemeVariant.tonalSpot);
-
-  const ColorTier(this.label, this.variant);
-  final String label;
-  final FlexSchemeVariant variant;
-}
 
 /// 动效两档（外观弹层里可换）。
 enum MotionTier {
@@ -33,7 +21,7 @@ enum MotionTier {
   final String label;
 }
 
-/// M3/M3E 形状令牌（数字照 m3e-canvas 的 lib/tokens.ts：KIND_SPEC + 形状台阶）。
+/// MD3 形状令牌（卡片 20、对话框 28、字段 16、按钮=胶囊）。
 class Shape {
   static const scale = 1.0; // scaleR() 的 rounded 档（square ×0.35 / full ×1.6）
   static double get xs => 4 * scale;
@@ -45,7 +33,7 @@ class Shape {
   static const pill = 999.0;
 }
 
-/// 全站唯一的进场曲线（m3e-canvas MotionScheme.standard）。
+/// 全站唯一的进场曲线。
 const motionStandard = Cubic(0.2, 0, 0, 1);
 const motionSpring = Curves.easeOutBack;
 
@@ -58,27 +46,26 @@ Duration motionDuration(MotionTier t, {bool enter = true}) => t == MotionTier.ex
     : Duration(milliseconds: enter ? 200 : 100);
 
 /// 一个种子色 + 变体 → 一套 ColorScheme（浅/深各一）。
-({ColorScheme light, ColorScheme dark}) seedSchemes(Color seed, ColorTier tier) => (
-      light: SeedColorScheme.fromSeeds(primaryKey: seed, variant: tier.variant),
+({ColorScheme light, ColorScheme dark}) seedSchemes(Color seed) => (
+      light: SeedColorScheme.fromSeeds(primaryKey: seed, variant: FlexSchemeVariant.tonalSpot),
       dark: SeedColorScheme.fromSeeds(
         primaryKey: seed,
-        variant: tier.variant,
+        variant: FlexSchemeVariant.tonalSpot,
         brightness: Brightness.dark,
       ),
     );
 
-/// 拼 ThemeData。莫奈关掉/没种子时走 M3 基线紫（#6750A4，m3e-canvas 的莫奈紫）。
+/// 拼 ThemeData。莫奈关掉/没种子时走 MD3 基线紫（#6750A4）。
 ThemeData buildTheme({
   required Brightness brightness,
   Color? seed,
-  ColorTier tier = ColorTier.expressive,
   MotionTier motion = MotionTier.standard,
 }) {
   final effectiveSeed = seed ?? const Color(0xFF6750A4);
   final scheme = brightness == Brightness.dark
       ? SeedColorScheme.fromSeeds(
-          primaryKey: effectiveSeed, variant: tier.variant, brightness: Brightness.dark)
-      : SeedColorScheme.fromSeeds(primaryKey: effectiveSeed, variant: tier.variant);
+          primaryKey: effectiveSeed, variant: FlexSchemeVariant.tonalSpot, brightness: Brightness.dark)
+      : SeedColorScheme.fromSeeds(primaryKey: effectiveSeed, variant: FlexSchemeVariant.tonalSpot);
 
   return ThemeData(
     useMaterial3: true,
@@ -140,7 +127,7 @@ ThemeData buildTheme({
       ),
     ),
 
-    // ---- 控件：按钮胶囊（M3 的做法，m3e-canvas 的 R_FULL 同款）----
+    // ---- 控件：按钮胶囊（MD3 标准做法）----
     segmentedButtonTheme: SegmentedButtonThemeData(
       style: ButtonStyle(
         // 胶囊导航：整条圆角胶囊，每段也是圆角（选中不显方框）
@@ -189,7 +176,7 @@ ThemeData buildTheme({
       style: IconButton.styleFrom(foregroundColor: scheme.primary),
     ),
 
-    // ---- 字段：圆角 16（m3e-canvas textField r16）----
+    // ---- 字段：圆角 16 ----
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: scheme.surfaceContainer,
@@ -218,7 +205,7 @@ ThemeData buildTheme({
           displayColor: scheme.onSurface,
         ),
 
-    // ---- 动效：全站一条曲线（m3e-canvas「没有过冲没有回弹」的标准档），
+    // ---- 动效：全站一条曲线（「没有过冲没有回弹」的标准档），
     //      进出场统一 FadeUpwards（淡入 + 上浮，跟老面板 rise 一致）----
     pageTransitionsTheme: const PageTransitionsTheme(
       builders: {

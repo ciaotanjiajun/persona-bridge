@@ -4,7 +4,7 @@
 /// 自己占一个本地端口，管 QQ/B站/抖音 的号、注入、日志、参数。
 /// 服务端（服务端/服务.py）一个字没改，还是那一套 /api/*。
 ///
-/// 外观：M3E/MD3 谷歌风格（见 主题.dart）。莫奈取色的种子走 /api/monet（壁纸），
+/// 外观：MD3（Material You）谷歌风格（见 主题.dart）。莫奈取色的种子走 /api/monet（壁纸），
 /// 手动种子优先 —— 跟老控制台一个优先级。
 library;
 
@@ -31,12 +31,11 @@ Future<void> main() async {
   runApp(PanelApp(prefs: prefs));
 }
 
-/// 外观状态：莫奈取色 + 色系变体 + 动效档。各页都拿它换主题。
+/// 外观状态：莫奈取色 + 动效档。各页都拿它换主题。
 class Look extends ChangeNotifier {
   Look(this._prefs) {
     monetOn = _prefs.getBool('莫奈开') ?? true;
     manualSeed = _prefs.getString('莫奈种子') ?? '';
-    tier = ColorTier.values[_prefs.getInt('色系档') ?? 0];
     motion = MotionTier.values[_prefs.getInt('动效档') ?? 0];
   }
 
@@ -47,7 +46,6 @@ class Look extends ChangeNotifier {
   String wallSeed = '';
   String wallSeedLight = '';
   String wallSeedDark = '';
-  ColorTier tier = ColorTier.expressive;
   MotionTier motion = MotionTier.standard;
 
   /// 有效种子：手动优先，其次壁纸（深色走深色种子）。
@@ -92,12 +90,6 @@ class Look extends ChangeNotifier {
     monetOn = true;
     await _prefs.setString('莫奈种子', '');
     await _prefs.setBool('莫奈开', true);
-    notifyListeners();
-  }
-
-  Future<void> setTier(ColorTier v) async {
-    tier = v;
-    await _prefs.setInt('色系档', v.index);
     notifyListeners();
   }
 
@@ -159,13 +151,11 @@ class _PanelAppState extends State<PanelApp> {
       theme: buildTheme(
         brightness: Brightness.light,
         seed: look.effectiveSeed(false),
-        tier: look.tier,
         motion: look.motion,
       ),
       darkTheme: buildTheme(
         brightness: Brightness.dark,
         seed: look.effectiveSeed(true),
-        tier: look.tier,
         motion: look.motion,
       ),
       themeMode: dark ? ThemeMode.dark : ThemeMode.system,
@@ -215,6 +205,16 @@ class Shell extends StatefulWidget {
 class _ShellState extends State<Shell> {
   int _i = 0;
 
+  /// 页面 widget 缓存：IndexedStack 保活，切页不销毁 State，回来不转圈。
+  /// 首次进入时各页 initState 自己 _pull()，之后定时器持续刷新。
+  late final List<Widget> _alive;
+
+  @override
+  void initState() {
+    super.initState();
+    _alive = [for (final p in _pages) p.build(widget.look)];
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = Theme.of(context).colorScheme;
@@ -226,7 +226,6 @@ class _ShellState extends State<Shell> {
     // 侧栏（NavigationDrawer）固定占 360，宽屏才划算。840~1100 用 NavigationRail（80），
     // 否则 950 逻辑宽（高 DPI 缩放的 1917 物理像素）时正文只剩 590，卡片全被压变形。
     final bool medium = w < 1100;
-    final page = _pages[_i];
     return Scaffold(
       // Compact 用底部导航（单手拇指热区）：前 5 个常用的进底栏，
       // 其余的收进「更多」弹层。
@@ -334,7 +333,9 @@ class _ShellState extends State<Shell> {
                         child: ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 960),
                           child: SizedBox.expand(
-                            child: page.build(widget.look),
+                            // IndexedStack 保活所有页面：切换时旧页 State 不销毁，
+                            // 切回来数据还在、不转圈（原来是每次切换都重建 → 转圈）。
+                            child: IndexedStack(index: _i, children: _alive),
                           ),
                         ),
                       ),
@@ -518,7 +519,7 @@ class _TopBarState extends State<TopBar> {
   }
 }
 
-/// 外观弹层：动效两档 / 色系变体 / 莫奈取色 / 预设种子 / 自定义换色。
+/// 外观弹层：动效两档 / 莫奈取色 / 预设种子 / 自定义换色。
 class LookDialog extends StatefulWidget {
   const LookDialog({super.key, required this.look});
   final Look look;
@@ -658,22 +659,7 @@ class _LookDialogState extends State<LookDialog> {
                 ],
               ),
             ),
-            // 色系变体不在老面板里，用同一套排法收在最后一行，别单独占一格造成错位
-            _lookRow(
-              '色系变体',
-              Seg<ColorTier>(
-                segments: [
-                  for (final v in ColorTier.values)
-                    ButtonSegment(value: v, label: Text(v.label)),
-                ],
-                selected: {look.tier},
-                onSelectionChanged: (s) {
-                  look.setTier(s.first);
-                  setState(() {});
-                },
-              ),
-              end: '换了整套 M3 角色的取色方式',
-            ),
+
           ],
         ),
         ),
