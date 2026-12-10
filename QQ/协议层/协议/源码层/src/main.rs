@@ -38,15 +38,10 @@ async fn main() -> anyhow::Result<()> {
     let 钩 = Arc::new(钩子::new(&运行时目录));
     端.设钩子(钩.clone());
 
-    // 3. 等载荷挂上（不因此退出，防 systemd 永久 failed）
-    log::info!("等载荷连接…");
-    keepalive::等载荷(&端, 2, 15).await;
-
-    // 4. 启动保活（心跳 30s / 看护 8s / 登录态 0.5s）
-    keepalive::启动保活(端.clone());
-    log::info!("保活已启动（心跳/看护/登录态轮询）");
-
-    // 5. 启动 HTTP 动作服务（tokio::spawn，不阻塞主循环）
+    // 3. 先启动 HTTP 动作服务（tokio::spawn，不阻塞主循环）。
+    //    必须在「等载荷」之前：载荷没挂上时机器人也要能 get_status / 发动作，
+    //    否则动作服务永远不起，机器人侧就一直报「无心跳」。
+    //    （对齐 B 站/抖音协议端的顺序：HTTP 先起，轮询/心跳后起。）
     {
         let 服务 = 动作服务::new(端.clone(), "127.0.0.1", 动作端口, &token);
         tokio::spawn(async move {
@@ -55,6 +50,14 @@ async fn main() -> anyhow::Result<()> {
             }
         });
     }
+
+    // 4. 等载荷挂上（不因此退出，防 systemd 永久 failed）
+    log::info!("等载荷连接…");
+    keepalive::等载荷(&端, 2, 15).await;
+
+    // 5. 启动保活（心跳 30s / 看护 8s / 登录态 0.5s）
+    keepalive::启动保活(端.clone());
+    log::info!("保活已启动（心跳/看护/登录态轮询）");
 
     // 6. 跑协议端事件循环（阻塞直到进程退出）
     端.跑();

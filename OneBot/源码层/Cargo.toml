@@ -6,6 +6,8 @@ edition = "2021"
 [lib]
 name = "onebot"
 path = "src/lib.rs"
+# rlib 给内部 bin 用；cdylib 导出 .so 给 Python ctypes 调用
+crate-type = ["rlib", "cdylib"]
 
 [[bin]]
 name = "服务端"
