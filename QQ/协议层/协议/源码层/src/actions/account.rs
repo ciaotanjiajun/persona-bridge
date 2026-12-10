@@ -63,12 +63,36 @@ pub fn 退出登录(端: &协议端, params: &serde_json::Value) -> serde_json::
     }
 }
 
-/// 在线/健康状态
+/// 在线/健康状态 —— 字段对齐 Python 版 账号.py 的 get_status，控制台概览页全靠它
 pub fn 取状态(端: &协议端, _params: &serde_json::Value) -> serde_json::Value {
-    let 在线 = 端.钩子().map(|g| g.健康()).unwrap_or(false);
+    let 钩 = 端.钩子();
+    // 「在线」= 载荷健康（socket 还在 / 最近收过包），跟 Python 端.在线 同口径
+    let 在线 = 钩.as_ref().map(|g| g.健康()).unwrap_or(false);
+    let 现在 = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let 最后收包 = 钩.as_ref().map(|g| g.最后收包()).unwrap_or(0);
     serde_json::json!({
-        "status": "ok", "retcode": 0,
-        "data": {"online": 在线, "good": true}
+        "status": "ok",
+        "retcode": 0,
+        "data": {
+            "online": 在线,
+            "good": 在线,
+            "status": if 在线 { "online" } else { "offline" },
+            "app_name": "qq-protocol",
+            "app_version": env!("CARGO_PKG_VERSION"),
+            "账号": 端.取自己账号(),
+            "消息源": 端.消息源(),
+            "日志级别": "",
+            "uptime": 现在.saturating_sub(端.启动时刻()),
+            "计数": {
+                "收包": 钩.as_ref().map(|g| g.收包数()).unwrap_or(0),
+            },
+            "最后收包": 最后收包,
+            "健康": 在线,
+            "载荷pid": 钩.as_ref().map(|g| g.pid()).unwrap_or(0),
+        }
     })
 }
 

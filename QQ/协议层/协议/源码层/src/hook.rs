@@ -13,6 +13,14 @@ pub struct 钩子 {
     #[allow(dead_code)]
     登录态: Mutex<serde_json::Value>,
     应答缓存: Mutex<HashMap<String, (Vec<u8>, i64)>>,
+    /// 最后一次收到上行包的 unix 秒（控制台「距上次收包 / 健康」要看它）
+    最后收包: std::sync::atomic::AtomicI64,
+    /// 累计收包数（get_status 的 计数 用）
+    收包数: std::sync::atomic::AtomicI64,
+    /// 载荷运行时目录（健康检查要拿它去 glob socket）
+    运行时目录: std::sync::Arc<parking_lot::Mutex<String>>,
+    /// 载荷进程 pid（从 mojo.<pid>.control.sock 推出来；0 = 不知道）
+    载荷pid: std::sync::atomic::AtomicI64,
 }
 
 impl 钩子 {
@@ -22,7 +30,33 @@ impl 钩子 {
             上行回调: std::sync::Arc::new(parking_lot::Mutex::new(None)),
             登录态: Mutex::new(serde_json::json!({"loggedIn": false, "uin": ""})),
             应答缓存: Mutex::new(HashMap::new()),
+            最后收包: std::sync::atomic::AtomicI64::new(0),
+            收包数: std::sync::atomic::AtomicI64::new(0),
+            运行时目录: std::sync::Arc::new(parking_lot::Mutex::new(运行时目录.to_string())),
+            载荷pid: std::sync::atomic::AtomicI64::new(0),
         }
+    }
+
+    /// 最后一次收到上行包的 unix 秒（0 = 还没收过）
+    pub fn 最后收包(&self) -> i64 {
+        self.最后收包.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// 累计收包数
+    pub fn 收包数(&self) -> i64 {
+        self.收包数.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// 记一笔收包（收包循环里调）
+    fn 记收包(&self) {
+        self.最后收包.store(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or(0),
+            std::sync::atomic::Ordering::SeqCst,
+        );
+        self.收包数.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     }
 
     /// 连接到载荷层
@@ -89,7 +123,10 @@ impl 钩子 {
     /// 处理接收到的帧
     async fn _处理帧(&self, 帧: 帧) {
         let cmd = 帧.命令名();
-        
+
+        // 不管应答还是上行，收到帧就记一笔收包（健康/距上次收包要用）
+        self.记收包();
+
         // 检查是否是应答
         if cmd.starts_with("response.") {
             let 原命令 = cmd.trim_start_matches("response.");
@@ -109,16 +146,58 @@ impl 钩子 {
         self.登录态.lock().await.clone()
     }
 
-    /// 获取 PID
+    /// 获取载荷 PID（从 mojo.<pid>.control.sock 推出来；0 = 不知道）
     pub fn pid(&self) -> i64 {
-        // TODO: 从载荷层获取 PID
+        let 已知 = self.载荷pid.load(std::sync::atomic::Ordering::SeqCst);
+        if 已知 > 0 {
+            return 已知;
+        }
+        // 扫运行时目录下的 mojo.<pid>.control.sock，把 pid 记下来
+        let 目录 = self.运行时目录.lock().clone();
+        if let Ok(entries) = std::fs::read_dir(&目录) {
+            for entry in entries.flatten() {
+                let 名 = entry.file_name().to_string_lossy().to_string();
+                if 名.starts_with("mojo.") && 名.ends_with(".control.sock") {
+                    if let Some(pid) = 名.split('.').nth(1).and_then(|s| s.parse::<i64>().ok()) {
+                        self.载荷pid.store(pid, std::sync::atomic::Ordering::SeqCst);
+                        return pid;
+                    }
+                }
+            }
+        }
         0
     }
 
-    /// 检查健康状态
+    /// 检查健康状态 —— socket 还在＝载荷真在跑（跟 Python 版同判据）。
+    /// 镜像映射着但 socket 没了，说明是卸载过或服务停了。
     pub fn 健康(&self) -> bool {
-        // TODO: 实现健康检查
-        true
+        // 1) 帧会话还连着 → 健康
+        //    （帧会话的 已连接 是 async，这里用「最近收过包」代替，避免阻塞）
+        let 最后 = self.最后收包();
+        let 现在 = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        // 2 分钟内收过包就算健康（心跳 30s 一轮，4 个心跳没来就不健康）
+        if 最后 > 0 && 现在 - 最后 < 120 {
+            return true;
+        }
+        // 2) 还没收过包 → 看载荷 socket 在不在
+        self.pid() > 0 && self._socket在()
+    }
+
+    /// 运行时目录里还有没有 mojo.*.sock（健康判据的兜底）
+    fn _socket在(&self) -> bool {
+        let 目录 = self.运行时目录.lock().clone();
+        if let Ok(entries) = std::fs::read_dir(&目录) {
+            for entry in entries.flatten() {
+                let 名 = entry.file_name().to_string_lossy().to_string();
+                if 名.starts_with("mojo.") && 名.contains(".sock") {
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     /// 设置上行回调（收到上行包时调用）

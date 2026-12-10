@@ -83,29 +83,74 @@ async fn 处理请求(
     }
 
     match (req.method(), req.uri().path()) {
-        (&Method::POST, "/") | (&Method::POST, "/onebot") => {
-            let body_bytes = hyper::body::to_bytes(req.into_body()).await?;
-            let action_req: serde_json::Value = serde_json::from_slice(&body_bytes)?;
-            
-            let action = action_req.get("action")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
-            let params = action_req.get("params")
-                .cloned()
-                .unwrap_or(serde_json::json!({}));
-            
-            let result = 处理动作(&端, action, params);
+        // GET /  /status  /get_status → get_status（控制台探活走这条）
+        (&Method::GET, "/") | (&Method::GET, "/status") | (&Method::GET, "/get_status") => {
+            let result = 处理动作(&端, "get_status", serde_json::json!({}));
             let json = serde_json::to_string(&result)?;
-            
             Ok(Response::builder()
                 .status(StatusCode::OK)
-                .header("Content-Type", "application/json")
+                .header("Content-Type", "application/json; charset=utf-8")
+                .body(Body::from(json))?)
+        }
+        // POST：三种姿势都认
+        //   /            → action 在 body 的 action 字段
+        //   /onebot      → 同上（机器人侧老路径）
+        //   /get_status  → 路径末段当 action（控制台 _调协议端 走这条）
+        //   /v12/<action>→ 去掉 v12 前缀当 action
+        (&Method::POST, _) => {
+            let raw_path = req.uri().path().trim_matches('/').to_string();
+            let body_bytes = hyper::body::to_bytes(req.into_body()).await?;
+            let mut 参数: serde_json::Value = serde_json::from_slice(&body_bytes)
+                .unwrap_or(serde_json::json!({}));
+
+            // 路径末段（去 v12 前缀）——跟 Python v12.动作名 同口径
+            let 路径段 = if raw_path.starts_with("v12/") {
+                raw_path[4..].to_string()
+            } else if raw_path == "v12" {
+                String::new()
+            } else {
+                raw_path
+            };
+
+            // action 优先取路径末段（非空且不是 onebot），否则取 body 的 action
+            let 动作名 = if !路径段.is_empty() && 路径段 != "onebot" {
+                路径段
+            } else {
+                参数.get("action")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string()
+            };
+
+            if 动作名.is_empty() {
+                return Ok(Response::builder()
+                    .status(StatusCode::BAD_REQUEST)
+                    .header("Content-Type", "application/json; charset=utf-8")
+                    .body(Body::from(r#"{"status":"failed","retcode":1400,"message":"没给 action","data":null}"#))?);
+            }
+
+            // 参数里去掉 action（跟 Python 一致），其余当 params
+            if let Some(obj) = 参数.as_object_mut() {
+                obj.remove("action");
+            }
+            let params = if 参数.is_object() && 参数.as_object().map(|o| o.contains_key("params")).unwrap_or(false) {
+                参数.get("params").cloned().unwrap_or(serde_json::json!({}))
+            } else {
+                参数.clone()
+            };
+
+            let result = 处理动作(&端, &动作名, params);
+            let json = serde_json::to_string(&result)?;
+            Ok(Response::builder()
+                .status(StatusCode::OK)
+                .header("Content-Type", "application/json; charset=utf-8")
                 .body(Body::from(json))?)
         }
         _ => {
             Ok(Response::builder()
                 .status(StatusCode::NOT_FOUND)
-                .body(Body::from("Not Found"))?)
+                .header("Content-Type", "application/json; charset=utf-8")
+                .body(Body::from(r#"{"status":"failed","retcode":1404,"message":"不认识的路径","data":null}"#))?)
         }
     }
 }

@@ -32,6 +32,10 @@ pub struct 协议端 {
     应答缓存: Mutex<HashMap<String, (Vec<u8>, i64)>>,
     /// 在线设备快照（QQ 只**推送**，Event 0x210/349），最近一次推到的那份
     在线设备: Mutex<Option<serde_json::Value>>,
+    /// 启动时刻（unix 秒，get_status 的 uptime 用）
+    启动时刻: std::sync::atomic::AtomicI64,
+    /// 消息源（get_status 报给控制台：这批消息从哪来，如 "载荷推送"）
+    消息源: std::sync::Arc<parking_lot::Mutex<String>>,
 }
 
 impl 协议端 {
@@ -55,7 +59,24 @@ impl 协议端 {
             事件队列: Mutex::new(Vec::new()),
             应答缓存: Mutex::new(HashMap::new()),
             在线设备: Mutex::new(None),
+            启动时刻: std::sync::atomic::AtomicI64::new(
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs() as i64)
+                    .unwrap_or(0),
+            ),
+            消息源: std::sync::Arc::new(parking_lot::Mutex::new("载荷推送".to_string())),
         })
+    }
+
+    /// 启动时刻（unix 秒）
+    pub fn 启动时刻(&self) -> i64 {
+        self.启动时刻.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// 消息源
+    pub fn 消息源(&self) -> String {
+        self.消息源.lock().clone()
     }
 
     /// 设置钩子（连接 QQ 载荷层）
