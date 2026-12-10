@@ -5,7 +5,7 @@ use anyhow::Result;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-use onebot::frame::Frame;
+use onebot::frame;
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -28,9 +28,16 @@ async fn handle(mut stream: TcpStream) -> Result<()> {
     loop {
         let n = stream.read(&mut buf).await?;
         if n == 0 { break; }
-        if let Ok(frame) = Frame::decode(&buf[..n]) {
-            println!("收到帧: op={}", frame.header.op);
+        
+        // 简单的文本协议处理
+        let text = String::from_utf8_lossy(&buf[..n]);
+        println!("收到: {}", text);
+        
+        // 解析消息段
+        if let Ok(段们) = frame::解析段们(&text) {
+            println!("解析到 {} 个段", 段们.len());
         }
+        
         stream.write_all(b"OK").await?;
     }
     Ok(())
