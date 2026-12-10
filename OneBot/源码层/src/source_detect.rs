@@ -166,7 +166,7 @@ pub fn 认(端口: &str, 声明: &str) -> 来源信息 {
     let 在听 = pid > 0;
     let 实 = if 在听 { 认牌子(&令).到字符串().to_string() } else { "没有在听".to_string() };
     
-    let 键 = if ["原生自研", "AstrBot", "SnowLuma", "通用 OneBot"].contains(&人.as_str()) {
+    let 键_owned = if ["原生自研", "AstrBot", "SnowLuma", "通用 OneBot"].contains(&人.as_str()) {
         人.clone()
     } else if 在听 {
         实.clone()
@@ -176,13 +176,13 @@ pub fn 认(端口: &str, 声明: &str) -> 来源信息 {
         "没有在听".to_string()
     };
     
-    let 键2 = if ["原生自研", "AstrBot", "SnowLuma", "通用 OneBot", "没有在听", "未知"].contains(&键.as_str()) {
-        键
+    let _键2 = if ["原生自研", "AstrBot", "SnowLuma", "通用 OneBot", "没有在听", "未知"].contains(&键_owned.as_str()) {
+        键_owned.clone()
     } else {
         "未知".to_string()
     };
     
-    let 一句话 = match 键.as_str() {
+    let 一句话 = match 键_owned.as_str() {
         "原生自研" => "这一套自己的协议端",
         "AstrBot" => "AstrBot 的 OneBot 适配",
         "SnowLuma" => "SnowLuma 那个实现",
@@ -192,14 +192,14 @@ pub fn 认(端口: &str, 声明: &str) -> 来源信息 {
     }.to_string();
     
     来源信息 {
-        键,
-        名: 键.clone(),
+        键: 键_owned.clone(),
+        名: 键_owned.clone(),
         一句话,
         在听,
         pid,
-        声明: 人,
+        声明: 人.clone(),
         实测: 实.to_string(),
-        对不上: !声明.trim().is_empty() && 在听 && 声明.trim() != 实,
+        对不上: !人.is_empty() && 在听 && 人 != 实,
     }
 }
 

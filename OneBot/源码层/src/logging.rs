@@ -6,11 +6,10 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
-use anyhow::{Result, Context};
+use anyhow::Result;
 use serde::{Deserialize, Serialize};
-use std::sync::OnceLock;
 
 /// 全部级别
 pub const 全部级别: &[&str] = &["静默", "错误", "常规", "详细", "追踪"];
@@ -23,7 +22,7 @@ pub enum 日志级别 {
     常规 = 2,
     详细 = 3,
     追踪 = 4,
-//
+}
 
 impl 日志级别 {
     /// 从字符串转换
@@ -64,13 +63,13 @@ impl 日志级别 {
             日志级别::追踪 => "另加完整包体 hex",
         }
     }
-//
+}
 
 /// 缓存项
 struct 缓存项 {
     级别: 日志级别,
     到期: Instant,
-//
+}
 
 /// 日志管理器
 pub struct 日志管理器 {
@@ -78,10 +77,9 @@ pub struct 日志管理器 {
     绑定: Arc<Mutex<String>>,
     强制: Arc<Mutex<Option<日志级别>>>,
     配置目录: PathBuf,
-//
+}
 
 static 全局管理器: OnceLock<日志管理器> = OnceLock::new();
-//
 
 impl 日志管理器 {
     /// 创建日志管理器
@@ -95,14 +93,13 @@ impl 日志管理器 {
     }
     
     /// 初始化全局管理器
-    pub fn 初始化(配置目录: PathBuf) {
-        let mut 全局 = 全局管理器.lock().unwrap();
-        *全局 = Some(日志管理器::新建(配置目录));
+    pub fn 初始化(配置目录: PathBuf) -> &'static 日志管理器 {
+        全局管理器.get_or_init(|| 日志管理器::新建(配置目录))
     }
     
     /// 获取全局管理器
-    pub fn 全局() -> Arc<Mutex<Option<日志管理器>>> {
-        全局管理器.clone()
+    pub fn 全局() -> Option<&'static 日志管理器> {
+        全局管理器.get()
     }
     
     /// 规整级别名
@@ -218,7 +215,7 @@ impl 日志管理器 {
             .ok_or_else(|| anyhow::anyhow!("没有这个档位：{}（只有 {}）", 名, 全部级别.join(" / ")))?;
         
         let 路 = self.路径(&号);
-        let 目录 = 路.parent().context("无法获取父目录")?;
+        let 目录 = 路.parent().unwrap();
         std::fs::create_dir_all(目录)?;
         
         let 临时 = 路.with_extension("tmp");
@@ -254,73 +251,63 @@ impl 日志管理器 {
     
     /// 概览
     pub fn 概览(&self) -> HashMap<String, 日志级别> {
-        let mut 出 = HashMap::new();
+        let 出 = HashMap::new();
         // 这里简化实现，实际需要列出所有账号
         出
     }
-//
+}
 
 /// 全局函数
 
 /// 初始化
-pub fn 初始化(配置目录: PathBuf) {
-    日志管理器::初始化(配置目录);
-//
+pub fn 初始化(配置目录: PathBuf) -> &'static 日志管理器 {
+    日志管理器::初始化(配置目录)
+}
 
 /// 绑定
 pub fn 绑定(uin: &str) -> 日志级别 {
-    let 全局 = 日志管理器::全局();
-    let 锁 = 全局.lock().unwrap();
-    if let Some(管理器) = 锁.as_ref() {
+    if let Some(管理器) = 日志管理器::全局() {
         管理器.绑定(uin)
     } else {
         日志级别::常规
     }
-//
+}
 
 /// 获取级别
 pub fn 级别(uin: Option<&str>) -> 日志级别 {
-    let 全局 = 日志管理器::全局();
-    let 锁 = 全局.lock().unwrap();
-    if let Some(管理器) = 锁.as_ref() {
+    if let Some(管理器) = 日志管理器::全局() {
         管理器.级别(uin)
     } else {
         日志级别::常规
     }
-//
+}
 
 /// 强制级别
 pub fn 强制(名: Option<&str>) -> 日志级别 {
-    let 全局 = 日志管理器::全局();
-    let 锁 = 全局.lock().unwrap();
-    if let Some(管理器) = 锁.as_ref() {
+    if let Some(管理器) = 日志管理器::全局() {
         管理器.强制(名)
     } else {
         日志级别::常规
     }
-//
+}
 
 /// 写入级别
 pub fn 写(uin: &str, 名: &str) -> Result<日志级别> {
-    let 全局 = 日志管理器::全局();
-    let 锁 = 全局.lock().unwrap();
-    if let Some(管理器) = 锁.as_ref() {
+    if let Some(管理器) = 日志管理器::全局() {
         管理器.写(uin, 名)
     } else {
         Err(anyhow::anyhow!("日志管理器未初始化"))
     }
-//
+}
 
 /// 判断是否需要记录
 pub fn 要(级: 日志级别, uin: Option<&str>) -> bool {
-    let 全局 = 日志管理器::全局();
-    let 锁 = 全局.lock().unwrap();
-    if let Some(管理器) = 锁.as_ref() {
+    if let Some(管理器) = 日志管理器::全局() {
         管理器.要(级, uin)
     } else {
         级.到数值() <= 日志级别::常规.到数值()
     }
-//
+}
 
 /// 打印日志
 pub fn 打(级: 日志级别, 文本: &str, uin: Option<&str>) -> bool {
@@ -329,18 +316,16 @@ pub fn 打(级: 日志级别, 文本: &str, uin: Option<&str>) -> bool {
     }
     eprintln!("[协议端] {}", 文本);
     true
-//
+}
 
 /// 概览
 pub fn 概览() -> HashMap<String, 日志级别> {
-    let 全局 = 日志管理器::全局();
-    let 锁 = 全局.lock().unwrap();
-    if let Some(管理器) = 锁.as_ref() {
+    if let Some(管理器) = 日志管理器::全局() {
         管理器.概览()
     } else {
         HashMap::new()
     }
-//
+}
 
 #[cfg(test)]
 mod 测试 {
@@ -350,7 +335,7 @@ mod 测试 {
     fn 测试日志级别转换() {
         assert_eq!(日志级别::从字符串("静默"), Some(日志级别::静默));
         assert_eq!(日志级别::从字符串("error"), Some(日志级别::错误));
-        assert_eq!(日志级别::从_string("2"), Some(日志级别::常规));
+        assert_eq!(日志级别::从字符串("2"), Some(日志级别::常规));
     }
 
     #[test]
@@ -364,4 +349,4 @@ mod 测试 {
         let 管理器 = 日志管理器::新建(PathBuf::from("/tmp"));
         assert_eq!(管理器.级别(None), 日志级别::常规);
     }
-//
+}

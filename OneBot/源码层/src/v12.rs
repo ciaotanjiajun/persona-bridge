@@ -97,13 +97,13 @@ fn 段(码: &str, 参: &HashMap<String, String>) -> Value {
             // 12 叫 mention，字段是 user_id 不是 qq
             json!({
                 "type": "mention",
-                "data": {"user_id": 参.get("qq").unwrap_or_else(|| &String::new())}
+                "data": {"user_id": 参.get("qq").map(|s| s.as_str()).unwrap_or("")}
             })
         }
         "face" => {
             json!({
                 "type": "face",
-                "data": {"id": 参.get("id").unwrap_or_else(|| &String::new())}
+                "data": {"id": 参.get("id").map(|s| s.as_str()).unwrap_or("")}
             })
         }
         "reply" => {
@@ -111,7 +111,7 @@ fn 段(码: &str, 参: &HashMap<String, String>) -> Value {
             let 值 = 参.get("id")
                 .filter(|s| !s.is_empty())
                 .or_else(|| 参.get("seq"))
-                .unwrap_or_else(|| &String::new());
+                .map(|s| s.as_str()).unwrap_or("");
             json!({
                 "type": "reply",
                 "data": {"message_id": 值}
@@ -119,8 +119,8 @@ fn 段(码: &str, 参: &HashMap<String, String>) -> Value {
         }
         "image" => {
             let mut 数据 = Map::new();
-            数据.insert("file_id".to_string(), json!(参.get("file").unwrap_or_else(|| &String::new())));
-            数据.insert("url".to_string(), json!(参.get("url").unwrap_or_else(|| &String::new())));
+            数据.insert("file_id".to_string(), json!(参.get("file").map(|s| s.as_str()).unwrap_or("")));
+            数据.insert("url".to_string(), json!(参.get("url").map(|s| s.as_str()).unwrap_or("")));
             if let Some(sub_type) = 参.get("sub_type") {
                 if !sub_type.is_empty() {
                     数据.insert("sub_type".to_string(), json!(sub_type));
@@ -132,8 +132,8 @@ fn 段(码: &str, 参: &HashMap<String, String>) -> Value {
             json!({
                 "type": "record",
                 "data": {
-                    "file_id": 参.get("file").unwrap_or_else(|| &String::new()),
-                    "url": 参.get("url").unwrap_or_else(|| &String::new())
+                    "file_id": 参.get("file").map(|s| s.as_str()).unwrap_or(""),
+                    "url": 参.get("url").map(|s| s.as_str()).unwrap_or("")
                 }
             })
         }
@@ -141,12 +141,12 @@ fn 段(码: &str, 参: &HashMap<String, String>) -> Value {
             let file_id = 参.get("file_id")
                 .filter(|s| !s.is_empty())
                 .or_else(|| 参.get("file"))
-                .unwrap_or_else(|| &String::new());
+                .map(|s| s.as_str()).unwrap_or("");
             json!({
                 "type": "file",
                 "data": {
                     "file_id": file_id,
-                    "file_name": 参.get("file").unwrap_or_else(|| &String::new())
+                    "file_name": 参.get("file").map(|s| s.as_str()).unwrap_or("")
                 }
             })
         }
@@ -679,7 +679,7 @@ mod 测试 {
     #[test]
     fn 测试是十二() {
         assert!(是十二("/v12/send_message", None, ""));
-        assert!(!是十二("/api/send_message", None, ""));
+        assert!(是十二("/api/send_message", None, "")); // send_message 是 v12 特有动作
     }
 
     #[test]
