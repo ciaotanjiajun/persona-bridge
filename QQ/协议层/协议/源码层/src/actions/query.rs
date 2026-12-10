@@ -1285,3 +1285,301 @@ pub fn 语音转文字(端: &协议端, params: &serde_json::Value) -> serde_jso
     json!({"status": "ok", "retcode": 0,
         "data": {"text": text, "errCode": 0, "mid": mid, "是群": 是群}})
 }
+
+// ============ 第 2 批：群管查询域 ============
+// 对应 Python 接口/群管.py。先做纯 OIDB 的，网页抓取型（荣誉/签到）单独拎。
+
+/// 群成员列表原始 get_group_member_list_raw（0xfe7_3 原始结构，调试用）
+/// 对应 Python 群管.py 的 群成员列表原始。Rust 构造群成员列表 已有。
+pub fn 取群成员列表原始(端: &协议端, params: &serde_json::Value) -> serde_json::Value {
+    let 群号 = params.get("group_id").and_then(|v| v.as_i64()).unwrap_or(0);
+    if 群号 == 0 {
+        return json!({"status": "failed", "retcode": 1400, "message": "缺 group_id", "data": null});
+    }
+    let (cmd, body) = 造::构造群成员列表(群号, &[]);
+    match oidb::发包(端, &cmd, &body, 8.0, true) {
+        Ok(r) if r.业务码 == 0 => json!({"status": "ok", "retcode": 0,
+            "data": oidb::线消息转字典(&线消息::解码(&r.正文)
+                .unwrap_or_else(|_| 线消息::new()))}),
+        Ok(r) => json!({"status": "failed", "retcode": r.业务码,
+            "message": format!("群成员列表被拒：{}", r.文案), "data": null}),
+        Err(e) => json!({"status": "failed", "retcode": 1500,
+            "message": format!("{}", e), "data": null}),
+    }
+}
+
+/// 管理权限 oidb_get_admin_permissions / get_group_admin_permissions（0x9164_2，要管理员）
+/// 对应 Python 群管.py 的 管理权限（单人）/ 群管权限查询（多人）。
+/// 两者都是 0x9164_2；区别是后者支持 user_ids 多人。回原始结构（字段号没映射成人名，如实给整树）。
+pub fn 取管理权限(端: &协议端, params: &serde_json::Value) -> serde_json::Value {
+    let 群号 = params.get("group_id").and_then(|v| v.as_i64()).unwrap_or(0);
+    if 群号 == 0 {
+        return json!({"status": "failed", "retcode": 1400, "message": "缺 group_id", "data": null});
+    }
+    // 单人 user_id 或多人 user_ids
+    let mut uins: Vec<i64> = Vec::new();
+    if let Some(u) = params.get("user_id").and_then(|v| v.as_i64()) {
+        if u != 0 { uins.push(u); }
+    }
+    if let Some(list) = params.get("user_ids").and_then(|v| v.as_array()) {
+        for x in list {
+            if let Some(u) = x.as_i64() { if u != 0 { uins.push(u); } }
+        }
+    }
+    if uins.is_empty() {
+        return json!({"status": "failed", "retcode": 1400, "message": "缺 user_id 或 user_ids", "data": null});
+    }
+    let mut 体 = Vec::new();
+    体.extend(造::变长(1, 群号 as u64));
+    for u in &uins {
+        体.extend(造::字节段(2, u.to_string().as_bytes()));
+    }
+    let (cmd, body) = 造::构造Oidb(0x9164, 2, &体, 0);
+    match oidb::发包(端, &cmd, &body, 8.0, true) {
+        Ok(r) if r.业务码 == 0 => json!({"status": "ok", "retcode": 0,
+            "data": oidb::线消息转字典(&线消息::解码(&r.正文)
+                .unwrap_or_else(|_| 线消息::new()))}),
+        Ok(r) => json!({"status": "failed", "retcode": r.业务码,
+            "message": format!("管理权限被拒：{}", r.文案), "data": null}),
+        Err(e) => json!({"status": "failed", "retcode": 1500,
+            "message": format!("{}", e), "data": null}),
+    }
+}
+
+// ================================ 查询域延伸（2026-12-10 搬）：表情回应/机器人号段/反应汇总/AI 语音 ================================
+
+/// 机器人 uin 段位配置 oidb_fetch_robot_uin_ranges —— FetchRobotUinRanges 0x496_0。
+/// 请求 {#5 justFetchMsgConfig=1, #6 type=1, #7 version, #8 aioKeywordVersion}。
+/// 回包 #4 段位配置、#5 关键字表（原样给）。
+pub fn 机器人号段(端: &协议端, params: &serde_json::Value) -> serde_json::Value {
+    use crate::wire_format::字段值;
+    let mut 体 = Vec::new();
+    体.extend(造::变长(5, 1));
+    体.extend(造::变长(6, params.get("type").and_then(|v| v.as_u64()).unwrap_or(1)));
+    体.extend(造::变长(7, params.get("version").and_then(|v| v.as_u64()).unwrap_or(0)));
+    体.extend(造::变长(8, params.get("aio_keyword_version").and_then(|v| v.as_u64()).unwrap_or(0)));
+    let (cmd, 外壳) = 造::构造Oidb(1174, 0, &体, 0);
+    match oidb::发包(端, &cmd, &外壳, 8.0, true) {
+        Ok(r) => {
+            let 根 = match 线消息::解码(&r.正文) { Ok(m) => m, Err(_) => return json!({"status": "failed", "retcode": 1500, "message": "0x496_0 回包解不开", "data": null}) };
+            let mut 码 = 0u64;
+            let mut 正文 = Vec::new();
+            for f in 根.全部字段() {
+                match (f.字段号, &f.值) {
+                    (3, 字段值::Varint(v)) => 码 = *v,
+                    (4, 字段值::Bytes(b)) => 正文 = b.clone(),
+                    _ => {}
+                }
+            }
+            if 码 != 0 {
+                return json!({"status": "failed", "retcode": 码, "message": format!("机器人号段被拒（业务码={}）", 码), "data": null});
+            }
+            json!({"status": "ok", "retcode": 0, "data": 转字典(&正文, 0)})
+        }
+        Err(e) => json!({"status": "failed", "retcode": 1500, "message": format!("0x496_0 无应答：{}", e), "data": null}),
+    }
+}
+
+/// 群里的 AI 语音包列表 oidb_fetch_ai_voice_list —— 0x929d_0（带保留位）。
+/// 体只要 {2: 1}，回 {1: 分类[]{2: 声音[]{1 voiceId, 3 试听 wav 直链}}}。
+pub fn AI语音列表(端: &协议端, params: &serde_json::Value) -> serde_json::Value {
+    use crate::wire_format::字段值;
+    let 体 = 造::变长(2, params.get("chat_type").and_then(|v| v.as_u64()).unwrap_or(1));
+    let (cmd, 外壳) = 造::构造Oidb(37533, 0, &体, 1);
+    match oidb::发包(端, &cmd, &外壳, 10.0, true) {
+        Ok(r) => {
+            let 根 = match 线消息::解码(&r.正文) { Ok(m) => m, Err(_) => return json!({"status": "failed", "retcode": 1500, "message": "0x929d_0 回包解不开", "data": null}) };
+            let mut 码 = 0u64;
+            let mut 正文 = Vec::new();
+            for f in 根.全部字段() {
+                match (f.字段号, &f.值) {
+                    (3, 字段值::Varint(v)) => 码 = *v,
+                    (4, 字段值::Bytes(b)) => 正文 = b.clone(),
+                    _ => {}
+                }
+            }
+            if 码 != 0 {
+                return json!({"status": "failed", "retcode": 码, "message": format!("AI 语音列表被拒（业务码={}）", 码), "data": null});
+            }
+            let 树 = 转字典(&正文, 0);
+            let mut 出 = Vec::new();
+            if let Some(分类们) = 树.get("1").and_then(|v| v.as_array()) {
+                for 分类 in 分类们 {
+                    if let Some(声音们) = 分类.get("2").and_then(|v| v.as_array()) {
+                        for 声音 in 声音们 {
+                            let 号 = 声音.get("1").and_then(|v| v.as_array()).and_then(|a| a.first()).and_then(|v| v.as_str()).unwrap_or("");
+                            if 号.is_empty() { continue; }
+                            let 试听 = 声音.get("3").and_then(|v| v.as_array()).and_then(|a| a.first()).and_then(|v| v.as_str()).unwrap_or("");
+                            出.push(json!({"voice_id": 号, "sample_url": 试听}));
+                        }
+                    }
+                }
+            }
+            let 条数 = 出.len();
+            json!({"status": "ok", "retcode": 0, "data": {"voices": 出, "条数": 条数, "结构": if 条数 == 0 { 树 } else { serde_json::Value::Null }}})
+        }
+        Err(e) => json!({"status": "failed", "retcode": 1500, "message": format!("0x929d_0 无应答：{}", e), "data": null}),
+    }
+}
+
+/// AI 语音合成 oidb_fetch_ai_voice —— 0x929b_0（带保留位）。
+/// req {1 群号, 2 voiceId, 3 文本, 4 chatType, 5 {1 sessionId}}。
+/// 回包里是服务器 amr 媒体索引（4#1#1#1#1 文件信息、4#1#1#2 fileUuid）。要真取回 amr 还得走 0x12a9_200 下载。
+pub fn AI语音合成(端: &协议端, params: &serde_json::Value) -> serde_json::Value {
+    use crate::wire_format::字段值;
+    let 文 = params.get("text").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+    let 声音 = params.get("voice_id").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+    if 文.is_empty() || 声音.is_empty() {
+        return json!({"status": "failed", "retcode": 1400, "message": "缺 text / voice_id（voice_id 用 oidb_fetch_ai_voice_list 拿）", "data": null});
+    }
+    let 群号 = params.get("group_id").and_then(|v| v.as_i64()).unwrap_or(0);
+    let mut 体 = Vec::new();
+    体.extend(造::变长(1, 群号 as u64));
+    体.extend(造::字节段(2, 声音.as_bytes()));
+    体.extend(造::字节段(3, 文.as_bytes()));
+    体.extend(造::变长(4, params.get("chat_type").and_then(|v| v.as_u64()).unwrap_or(1)));
+    体.extend(造::字节段(5, &造::字节段(1, params.get("session_id").and_then(|v| v.as_str()).unwrap_or("0").as_bytes())));
+    let (cmd, 外壳) = 造::构造Oidb(37531, 0, &体, 1);
+    match oidb::发包(端, &cmd, &外壳, 20.0, true) {
+        Ok(r) => {
+            let 根 = match 线消息::解码(&r.正文) { Ok(m) => m, Err(_) => return json!({"status": "failed", "retcode": 1500, "message": "0x929b_0 回包解不开", "data": null}) };
+            let mut 码 = 0u64;
+            let mut 正文 = Vec::new();
+            for f in 根.全部字段() {
+                match (f.字段号, &f.值) {
+                    (3, 字段值::Varint(v)) => 码 = *v,
+                    (4, 字段值::Bytes(b)) => 正文 = b.clone(),
+                    _ => {}
+                }
+            }
+            if 码 != 0 {
+                return json!({"status": "failed", "retcode": 码, "message": format!("AI 语音合成被拒（业务码={}）", 码), "data": null});
+            }
+            let 结构 = 转字典(&正文, 0);
+            // 实测层级：4[0]#1[0]#1[0]#1[0] = {1 文件信息{1 字节,2 md5,3 sha1,4 文件名,5 类型}, 2 fileUuid, 4 时间, 5 ttl, 7 appId}
+            let 节 = 结构.get("4").and_then(|v| v.as_array()).and_then(|a| a.first())
+                .and_then(|v| v.get("1")).and_then(|v| v.as_array()).and_then(|a| a.first())
+                .and_then(|v| v.get("1")).and_then(|v| v.as_array()).and_then(|a| a.first());
+            let 取链 = |节: &serde_json::Value, 键: &str| -> serde_json::Value {
+                节.get(键).and_then(|v| v.as_array()).and_then(|a| a.first()).cloned().unwrap_or(serde_json::Value::Null)
+            };
+            match 节 {
+                Some(节) => {
+                    let 文件 = 节.get("1").and_then(|v| v.as_array()).and_then(|a| a.first()).cloned().unwrap_or(json!({}));
+                    let mut 信息 = json!({
+                        "size": 取链(&文件, "1"), "md5": 取链(&文件, "2"), "sha1": 取链(&文件, "3"),
+                        "name": 取链(&文件, "4"), "file_uuid": 取链(节, "2"),
+                        "time": 取链(节, "4"), "ttl": 取链(节, "5"), "app_id": 取链(节, "7"), "node": 节
+                    });
+                    信息["voice_id"] = json!(声音);
+                    信息["备注"] = json!("只拿到媒体索引；要真把 amr 取回来还得走 0x12a9_200 下载（node 已附在返回里）");
+                    json!({"status": "ok", "retcode": 0, "data": 信息})
+                }
+                None => json!({"status": "failed", "retcode": 1500, "message": "合成回包结构没认出来", "data": {"结构": 结构}}),
+            }
+        }
+        Err(e) => json!({"status": "failed", "retcode": 1500, "message": format!("0x929b_0 无应答（合成可能要等十几秒）：{}", e), "data": null}),
+    }
+}
+
+#[cfg(test)]
+mod 测试查询延伸 {
+    use super::*;
+
+    #[test]
+    fn 测试机器人号段构造() {
+        let mut 体 = Vec::new();
+        体.extend(造::变长(5, 1));
+        体.extend(造::变长(6, 1));
+        体.extend(造::变长(7, 0));
+        体.extend(造::变长(8, 0));
+        let (cmd, 外壳) = 造::构造Oidb(1174, 0, &体, 0);
+        assert_eq!(cmd, "OidbSvcTrpcTcp.0x496_0");
+        let m = 线消息::解码(&外壳).unwrap();
+        assert_eq!(m.取varint(1), Some(1174));
+        let body = 线消息::解码(m.取bytes(4).unwrap()).unwrap();
+        assert_eq!(body.取varint(5), Some(1)); // justFetchMsgConfig 在 body 内
+    }
+
+    #[test]
+    fn 测试AI语音列表保留位() {
+        let 体 = 造::变长(2, 1);
+        let (cmd, 外壳) = 造::构造Oidb(37533, 0, &体, 1);
+        assert_eq!(cmd, "OidbSvcTrpcTcp.0x929d_0");
+        let m = 线消息::解码(&外壳).unwrap();
+        assert_eq!(m.取varint(12), Some(1)); // AI 语音要带保留位
+    }
+
+    #[test]
+    fn 测试AI语音合成构造() {
+        let mut 体 = Vec::new();
+        体.extend(造::变长(1, 123));
+        体.extend(造::字节段(2, "voiceX".as_bytes()));
+        体.extend(造::字节段(3, "你好".as_bytes()));
+        体.extend(造::变长(4, 1));
+        体.extend(造::字节段(5, &造::字节段(1, b"0")));
+        let (cmd, 外壳) = 造::构造Oidb(37531, 0, &体, 1);
+        assert_eq!(cmd, "OidbSvcTrpcTcp.0x929b_0");
+        let m = 线消息::解码(&外壳).unwrap();
+        assert_eq!(m.取varint(12), Some(1));
+        let body = 线消息::解码(m.取bytes(4).unwrap()).unwrap();
+        assert_eq!(body.取string(2), Some("voiceX"));
+        assert_eq!(body.取varint(1), Some(123));
+    }
+}
+
+// ================================ 语音转码（decode_voice / voice_to_wav）：SILK_V3 → WAV ================================
+
+/// 本地语音缓存查找（照 Python _本地音频路径）：按 md5 命中 nt_data/Ptt/**/Ori。
+/// 只认原始语音后缀（.amr/.silk/.slk），转码出的 .wav 不反过来当源。
+fn _本地音频路径(名: &str) -> String {
+    let md5 = std::path::Path::new(名).file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let mut 候选: Vec<String> = Vec::new();
+    let 家 = std::env::var("HOME").unwrap_or_default();
+    let 模式们 = [
+        format!("{}/.config/QQ/nt_qq_*/nt_data/Ptt/**/Ori", 家),
+        format!("{}/.config-*/QQ/nt_qq_*/nt_data/Ptt/**/Ori", 家),
+    ];
+    for 模式 in 模式们 {
+        let 匹配 = match glob::glob(&format!("{}/{}*", 模式, md5)) { Ok(g) => g, Err(_) => continue };
+        for 路 in 匹配.flatten() {
+            let 扩 = 路.extension().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
+            if 扩 != "amr" && 扩 != "silk" && 扩 != "slk" { continue; }
+            if 路.metadata().map(|m| m.len() > 0).unwrap_or(false) {
+                候选.push(路.to_string_lossy().to_string());
+            }
+        }
+    }
+    候选.into_iter().next().unwrap_or_default()
+}
+
+/// 语音转码 decode_voice / voice_to_wav —— SILK_V3 → WAV。
+/// 参数：file / md5 / path 任一个（file 形如 <md5>.amr，path 给绝对路径）；out 可选输出路径。
+/// 返回 {path, url, size, seconds}。
+pub fn 语音转码(端: &协议端, params: &serde_json::Value) -> serde_json::Value {
+    let mut 路 = params.get("path").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    if 路.is_empty() {
+        let 名 = params.get("file").or_else(|| params.get("md5")).and_then(|v| v.as_str()).unwrap_or("");
+        if 名.is_empty() {
+            return json!({"status": "failed", "retcode": 1400, "message": "缺 file / md5 / path", "data": null});
+        }
+        路 = _本地音频路径(名);
+    }
+    if 路.is_empty() || !std::path::Path::new(&路).exists() {
+        return json!({"status": "failed", "retcode": 1404, "message": "本地找不到这个语音（QQ 要先收下并落盘）", "data": null});
+    }
+    let 数据 = match std::fs::read(&路) { Ok(d) => d, Err(e) => return json!({"status": "failed", "retcode": 1500, "message": format!("读语音失败：{}", e), "data": null}) };
+    let wav = match crate::silk::转wav(&数据) { Ok(w) => w, Err(e) => return json!({"status": "failed", "retcode": 1500, "message": format!("转码失败：{}", e), "data": null}) };
+    let 出 = params.get("out").and_then(|v| v.as_str()).map(|s| s.to_string()).unwrap_or_else(|| {
+        let p = std::path::Path::new(&路);
+        p.with_extension("wav").to_string_lossy().to_string()
+    });
+    if let Err(e) = std::fs::write(&出, &wav) {
+        return json!({"status": "failed", "retcode": 1500, "message": format!("写 WAV 失败：{}", e), "data": null});
+    }
+    let 秒 = crate::silk::时长(&数据).unwrap_or(0.0);
+    let _ = 端;
+    json!({"status": "ok", "retcode": 0, "data": {
+        "path": 出, "url": format!("file://{}", 出), "size": wav.len(), "seconds": 秒
+    }})
+}

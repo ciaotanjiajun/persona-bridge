@@ -375,3 +375,17 @@ fn urlenc(s: &str) -> String {
     }
     出
 }
+
+/// 说说列表 get_qzone_feed / get_qzone_feeds —— **未实现**（如实报 1404，不瞎编）。
+///
+/// 说说「列表」的真身原本在 `协议/协议端.py` 的内建分支里，续10 清理旧 Python 时一起删了，
+/// `接口/` 里从来没有独立实现。现在 Rust/Python 都没有说说列表（只有发/删/赞/详情/权限 5 个）。
+/// 网页抓取型（要 cookie + g_tk 的 h5.qzone CGI）攒到最后一批做，做完再把它接上。
+pub fn 说说列表(_端: &协议端, _params: &serde_json::Value) -> serde_json::Value {
+    serde_json::json!({
+        "status": "failed",
+        "retcode": 1404,
+        "message": "说说列表（get_qzone_feed）尚未实现：原实现在已删的 协议端.py 内建分支，网页抓取型攒最后一批补",
+        "data": null
+    })
+}

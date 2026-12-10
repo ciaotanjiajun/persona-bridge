@@ -183,7 +183,7 @@ async fn 预热名单(端: Arc<协议端>) {
 /// 要一直等到载荷连上。
 pub async fn 等载荷(端: &协议端, 间隔秒: u64, 提醒秒: u64) {
     let 开始 = std::time::Instant::now();
-    let mut 下次提醒 = 开始;
+    let mut 上次提醒 = std::time::Instant::now();
     let mut 原因 = "还没开始找".to_string();
 
     loop {
@@ -206,9 +206,10 @@ pub async fn 等载荷(端: &协议端, 间隔秒: u64, 提醒秒: u64) {
             return;
         }
 
-        // 定期提醒
-        if 开始.elapsed() >= 下次提醒.elapsed() + Duration::from_secs(提醒秒) {
-            下次提醒 = std::time::Instant::now();
+        // 定期提醒（用「距上次提醒」比较 —— 别拿两个 elapsed 相减，那样永远不触发，
+        // 连接失败的真因就被静默吞了，看着像"卡死没反应"）
+        if 上次提醒.elapsed() >= Duration::from_secs(提醒秒) {
+            上次提醒 = std::time::Instant::now();
             log::info!(
                 "等 QQ「{}」已等 {} 秒",
                 原因, 开始.elapsed().as_secs()

@@ -41,7 +41,7 @@ fn _量尺寸(数据: &[u8]) -> (u64, u64) {
 }
 
 /// 看图：读文件算 md5/sha1/宽高/格式
-fn 看图(路径: &str) -> Result<serde_json::Value, String> {
+pub(crate) fn 看图(路径: &str) -> Result<serde_json::Value, String> {
     use md5::Digest as _;
     let 数据 = std::fs::read(路径).map_err(|e| e.to_string())?;
     let (宽, 高) = _量尺寸(&数据);
@@ -435,17 +435,205 @@ pub fn 图片OCR(端: &协议端, params: &serde_json::Value) -> serde_json::Val
     }
 }
 
-// ================================ highway 骨架 ================================
-// TCP 帧协议 + 上传主机选路，量大且要真机验证，暂留骨架待联调补全。
+// ================================ highway 真实现 ================================
+// 照 Python 服务/规格/媒体上传.py 逐字段搬（协议是实测对出来的，字段号别乱动）。
+// highway = HTTP POST 0x6FF0087 一帧（帧 = b"(" + u32头长 + u32体长 + 头 + 体 + b")"）。
 
-/// 高速会话 q_highway_session —— 只问一次 HttpConn.0x6ff_501
-pub fn 高速会话(_端: &协议端, _params: &serde_json::Value) -> serde_json::Value {
-    json!({"status": "failed", "retcode": 1404,
-        "message": "高速会话还没接（HttpConn.0x6ff_501，待 highway 链路联调补全）", "data": null})
+const 高速命令名: &str = "HttpConn.0x6ff_501";
+const 高速App号: u64 = 1600001604;
+
+/// 上传主机 ip 是**小端** uint32（大端点出来是不通的地址）。
+fn 小端点分(值: u64) -> String {
+    let v = 值 as u32;
+    format!("{}.{}.{}.{}", v & 255, (v >> 8) & 255, (v >> 16) & 255, (v >> 24) & 255)
 }
 
-/// 试传一帧 q_highway_try
-pub fn 试传一帧(_端: &协议端, _params: &serde_json::Value) -> serde_json::Value {
-    json!({"status": "failed", "retcode": 1404,
-        "message": "试传一帧还没接（highway TCP 帧协议，待联调补全）", "data": null})
+/// HttpConn.0x6ff_501 的请求体（外层 #1281）。
+fn 组会话请求() -> Vec<u8> {
+    let mut 连 = Vec::new();
+    连.extend(造::变长(3, 16));
+    连.extend(造::变长(4, 1));
+    连.extend(造::变长(6, 3));
+    for x in [1u64, 5, 10, 21] {
+        连.extend(造::变长(7, x));
+    }
+    连.extend(造::变长(9, 2));
+    连.extend(造::变长(10, 9));
+    连.extend(造::变长(11, 8));
+    连.extend(造::字节段(15, b"1.0.1"));
+    造::字节段(1281, &连)
+}
+
+/// 高速会话 q_highway_session —— 问一次 HttpConn.0x6ff_501，拿 sigSession + 上传服务器。
+pub fn 高速会话(端: &协议端, _params: &serde_json::Value) -> serde_json::Value {
+    let 外壳 = 组会话请求();
+    match oidb::发包(端, 高速命令名, &外壳, 10.0, true) {
+        Ok(r) => {
+            let 内 = match 线消息::解码(&r.正文).ok().and_then(|m| m.取bytes(1281).map(|b| b.to_vec())) {
+                Some(b) => match 线消息::解码(&b) { Ok(m) => m, Err(_) => {
+                    return json!({"status": "failed", "retcode": 1500, "message": "高速会话回包解不开", "data": null}) } },
+                None => return json!({"status": "failed", "retcode": 1500, "message": "高速会话没给 #1281", "data": null}),
+            };
+            let sig = 内.取bytes(1).map(|b| b.to_vec()).unwrap_or_default();
+            if sig.is_empty() {
+                return json!({"status": "failed", "retcode": 1500, "message": "高速会话没给 sigSession", "data": null});
+            }
+            let mut 服务器 = Vec::new();
+            for f in 内.全部字段() {
+                if f.字段号 != 3 { continue; }
+                let 种 = match &f.值 { crate::wire_format::字段值::Bytes(b) => match 线消息::解码(b) { Ok(m) => m, Err(_) => continue }, _ => continue };
+                if 种.取varint(1).unwrap_or(0) != 1 { continue; }  // 只认 PicUp（serviceType=1）
+                for g in 种.全部字段() {
+                    if g.字段号 != 2 { continue; }
+                    let 址 = match &g.值 { crate::wire_format::字段值::Bytes(b) => match 线消息::解码(b) { Ok(m) => m, Err(_) => continue }, _ => continue };
+                    // ServerAddr：ip 在 #2（fixed32），#1 是开关。拿 #1 当 ip 会得 1.0.0.0。
+                    let ip = match 址.取字段(2).map(|f| f.值.clone()) {
+                        Some(crate::wire_format::字段值::Fixed32(v)) => 小端点分(v as u64),
+                        Some(crate::wire_format::字段值::Varint(v)) => 小端点分(v),
+                        _ => continue,
+                    };
+                    let 口 = 址.取varint(3).unwrap_or(0);
+                    if 口 > 0 && 口 <= 65535 {
+                        服务器.push(json!({"ip": ip, "port": 口}));
+                    }
+                }
+            }
+            if 服务器.is_empty() {
+                return json!({"status": "failed", "retcode": 1500, "message": "高速会话没给服务器", "data": null});
+            }
+            json!({"status": "ok", "retcode": 0, "data": {
+                "sigSession": sig, "sessionKey": 内.取bytes(2).map(|b| b.to_vec()).unwrap_or_default(),
+                "servers": 服务器}})
+        }
+        Err(e) => json!({"status": "failed", "retcode": 1500, "message": format!("{}", e), "data": null}),
+    }
+}
+
+/// ReqDataHighwayHead（嵌套）—— 头像/群头像共用，cmdId 90=头像 / 3000=群头像。
+/// #1 msgBaseHead · #2 msgSegHead · #3 bytesReqExtendInfo · #5 msgLoginSigHead
+pub(crate) fn 组头(uin: i64, 命令号: u64, 总长: u64, 偏移: u64, 块长: u64, 块md5: &[u8], 文件md5: &[u8], sig: &[u8], 扩展: &[u8], 序号: u64) -> Vec<u8> {
+    let mut 基 = Vec::new();
+    基.extend(造::变长(1, 1));                       // version
+    基.extend(造::字节段(2, uin.to_string().as_bytes())); // uin（字符串）
+    基.extend(造::字节段(3, b"PicUp.DataUp"));       // command
+    if 序号 != 0 { 基.extend(造::变长(4, 序号)); }    // seq
+    基.extend(造::变长(5, 0));                       // retryTimes
+    基.extend(造::变长(6, 高速App号));               // appId
+    基.extend(造::变长(7, 16));                      // dataFlag
+    基.extend(造::变长(8, 命令号));                  // commandId
+    let mut 段 = Vec::new();
+    段.extend(造::变长(1, 0));                       // serviceId
+    段.extend(造::含零变长(2, 总长));                // filesize
+    段.extend(造::含零变长(3, 偏移));                // dataOffset
+    段.extend(造::变长(4, 块长));
+    段.extend(造::变长(5, 0));                       // retCode
+    段.extend(造::字节段(6, sig));                   // serviceTicket = sigSession
+    段.extend(造::变长(7, 0));                       // flag
+    段.extend(造::字节段(8, 块md5));                 // 这块的 md5
+    段.extend(造::字节段(9, 文件md5));               // 整个文件 md5
+    段.extend(造::变长(10, 0));                      // cacheAddr
+    段.extend(造::变长(13, 0));                      // cachePort
+    let 登录 = { let mut l = Vec::new(); l.extend(造::变长(1, 8)); l.extend(造::变长(3, 高速App号)); l };
+    let mut 出 = Vec::new();
+    出.extend(造::字节段(1, &基));
+    出.extend(造::字节段(2, &段));
+    出.extend(造::字节段(3, 扩展));
+    出.extend(造::字节段(5, &登录));
+    出
+}
+
+/// 帧 = b"(" + u32头长 + u32体长 + 头 + 体 + b")"
+pub(crate) fn 打包帧(头: &[u8], 体: &[u8]) -> Vec<u8> {
+    let mut 出 = Vec::new();
+    出.push(b'(');
+    出.extend_from_slice(&(头.len() as u32).to_be_bytes());
+    出.extend_from_slice(&(体.len() as u32).to_be_bytes());
+    出.extend_from_slice(头);
+    出.extend_from_slice(体);
+    出.push(b')');
+    出
+}
+
+/// HTTP POST 一帧到上传主机，回响应体段（含帧）。一次一连接。
+pub(crate) fn 发一帧(ip: &str, 口: u64, uin: i64, 帧: &[u8], 超时秒: u64) -> Result<Vec<u8>, String> {
+    use std::io::{Read, Write};
+    let 址 = format!("{}:{}", ip, 口);
+    let mut 套 = std::net::TcpStream::connect(&址).map_err(|e| format!("连上传主机失败 {}: {}", 址, e))?;
+    let _ = 套.set_read_timeout(Some(std::time::Duration::from_secs(超时秒)));
+    let _ = 套.set_write_timeout(Some(std::time::Duration::from_secs(超时秒)));
+    let 头文 = format!("POST /cgi-bin/httpconn?htcmd=0x6FF0087&uin={} HTTP/1.1\r\nHost: {}\r\nConnection: keep-alive\r\nAccept-Encoding: identity\r\nUser-Agent: Mozilla/5.0 (compatible; MSIE 10.0; Windows NT 6.2)\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\n\r\n", uin, ip, 帧.len());
+    套.write_all(头文.as_bytes()).map_err(|e| format!("写头失败: {}", e))?;
+    套.write_all(帧).map_err(|e| format!("写帧失败: {}", e))?;
+    // 读到 \r\n\r\n 再按 content-length 读满 body
+    let mut 收 = Vec::new();
+    let mut 临时 = [0u8; 65536];
+    loop {
+        let n = 套.read(&mut 临时).map_err(|e| format!("读失败: {}", e))?;
+        if n == 0 { break; }
+        收.extend_from_slice(&临时[..n]);
+        if let Some(pos) = 收.windows(4).position(|w| w == b"\r\n\r\n") { if 收.len() > pos + 4 { break; } }
+    }
+    let pos = 收.windows(4).position(|w| w == b"\r\n\r\n").ok_or("highway 回包没有 \\r\\n\\r\\n")?;
+    let 头段 = &收[..pos];
+    let mut 体段 = 收[pos + 4..].to_vec();
+    let 头文 = String::from_utf8_lossy(头段);
+    let mut 长短 = 0usize;
+    for 行 in 头文.lines() {
+        if let Some(rest) = 行.to_lowercase().strip_prefix("content-length:") {
+            长短 = rest.trim().parse().unwrap_or(0);
+        }
+    }
+    while 体段.len() < 长短 {
+        let n = 套.read(&mut 临时).map_err(|e| format!("读体失败: {}", e))?;
+        if n == 0 { break; }
+        体段.extend_from_slice(&临时[..n]);
+    }
+    Ok(体段)
+}
+
+/// b"(" + u32头长 + u32体长 + 头 + 体 + b")" → (头, 体)
+pub(crate) fn 解帧(数据: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
+    if 数据.len() < 10 || 数据[0] != b'(' { return None; }
+    let 头长 = u32::from_be_bytes([数据[1], 数据[2], 数据[3], 数据[4]]) as usize;
+    let 体长 = u32::from_be_bytes([数据[5], 数据[6], 数据[7], 数据[8]]) as usize;
+    if 数据.len() < 9 + 头长 + 体长 { return None; }
+    Some((数据[9..9 + 头长].to_vec(), 数据[9 + 头长..9 + 头长 + 体长].to_vec()))
+}
+
+/// 试传一帧 q_highway_try —— params: file（图片路径）。cmdId=90（头像）。
+pub fn 试传一帧(端: &协议端, params: &serde_json::Value) -> serde_json::Value {
+    let 路 = params.get("file").and_then(|v| v.as_str()).unwrap_or("");
+    let 数据 = match std::fs::read(路) { Ok(d) => d, Err(e) => return json!({"status": "failed", "retcode": 1400, "message": format!("读图失败: {}", e), "data": null}) };
+    let cmd_id = params.get("cmdId").and_then(|v| v.as_u64()).unwrap_or(90);
+    // 1. 取会话
+    let 会话 = 高速会话(端, params);
+    if 会话.get("status").and_then(|v| v.as_str()) != Some("ok") { return 会话; }
+    let d = &会话["data"];
+    let sig = d["sigSession"].as_array().map(|a| a.iter().filter_map(|v| v.as_u64()).map(|v| v as u8).collect::<Vec<_>>()).unwrap_or_default();
+    let 服务器 = match d["servers"].as_array() { Some(s) if !s.is_empty() => s.clone(), _ => return json!({"status": "failed", "retcode": 1500, "message": "没服务器", "data": null}) };
+    let uin = 端.取自己账号().parse::<i64>().unwrap_or(0);
+    // 2. 组头 + 打包帧
+    let 文件md5 = 算md5(&数据);
+    let 头 = 组头(uin, cmd_id, 数据.len() as u64, 0, 数据.len() as u64, &文件md5, &文件md5, &sig, b"", 0);
+    let 帧 = 打包帧(&头, &数据);
+    // 3. 发一帧
+    let ip = 服务器[0]["ip"].as_str().unwrap_or("");
+    let 口 = 服务器[0]["port"].as_u64().unwrap_or(0);
+    let 体段 = match 发一帧(ip, 口, uin, &帧, 15) { Ok(b) => b, Err(e) => return json!({"status": "failed", "retcode": 1500, "message": e, "data": null}) };
+    let (回head, _) = match 解帧(&体段) { Some(x) => x, None => return json!({"status": "failed", "retcode": 1500, "message": "highway 回包不是帧", "data": null}) };
+    let 根 = match 线消息::解码(&回head) { Ok(m) => m, Err(_) => return json!({"status": "failed", "retcode": 1500, "message": "highway 回头解不开", "data": null}) };
+    let 错误码 = 根.取varint(3).unwrap_or(0);   // RespDataHighwayHead.errorCode
+    let 段码 = 根.取bytes(2).and_then(|b| 线消息::解码(b).ok()).map(|m| m.取varint(5).unwrap_or(0)).unwrap_or(0);
+    if 错误码 != 0 || 段码 != 0 {
+        return json!({"status": "failed", "retcode": 1500, "message": format!("highway 拒了 errorCode={} segRetCode={}", 错误码, 段码), "data": null});
+    }
+    json!({"status": "ok", "retcode": 0, "data": {"ok": true, "cmdId": cmd_id}})
+}
+
+/// md5（16 字节原始）—— highway 要的是 digest 不是 hex。用 md-5 crate。
+pub(crate) fn 算md5(数据: &[u8]) -> Vec<u8> {
+    use md5::{Digest, Md5};
+    let mut h = Md5::new();
+    h.update(数据);
+    h.finalize().to_vec()
 }

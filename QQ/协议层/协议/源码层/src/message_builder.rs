@@ -395,6 +395,73 @@ pub fn 构造取获赞(uid: &str, start: i64, limit: i64, 查自己: bool) -> (S
     构造Oidb(2029, if 查自己 { 13 } else { 12 }, &体, 0)
 }
 
+/// 名片点赞 SendLike 0x7e5_104
+/// body{ targetUid, sourceId=71, count } —— **字段号是 11/12/13，不是 1/2/3**！
+/// 写成 1/2/3 服务端回 1001「被点赞 QQ 号非法」（它去 #1 找 uid，那里空）。
+/// 字段号从参照物 __write_OidbLike 的 tag 读（90/98/106）。对应 Python 构造点赞。
+pub fn 构造点赞(目标uid: &str, 次数: u64) -> (String, Vec<u8>) {
+    let mut 体 = Vec::new();
+    体.extend(字节段(11, 目标uid.as_bytes()));
+    体.extend(变长(12, 71));
+    体.extend(变长(13, 次数));
+    构造Oidb(2021, 104, &体, 0)
+}
+
+/// 自定义表情（收藏表情）—— Elem #8 customFace。
+/// 关键字段：#1 guid=空 · #2 filePath=md5hex.png · #13 md5(二进制) · #14/15/16 url · #22宽 #23高 #25大小。
+/// 对应 Python 自定义表情元素。
+pub fn 自定义表情元素(md5: &[u8], 文件名: &str, 大小: u64, 宽: u64, 高: u64, 缩略图url: &str) -> Vec<u8> {
+    let 名 = if 文件名.is_empty() {
+        format!("{}.png", hex::encode(md5))
+    } else {
+        文件名.to_string()
+    };
+    let mut body = Vec::new();
+    body.extend(字节段(1, b""));                 // guid
+    body.extend(字节段(2, 名.as_bytes()));       // filePath
+    body.extend(字节段(13, md5));                // md5 二进制
+    if !缩略图url.is_empty() {
+        body.extend(字节段(14, 缩略图url.as_bytes()));
+        body.extend(字节段(15, 缩略图url.as_bytes()));
+        body.extend(字节段(16, 缩略图url.as_bytes()));
+    }
+    body.extend(变长(22, 宽));
+    body.extend(变长(23, 高));
+    body.extend(变长(25, 大小));
+    字节段(8, &body)
+}
+
+/// 改自己资料通用版 SetSelfProfile 0x112a_2
+/// Oidb0x112aReq{ 1: uin, 2: { 1: tag, 2: 值 } } —— tag 决定改什么（102=个性签名）。
+/// 对应 Python 编解码/消息构造.py 的 构造改自己属性。
+pub fn 构造改自己属性(自己uin: i64, tag: u64, 值: &str) -> (String, Vec<u8>) {
+    let mut 内 = Vec::new();
+    内.extend(变长(1, tag));
+    内.extend(字节段(2, 值.as_bytes()));
+    let mut 体 = Vec::new();
+    体.extend(变长(1, 自己uin as u64));
+    体.extend(字节段(2, &内));
+    构造Oidb(4394, 2, &体, 0)
+}
+
+/// 改自己个性签名 SetSelfLongNick 0x112a_2（tag=102）
+/// 对应 Python 的 构造改昵称（名字有歧义，它做的是 tag 102 = 个性签名）。
+pub fn 构造改昵称(自己uin: i64, 内容: &str) -> (String, Vec<u8>) {
+    构造改自己属性(自己uin, 102, 内容)
+}
+
+/// 输入状态 SetInputStatus 0xcd4_1
+/// { 1: { 1: uid, 2: chatType, 3: eventType } } —— 第一项叫 reqBody，外面还包一层。
+/// eventType=1 正在输入、2 正在录音。对应 Python 的 构造输入状态。
+pub fn 构造输入状态(uid: &str, 聊天类型: u64, 事件: u64) -> (String, Vec<u8>) {
+    let mut 内 = Vec::new();
+    内.extend(字节段(1, uid.as_bytes()));
+    内.extend(变长(2, 聊天类型));
+    内.extend(变长(3, 事件));
+    let 体 = 字节段(1, &内); // 请求表第一项就叫 reqBody —— 外面还包一层
+    构造Oidb(3284, 1, &体, 0)
+}
+
 /// 英译中 0x990_2
 pub fn 构造翻译(en: &str, zh: &str, 词们: &[String]) -> (String, Vec<u8>) {
     let mut 翻译体 = Vec::new();
@@ -531,4 +598,324 @@ mod tests {
         assert_eq!(out.len(), 6);
         assert_eq!(out[0], 0x08); // tag: field 1, wire type 0
     }
+
+    #[test]
+    fn 测试群文件上传申请构造() {
+        let (cmd, body) = 构造群文件上传申请(123, "/", "a.txt", "/tmp/a.txt", 5, &[1u8;20], &[2u8;16], 4, 102, 6);
+        assert_eq!(cmd, "OidbSvcTrpcTcp.0x6d6_0");
+        // 外层 #1 是 file 块
+        let m = crate::wire_format::线消息::解码(&body).unwrap();
+        assert_eq!(m.取varint(1), Some(1750)); // OidbBase command
+        assert_eq!(m.取varint(2), None);    // subCommand=0 被变长省略
+        let f = crate::wire_format::线消息::解码(m.取bytes(4).unwrap()).unwrap(); // body{1:file}
+        let f = crate::wire_format::线消息::解码(f.取bytes(1).unwrap()).unwrap();
+        assert_eq!(f.取varint(1), Some(123));   // 群号
+        assert_eq!(f.取varint(2), Some(4));     // appId=4（上传专用，不是 7）
+        assert_eq!(f.取varint(3), Some(102));   // busId
+        assert_eq!(f.取varint(4), Some(6));     // entrance
+        assert_eq!(f.取string(6), Some("a.txt")); // 名字
+        assert_eq!(f.取string(7), Some("/tmp/a.txt")); // #7 本地绝对路径
+        assert_eq!(f.取varint(8), Some(5));     // 大小
+        assert_eq!(f.取bytes(10).unwrap().len(), 20); // #10 随机 20 字节
+        assert_eq!(f.取varint(15), Some(1));
+    }
+
+    #[test]
+    fn 测试发布群文件构造() {
+        let (cmd, body) = 构造发布群文件(777, "FID", 102);
+        assert_eq!(cmd, "OidbSvcTrpcTcp.0x6d9_4");
+        let m = crate::wire_format::线消息::解码(&body).unwrap();
+        let 外体 = crate::wire_format::线消息::解码(m.取bytes(4).unwrap()).unwrap(); // OidbBase#4
+        let b = crate::wire_format::线消息::解码(外体.取bytes(5).unwrap()).unwrap(); // body{5:...}
+        assert_eq!(b.取varint(1), Some(777));
+        assert_eq!(b.取varint(2), Some(2));    // type=2
+        let info = crate::wire_format::线消息::解码(b.取bytes(3).unwrap()).unwrap();
+        assert_eq!(info.取varint(1), Some(102)); // busId
+        assert_eq!(info.取string(2), Some("FID"));
+        assert_eq!(info.取varint(5), Some(1));  // field5=1（分支判据）
+    }
+
+    #[test]
+    fn 测试转存群文件构造() {
+        let (cmd, body) = 构造转存群文件(555, "FID2", 7, 102);
+        assert_eq!(cmd, "OidbSvcTrpcTcp.0x6d9_0");
+        let m = crate::wire_format::线消息::解码(&body).unwrap();
+        let 外体 = crate::wire_format::线消息::解码(m.取bytes(4).unwrap()).unwrap();
+        let 内 = crate::wire_format::线消息::解码(外体.取bytes(1).unwrap()).unwrap(); // #1 transFile
+        assert_eq!(内.取varint(1), Some(555));
+        assert_eq!(内.取varint(2), Some(7));    // appId
+        assert_eq!(内.取varint(3), Some(102));
+        assert_eq!(内.取string(4), Some("FID2"));
+    }
+
+    #[test]
+    fn 测试群分享链接构造() {
+        let (cmd, body) = 构造群分享链接(888);
+        assert_eq!(cmd, "OidbSvcTrpcTcp.0x9060_3");
+        let m = crate::wire_format::线消息::解码(&body).unwrap();
+        let m = crate::wire_format::线消息::解码(m.取bytes(4).unwrap()).unwrap(); // OidbBase#4
+        assert_eq!(m.取varint(1), Some(2)); // type=2
+        // group 在 #12，内层 1/3/4（跳过 #2）
+        let g = crate::wire_format::线消息::解码(m.取bytes(12).unwrap()).unwrap();
+        assert_eq!(g.取varint(1), Some(888));
+        assert_eq!(g.取varint(4), Some(1)); // needShortUrl
+    }
+
+    #[test]
+    fn 测试群文件上传完成构造() {
+        let (cmd, body) = 构造群文件上传完成(999, "FID3", 4, 102);
+        assert_eq!(cmd, "OidbSvcTrpcTcp.0x6d9_4");
+        let m = crate::wire_format::线消息::解码(&body).unwrap();
+        let 外 = crate::wire_format::线消息::解码(m.取bytes(4).unwrap()).unwrap(); // OidbBase#4
+        let inner = crate::wire_format::线消息::解码(外.取bytes(5).unwrap()).unwrap(); // body#5 = {1,2,3}
+        assert_eq!(inner.取varint(1), Some(999));
+        assert_eq!(inner.取varint(2), Some(4));
+        let f = crate::wire_format::线消息::解码(inner.取bytes(3).unwrap()).unwrap(); // 内文件
+        assert_eq!(f.取varint(1), Some(102));
+        assert_eq!(f.取string(2), Some("FID3"));
+        assert_eq!(f.取string(4), Some("{}"));
+        assert_eq!(f.取varint(5), Some(1));
+    }
+}
+
+// ============ 第 3 批：陌生申请（0xd69_0 / 3442）============
+// 照 Python 编解码/消息构造.py 的 构造陌生申请*（实测字段号）。
+
+/// 陌生申请列表 GetDoubtBuddyReq 0xd69_0 { 1: 1, 2: { 1: num, 2: uk } }
+/// **两层**：外层 #1=1，内层 #1=条数 #2=游标（少一层服务端只回空 body）。
+pub fn 构造陌生申请列表(条数: u64, uk: &[u8]) -> (String, Vec<u8>) {
+    let mut 内 = Vec::new();
+    内.extend(变长(1, 条数));
+    内.extend(字节段(2, uk));
+    let mut 体 = Vec::new();
+    体.extend(变长(1, 1));
+    体.extend(字节段(2, &内));
+    构造Oidb(3433, 0, &体, 0)
+}
+
+/// 陌生申请拒绝 RejectDoubtBuddyReq 0xd69_0 { 1: 1, 3: { 1: uid } }
+pub fn 构造陌生申请拒绝(uid: &str) -> (String, Vec<u8>) {
+    let mut 内 = Vec::new();
+    内.extend(字节段(1, uid.as_bytes()));
+    let mut 体 = Vec::new();
+    体.extend(变长(1, 1));
+    体.extend(字节段(3, &内));
+    构造Oidb(3433, 0, &体, 0)
+}
+
+/// 陌生申请同意 approve-doubt-buddy-req 3442 { 1: selfUid(空), 2: targetUid }
+pub fn 构造陌生申请同意(uid: &str) -> (String, Vec<u8>) {
+    let mut 体 = Vec::new();
+    体.extend(字节段(1, b""));                 // selfUid 空串，服务端按当前登录号
+    体.extend(字节段(2, uid.as_bytes()));
+    构造Oidb(3442, 0, &体, 0)
+}
+
+// ================================ 群文件域（0x6d6 / 0x6d9 一族） ================================
+
+/// 群分享链接 GetGroupShareLink 0x9060_3。
+/// 请求：{ 1: type=2, 12: { 1: groupCode, 3: additionalParam(空), 4: needShortUrl=1 } }。
+/// 关键：**group 在 #12**（不是 #2），group 内字段是 1/3/4（跳过 #2）；type=2，保留位=1。
+pub fn 构造群分享链接(群号: i64) -> (String, Vec<u8>) {
+    let 群内 = {
+        let mut v = Vec::new();
+        v.extend(变长(1, 群号 as u64));
+        v.extend(字节段(3, b""));
+        v.extend(变长(4, 1));
+        v
+    };
+    let mut 体 = Vec::new();
+    体.extend(变长(1, 2));
+    体.extend(字节段(12, &群内));
+    构造Oidb(36960, 3, &体, 1)
+}
+
+/// 群标签 GetGroupCategoryTags 0x967c_0 { 1: groupClass }
+pub fn 构造群标签(群类型: u64) -> (String, Vec<u8>) {
+    构造Oidb(38524, 0, &变长(1, 群类型), 0)
+}
+
+/// 群待办 0x9474_0 { 1: groupId, 2: bannerFlag=1 }
+pub fn 构造群待办(群号: i64) -> (String, Vec<u8>) {
+    let mut 体 = Vec::new();
+    体.extend(变长(1, 群号 as u64));
+    体.extend(变长(2, 1));
+    构造Oidb(38004, 0, &体, 0)
+}
+
+/// 发布群文件（把已上传文件发成群里文件气泡）0x6d9_4。
+/// 体：{ 5: { 1 群号, 2 type=2, 3 info{ 1 busiType(busId 默认 102), 2 fileId,
+///                                    3 随机31位, 5 field5=1 } } }。
+/// field5=true 是服务端反序列化分支判据，别省。返回 (cmd, body)，保留位=1。
+pub fn 构造发布群文件(群号: i64, 文件id: &str, bus_id: u64) -> (String, Vec<u8>) {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let 随机 = (SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.subsec_nanos() as u64).unwrap_or(0) ^ 0x5bd1) & 0x7fffffff;
+    let 内 = {
+        let mut v = Vec::new();
+        v.extend(变长(1, bus_id));
+        v.extend(字节段(2, 文件id.as_bytes()));
+        v.extend(变长(3, 随机));
+        v.extend(变长(5, 1));
+        v
+    };
+    let 体 = {
+        let mut v = Vec::new();
+        v.extend(变长(1, 群号 as u64));
+        v.extend(变长(2, 2));
+        v.extend(字节段(3, &内));
+        v
+    };
+    构造Oidb(1753, 4, &字节段(5, &体), 1)
+}
+
+/// 转存群文件（临时文件转永久）0x6d9_0。
+/// 体：{ 1: { 1 群号, 2 appId=7, 3 busId=102, 4 fileId } } —— 走 **#1 transFile**（不是 publish 的 #5）。
+/// 机器人非管理员时服务端回 `only admin can upload`（权限问题，协议没错）。
+pub fn 构造转存群文件(群号: i64, 文件id: &str, app_id: u64, bus_id: u64) -> (String, Vec<u8>) {
+    let 内 = {
+        let mut v = Vec::new();
+        v.extend(变长(1, 群号 as u64));
+        v.extend(变长(2, app_id));
+        v.extend(变长(3, bus_id));
+        v.extend(字节段(4, 文件id.as_bytes()));
+        v
+    };
+    构造Oidb(1753, 0, &字节段(1, &内), 1)
+}
+
+/// 群文件上传申请 UploadGroupFile 0x6d6_0。
+/// body { 1: file { 1 群号, 2 appId=4(上传专用，不是列表族的 7), 3 busId=102, 4 entrance=6,
+///                  5 目标文件夹, 6 文件名, 7 本地绝对路径, 8 大小, 9 sha1, 10 随机20字节,
+///                  11 md5, 15 1 } }。
+/// #7 填本地绝对路径、#10 按随机 20 字节（照 QQ 自己那条 cap-000046.bin），漏了文件不落地。
+pub fn 构造群文件上传申请(
+    群号: i64,
+    文件夹: &str,
+    名字: &str,
+    本地路径: &str,
+    大小: u64,
+    sha1: &[u8],
+    md5: &[u8],
+    app_id: u64,
+    bus_id: u64,
+    entrance: u64,
+) -> (String, Vec<u8>) {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let 纳 = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(0);
+    let 随机20: Vec<u8> = (0..20u64).map(|i| (((纳 >> (i % 8 * 8)) & 0xff) ^ (i as u64 * 37)) as u8).collect();
+    let 内 = {
+        let mut v = Vec::new();
+        v.extend(变长(1, 群号 as u64));
+        v.extend(变长(2, app_id));
+        v.extend(变长(3, bus_id));
+        v.extend(变长(4, entrance));
+        v.extend(字节段(5, 文件夹.as_bytes()));
+        v.extend(字节段(6, 名字.as_bytes()));
+        v.extend(字节段(7, 本地路径.as_bytes()));
+        v.extend(含零变长(8, 大小));
+        v.extend(字节段(9, sha1));
+        v.extend(字节段(10, &随机20));
+        v.extend(字节段(11, md5));
+        v.extend(变长(15, 1));
+        v
+    };
+    构造Oidb(1750, 0, &字节段(1, &内), 1)
+}
+
+/// 群文件「上传完成」收尾 0x6d9_4（传完字节后必发，缺了列表里看不到文件）。
+/// body #4 → #5 { 1 群号, 2 appId=4, 3 { 1 busId, 2 fileId, 3 随机31位, 4 "{}", 5 1 } }。
+/// #3#3 那条 32 位抓包看不出含义，按随机发。
+pub fn 构造群文件上传完成(群号: i64, 文件id: &str, app_id: u64, bus_id: u64) -> (String, Vec<u8>) {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let 随机 = (SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.subsec_nanos() as u64).unwrap_or(0) ^ 0x2f31) & 0x7fffffff;
+    let 内文件 = {
+        let mut v = Vec::new();
+        v.extend(变长(1, bus_id));
+        v.extend(字节段(2, 文件id.as_bytes()));
+        v.extend(含零变长(3, 随机));
+        v.extend(字节段(4, b"{}"));
+        v.extend(变长(5, 1));
+        v
+    };
+    let 内 = {
+        let mut v = Vec::new();
+        v.extend(变长(1, 群号 as u64));
+        v.extend(变长(2, app_id));
+        v.extend(字节段(3, &内文件));
+        v
+    };
+    构造Oidb(1753, 4, &字节段(5, &内), 1)
+}
+
+/// 群文件 highway 上传扩展 bytesReqExtendInfo —— 结构同私聊那份，三处按群改：
+///   #100 busiBuff { 1 busId, 100 senderUin, 200 receiverUin=群号, 400 groupCode=群号 }
+///   #200 fileEntry 的 uploadKey 用回包 **fileKey**（私聊是 fileAddon）
+///   #200 = 0（私聊是 1），没有 #3。
+/// 对照 Python 组群文件扩展。
+#[allow(clippy::too_many_arguments)]
+pub fn 组群文件扩展(
+    文件名: &str,
+    大小: u64,
+    md5: &[u8],
+    check_key: &[u8],
+    file_key: &[u8],
+    file_id: &str,
+    bus_id: u64,
+    自己uin: i64,
+    群号: i64,
+    主机名: &str,
+    端口: u64,
+) -> Vec<u8> {
+    let 业务 = {
+        let mut v = Vec::new();
+        v.extend(变长(1, bus_id));
+        v.extend(变长(100, 自己uin as u64));
+        v.extend(变长(200, 群号 as u64));
+        v.extend(变长(400, 群号 as u64));
+        v
+    };
+    let 文件项 = {
+        let mut v = Vec::new();
+        v.extend(变长(100, 大小));
+        v.extend(字节段(200, md5));
+        v.extend(字节段(300, check_key));
+        v.extend(字节段(400, md5));
+        v.extend(字节段(600, file_id.as_bytes()));
+        v.extend(字节段(700, file_key));
+        v
+    };
+    let 客户端 = {
+        let mut v = Vec::new();
+        v.extend(变长(100, 3));
+        v.extend(字节段(200, b"100"));
+        v.extend(变长(300, 3));
+        v.extend(字节段(400, b"1.1.1"));
+        v.extend(变长(600, 4));
+        v
+    };
+    let 名 = 字节段(100, 文件名.as_bytes());
+    // 主机 = 字节段(200, 字节段(1, 内))；内 = {1:1, 2:主机} + {2:端口} 拼在同一 #1 块
+    let 主机内 = {
+        let mut v = Vec::new();
+        v.extend(变长(1, 1));
+        v.extend(字节段(2, 主机名.as_bytes()));
+        v.extend(变长(2, 端口));
+        v
+    };
+    let 主机 = 字节段(200, &字节段(1, &主机内));
+    let 项 = {
+        let mut v = Vec::new();
+        v.extend(字节段(100, &业务));
+        v.extend(字节段(200, &文件项));
+        v.extend(字节段(300, &客户端));
+        v.extend(字节段(400, &名));
+        v.extend(字节段(500, &主机));
+        v
+    };
+    let mut 出 = Vec::new();
+    出.extend(变长(1, 100));
+    出.extend(变长(2, 1));
+    出.extend(字节段(100, &项));
+    出.extend(变长(200, 0));
+    出
 }

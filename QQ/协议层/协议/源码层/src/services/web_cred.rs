@@ -305,6 +305,27 @@ pub fn 取网页文本(址: &str, 体: Option<&str>, 头: &HashMap<String, Strin
     })
 }
 
+/// 取网页原文（不截断、不剥 _Callback 套子）—— 给要正则掏 HTML 的场合用（如群荣誉 __INITIAL_STATE__）。
+/// 返回 None = 请求失败。超时秒自己给。
+pub fn _取网页原文(址: &str, 头: &std::collections::HashMap<String, String>, 超时秒: u64) -> Option<String> {
+    let 址 = 址.to_string();
+    let 头 = 头.clone();
+    oidb::_跑异步(async move {
+        let client = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(超时秒))
+            .build().ok()?;
+        let mut req = client.get(&址);
+        for (k, v) in &头 {
+            req = req.header(k.as_str(), v.as_str());
+        }
+        let 回 = req.send().await.ok()?;
+        if 回.status().as_u16() != 200 {
+            return None;
+        }
+        Some(回.text().await.unwrap_or_default())
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

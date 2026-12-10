@@ -11,6 +11,7 @@ pub mod service;
 pub mod websocket;
 pub mod message;
 pub mod msgparse;
+pub mod silk;
 pub mod services;
 pub mod wire_format;
 pub mod oidb;

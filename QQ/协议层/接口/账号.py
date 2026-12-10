@@ -259,60 +259,6 @@ def 取获赞(端, params):
 # ============================================================================
 
 
-@动作("set_self_longnick")
-def 设个性签名(端, params):
-    """改自己的个性签名（tag=102）。
-
-    `构造改昵称(自己uin, 内容)` 名字起得有歧义（它做的是 0x112a_2 的 tag 102
-    = 个性签名），所以这里按 OneBot 动作名写成 set_self_longnick —— 参照物里
-    这个动作也是改签名的。
-    """
-    内容 = params.get("long_nick") or params.get("longnick") or params.get("content")
-    if 内容 is None:
-        raise NotImplementedError("set_self_longnick 缺 long_nick")
-    自己 = int(端.取自己账号() or 0)
-    if not 自己:
-        raise NotImplementedError("还不知道自己的账号")
-    cmd, body = _构造.构造改昵称(自己, str(内容))
-    try:
-        码, 正文, 文 = _发包(端, cmd, body)
-    except (RuntimeError, TimeoutError) as e:
-        return {"status": "failed", "retcode": 1500, "message": str(e), "data": None}
-    if 码:
-        return {"status": "failed", "retcode": int(码),
-                "message": "改签名被拒：%s" % 文, "data": None}
-    return {"status": "ok", "retcode": 0,
-            "data": _解析.转字典(正文 or b"") or {}}
-
-
-@动作("set_input_status")
-def 设输入状态(端, params):
-    """告诉对方我在打字（0xcd4_1）。**必须先拿 uid**（构造要 uid 不是 uin）。
-
-    chat_type：1=私聊，2=群；event_type：1=正在输入，2=正在录音（参照物这么标）。
-    """
-    uid = None
-    编 = getattr(端, "编解码", None)
-    目标 = int(params.get("user_id") or 0)
-    if 编 and 目标:
-        uid = 编.取uid(目标)
-    if not uid:
-        raise NotImplementedError("不知道 user_id=%s 的 uid（先让 TA 发条消息）"
-                                  % params.get("user_id"))
-    聊天类型 = 2 if params.get("group_id") else 1
-    事件 = int(params.get("event_type") or 1)
-    cmd, body = _构造.构造输入状态(uid, 聊天类型=聊天类型, 事件=事件)
-    try:
-        码, 正文, 文 = _发包(端, cmd, body)
-    except (RuntimeError, TimeoutError) as e:
-        return {"status": "failed", "retcode": 1500, "message": str(e), "data": None}
-    if 码:
-        return {"status": "failed", "retcode": int(码),
-                "message": "输入状态被拒：%s" % 文, "data": None}
-    return {"status": "ok", "retcode": 0,
-            "data": _解析.转字典(正文 or b"") or {}}
-
-
 @动作("send_like", "friend_poke", "group_poke")
 def 点赞或戳一戳(端, params):
     """名片点赞（SendLike 0x7e5_104）或戳一戳（0x6a6 —— 让 QQ 顶一下）。
@@ -388,53 +334,6 @@ def 取状态(端, params):
                 "健康": bool(钩.健康()) if 钩 and hasattr(钩, "健康") else None,
                 "载荷pid": int(getattr(钩, "pid", 0) or 0) if 钩 else 0,
             }}
-
-
-# ============================================================================
-# 2026-11-27 补：set_qq_profile / set_qq_avatar
-# ============================================================================
-
-@动作("set_qq_profile")
-def 设QQ资料(端, params):
-    """设 QQ 资料（0x112a_2）：昵称 / 个人说明 / 性别。"""
-    取 = params.get
-    串表 = b""
-    for 号, 名 in [(20002, "nickname"), (102, "personal_note")]:
-        if 取(名) is not None:
-            条 = 消息构造._变长(1, 号) + 消息构造._字节(2, str(取(名)).encode())
-            串表 += 消息构造._字节(2, 条)
-    整表 = b""
-    if 取("sex") is not None:
-        条 = 消息构造._变长(1, 31000) + 消息构造._变长(2, int(取("sex")))
-        整表 += 消息构造._字节(3, 条)
-    body = 消息构造._变长(1, int(取("user_id") or 0)) + 串表 + 整表
-    cmd, oidb = 消息构造.构造Oidb(0x112a, 2, body)
-    码, 正文, 文 = _发包(端, cmd, oidb)
-    if 码:
-        return {"status": "failed", "retcode": int(码),
-                "message": f"设资料被拒：{文}", "data": None}
-    return {"status": "ok", "retcode": 0,
-            "data": {"user_id": 取("user_id"),
-                     "nickname": 取("nickname"),
-                     "personal_note": 取("personal_note")}}
-
-
-@动作("set_qq_avatar")
-def 设QQ头像(端, params):
-    """设 QQ 头像 —— highway 上传（cmdId=90）。参数：file（本地图片路径）。"""
-    路 = str(params.get("file") or params.get("path") or "").strip()
-    if not 路 or not os.path.isfile(路):
-        return {"status": "failed", "retcode": 1400,
-                "message": "set_qq_avatar 要本地图片 file", "data": None}
-    try:
-        from 服务.账号.设头像 import 设头像
-        图片字节 = open(路, "rb").read()
-        ok = 设头像(端, 图片字节)
-    except Exception as e:
-        return {"status": "failed", "retcode": 1500,
-                "message": f"设头像失败：{e}", "data": None}
-    return {"status": "ok" if ok else "failed",
-            "retcode": 0 if ok else 1500, "data": {"ok": bool(ok)}}
 
 
 @动作("request_decrypt_key")

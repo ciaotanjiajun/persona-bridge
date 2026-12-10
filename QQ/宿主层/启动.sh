@@ -5,9 +5,9 @@
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)   # 宿主层/
 TOP=$(cd "$HERE/.." && pwd)
-SO="$TOP/载荷层/产物/native/libqqhook.so"
+SO="$TOP/载荷层/native/libqqhook.so"
 # 下面这个 uin 段只是示例：改成你自己那个号的 uin（注入器给每个号建的运行时目录就是 qqprobe-<uin>）
-RT="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/qqprobe-${QQHOOK_UIN:-100000001}"
+RT="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/qqprobe-${QQHOOK_UIN:-1508472365}"
 [ -f "$SO" ] || { echo "载荷不存在：$SO" >&2; exit 3; }
 mkdir -p "$RT"
 echo "[启动] 载荷 $SO"

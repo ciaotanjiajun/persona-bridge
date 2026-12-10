@@ -135,9 +135,10 @@ async fn 测试媒体域() {
     let r = 端.处理动作("oidb_image_ocr", &serde_json::json!({"url": "not-a-url"}));
     assert_eq!(r["retcode"], 1400);
 
-    // 高速会话骨架 → 1404
+    // 高速会话已实现（真接 HttpConn.0x6ff_501）—— 测试环境没真连载荷，
+    // 会失败（1500），但**不再是骨架的 1404**，证明 highway 已接上。
     let r = 端.处理动作("q_highway_session", &serde_json::json!({}));
-    assert_eq!(r["retcode"], 1404);
+    assert_ne!(r["retcode"], 1404);
 }
 
 #[tokio::test]

@@ -110,6 +110,41 @@ impl 协议端 {
         self.事件队列.lock().push(事件);
     }
 
+    /// 取出队列里所有待发事件（发送循环调）。
+    pub fn 取待发(&self) -> Vec<serde_json::Value> {
+        let mut 队 = self.事件队列.lock();
+        std::mem::take(&mut *队)
+    }
+
+    /// 把一批事件 POST 到机器人（投递地址）。本机免 token（机器人对 127.0.0.1 放行）。
+    pub fn 发事件到机器人(&self, 事件们: Vec<serde_json::Value>) {
+        if 事件们.is_empty() {
+            return;
+        }
+        let 客户端 = match reqwest::blocking::Client::builder()
+            .timeout(std::time::Duration::from_secs(8))
+            .build()
+        {
+            Ok(c) => c,
+            Err(e) => {
+                log::error!("建 HTTP 客户端失败：{}", e);
+                return;
+            }
+        };
+        for 事件 in 事件们 {
+            match 客户端
+                .post(&self.投递地址)
+                .header("Content-Type", "application/json")
+                .body(事件.to_string())
+                .send()
+            {
+                Ok(回) if 回.status().is_success() => {}
+                Ok(回) => log::warn!("投递事件被拒：{}", 回.status()),
+                Err(e) => log::warn!("投递事件失败：{}", e),
+            }
+        }
+    }
+
     /// 本地化 at: `[CQ:at,qq=u_xxx]` → `[CQ:at,qq=<QQ号>]`
     fn _本地化at(&self, mut 事件: serde_json::Value) -> serde_json::Value {
         if let Some(raw) = 事件.get("raw_message").and_then(|v| v.as_str()) {
@@ -244,6 +279,19 @@ impl 协议端 {
             // 启动收包循环
             钩子.启动收包循环();
             log::info!("收包循环已启动");
+        }
+
+        // 启动事件发送循环：把 事件队列 里的事件 POST 到机器人（投递地址）。
+        // **必须有这一环** —— 投递() 只是入队，没人发的话事件（含心跳）全堆在队列里，
+        // 机器人收不到心跳 → 看门狗误报"掉线"。这是心跳链路的最后一环。
+        {
+            let 端 = self.clone();
+            std::thread::spawn(move || loop {
+                let 待发 = 端.取待发();
+                端.发事件到机器人(待发);
+                std::thread::sleep(std::time::Duration::from_secs(1));
+            });
+            log::info!("事件发送循环已启动 → {}", self.投递地址);
         }
     }
 

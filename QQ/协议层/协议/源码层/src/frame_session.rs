@@ -193,7 +193,10 @@ impl 帧会话 {
         let paths = glob::glob(&pattern).map_err(|e| format!("glob 失败: {}", e))?;
         
         for path in paths.flatten() {
-            if path.is_file() {
+            // Unix socket 不是普通文件，is_file() 永远 false → 之前一直找不到 socket、
+            // 协议端连不上载荷 → 没心跳 → 看门狗误报"掉线"。glob 已限定 *.control.sock，
+            // 这里只要存在就认（socket 不是 regular file，is_file 会误判 false）。
+            if path.exists() {
                 return Ok(path.to_string_lossy().to_string());
             }
         }

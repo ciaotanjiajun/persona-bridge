@@ -407,3 +407,361 @@ pub fn 删群公告(端: &协议端, params: &serde_json::Value) -> serde_json::
         Err(e) => json!({"status": "failed", "retcode": 1500, "message": e, "data": null}),
     }
 }
+
+// ================================ 群管延伸（2026-12-10）：群扩展信息 + 群头像 ================================
+
+/// 群的扩展开关 oidb_fetch_group_ext_info —— 0xef0_1（uinForm → 保留位=1）。
+/// 请求 { 1 groupCodes[], 2 filter{ 1 inviteRobotMemberSwitch, 2 inviteRobotMemberExamine } }。
+/// 回包 items[]{ 1 群号, 2 resultCode, 3 ext{ 1 开关, 2 审核 } }。
+pub fn 群扩展信息(端: &协议端, params: &serde_json::Value) -> serde_json::Value {
+    use crate::wire_format::字段值;
+    let 群号 = params.get("group_id").and_then(|v| v.as_i64()).unwrap_or(0);
+    if 群号 == 0 {
+        return json!({"status": "failed", "retcode": 1400, "message": "缺 group_id", "data": null});
+    }
+    let 过滤 = {
+        let mut v = Vec::new();
+        v.extend(造::变长(1, 1));
+        v.extend(造::变长(2, 1));
+        v
+    };
+    let mut 体 = Vec::new();
+    体.extend(造::变长(1, 群号 as u64));
+    体.extend(造::字节段(2, &过滤));
+    let (cmd, 外壳) = 造::构造Oidb(3824, 1, &体, 1); // 保留位=1
+    match oidb::发包(端, &cmd, &外壳, 8.0, false) {
+        Ok(r) => {
+            if r.业务码 != 0 {
+                return json!({"status": "failed", "retcode": r.业务码, "message": format!("群扩展信息被拒：{}", r.文案), "data": null});
+            }
+            let 根 = crate::wire_format::线消息::解码(&r.正文).unwrap_or_else(|_| crate::wire_format::线消息::new());
+            let mut 条目 = Vec::new();
+            for f in 根.全部字段() {
+                if f.字段号 != 1 { continue; }
+                let 条 = match &f.值 { 字段值::Bytes(b) => match crate::wire_format::线消息::解码(b) { Ok(m) => m, Err(_) => continue }, _ => continue };
+                let 扩展 = 条.取bytes(3).and_then(|b| crate::wire_format::线消息::解码(b).ok());
+                let 扩展 = 扩展.as_ref();
+                条目.push(json!({
+                    "group_id": 条.取varint(1).unwrap_or(0),
+                    "result_code": 条.取varint(2).unwrap_or(0),
+                    "robot_member_switch": 扩展.and_then(|e| e.取varint(1)).unwrap_or(0),
+                    "robot_member_examine": 扩展.and_then(|e| e.取varint(2)).unwrap_or(0),
+                }));
+            }
+            json!({"status": "ok", "retcode": 0, "data": 条目})
+        }
+        Err(e) => json!({"status": "failed", "retcode": 1500, "message": format!("群扩展信息无应答：{}", e), "data": null}),
+    }
+}
+
+/// 把本地图片设成群头像 set_group_portrait —— 纯 highway 上传，命令号 3000。
+/// 扩展 GroupAvatarExtra{1:101, 2:群号, 3:{1:1}, 5:3, 6:1}，传完就生效，没有后续 OIDB 提交。
+/// ⚠ 换头像全群可见且旧头像拿不回来。
+pub fn 改群头像(端: &协议端, params: &serde_json::Value) -> serde_json::Value {
+    let 群号 = params.get("group_id").and_then(|v| v.as_i64()).unwrap_or(0);
+    let mut 路 = params.get("file").or_else(|| params.get("path")).and_then(|v| v.as_str()).unwrap_or("").to_string();
+    if 群号 == 0 || 路.is_empty() {
+        return json!({"status": "failed", "retcode": 1400, "message": "缺 group_id / file（本地图片路径）", "data": null});
+    }
+    if 路.starts_with("file://") { 路 = 路[7..].to_string(); }
+    let 路 = std::fs::canonicalize(&路).map(|p| p.to_string_lossy().to_string()).unwrap_or(路);
+    let 数据 = match std::fs::read(&路) {
+        Ok(d) if !d.is_empty() => d,
+        Ok(_) => return json!({"status": "failed", "retcode": 1400, "message": "图片是空的", "data": null}),
+        Err(_) => return json!({"status": "failed", "retcode": 1404, "message": format!("本地找不到这个文件：{}", 路), "data": null}),
+    };
+    use md5::Digest as _;
+    let 文件md5 = { let mut h = md5::Md5::new(); h.update(&数据); h.finalize().to_vec() };
+    let uin = 端.取自己账号().parse::<i64>().unwrap_or(0);
+    let 会话 = crate::actions::media::高速会话(端, &serde_json::Value::Null);
+    if 会话.get("status").and_then(|v| v.as_str()) != Some("ok") {
+        return json!({"status": "failed", "retcode": 1500, "message": "取 highway 会话失败（HttpConn.0x6ff_501 没给 sigSession）", "data": null});
+    }
+    let d = &会话["data"];
+    let sig: Vec<u8> = d["sigSession"].as_array().map(|a| a.iter().filter_map(|v| v.as_u64()).map(|v| v as u8).collect()).unwrap_or_default();
+    let 服务器 = match d["servers"].as_array() { Some(s) if !s.is_empty() => s.clone(), _ => return json!({"status": "failed", "retcode": 1500, "message": "highway 没服务器", "data": null}) };
+    let 扩展 = {
+        let mut v = Vec::new();
+        v.extend(造::变长(1, 101));
+        v.extend(造::变长(2, 群号 as u64));
+        v.extend(造::字节段(3, &造::变长(1, 1)));
+        v.extend(造::变长(5, 3));
+        v.extend(造::变长(6, 1));
+        v
+    };
+    let 总长 = 数据.len() as u64;
+    const 块大小: usize = 1024 * 1024;
+    let mut 序号 = 0u64;
+    let mut 起点 = 0usize;
+    while 起点 < 数据.len() {
+        let 块 = &数据[起点..std::cmp::min(起点 + 块大小, 数据.len())];
+        let 块md5 = crate::actions::media::算md5(块);
+        let mut 错们 = Vec::new();
+        let mut 成功 = false;
+        for s in &服务器 {
+            let ip = s["ip"].as_str().unwrap_or("");
+            let 口 = s["port"].as_u64().unwrap_or(0);
+            let 头 = crate::actions::media::组头(uin, 3000, 总长, 起点 as u64, 块.len() as u64, &块md5, &文件md5, &sig, &扩展, 序号);
+            let 帧 = crate::actions::media::打包帧(&头, 块);
+            match crate::actions::media::发一帧(ip, 口, uin, &帧, 40) {
+                Ok(体段) => {
+                    let 回头 = crate::actions::media::解帧(&体段).map(|(h, _)| h);
+                    match 回头 {
+                        Some(回头) => {
+                            let 根 = crate::wire_format::线消息::解码(&回头).unwrap_or_else(|_| crate::wire_format::线消息::new());
+                            let 错误码 = 根.取varint(3).unwrap_or(0);
+                            let 段码 = 根.取bytes(2).and_then(|b| crate::wire_format::线消息::解码(b).ok()).map(|m| m.取varint(5).unwrap_or(0)).unwrap_or(0);
+                            if 错误码 == 0 && 段码 == 0 { 成功 = true; break; }
+                            错们.push(format!("{}:{} errorCode={} segRetCode={}", ip, 口, 错误码, 段码));
+                        }
+                        None => 错们.push(format!("{}:{} 回包不是 highway 帧", ip, 口)),
+                    }
+                }
+                Err(e) => 错们.push(format!("{}:{} {}", ip, 口, e)),
+            }
+        }
+        if !成功 {
+            return json!({"status": "failed", "retcode": 1500, "message": format!("群头像第 {} 块失败（offset={}/{}）：{}", 序号 + 1, 起点, 总长, 错们.join(" | ")), "data": null});
+        }
+        起点 += 块.len();
+        序号 += 1;
+    }
+    json!({"status": "ok", "retcode": 0, "data": {"群号": 群号, "字节": 总长, "块数": 序号, "md5": hex::encode(&文件md5)}})
+}
+
+#[cfg(test)]
+mod 测试群管延伸 {
+    use super::*;
+
+    #[test]
+    fn 测试群扩展信息构造() {
+        let 过滤 = {
+            let mut v = Vec::new();
+            v.extend(造::变长(1, 1));
+            v.extend(造::变长(2, 1));
+            v
+        };
+        let mut 体 = Vec::new();
+        体.extend(造::变长(1, 888));
+        体.extend(造::字节段(2, &过滤));
+        let (cmd, 外壳) = 造::构造Oidb(3824, 1, &体, 1);
+        assert_eq!(cmd, "OidbSvcTrpcTcp.0xef0_1");
+        let m = crate::wire_format::线消息::解码(&外壳).unwrap();
+        assert_eq!(m.取varint(12), Some(1)); // uinForm 保留位
+        let body = crate::wire_format::线消息::解码(m.取bytes(4).unwrap()).unwrap();
+        assert_eq!(body.取varint(1), Some(888)); // groupCodes[0]
+        let filt = crate::wire_format::线消息::解码(body.取bytes(2).unwrap()).unwrap();
+        assert_eq!(filt.取varint(1), Some(1));
+        assert_eq!(filt.取varint(2), Some(1));
+    }
+
+    #[test]
+    fn 测试群头像扩展构造() {
+        let 扩展 = {
+            let mut v = Vec::new();
+            v.extend(造::变长(1, 101));
+            v.extend(造::变长(2, 777));
+            v.extend(造::字节段(3, &造::变长(1, 1)));
+            v.extend(造::变长(5, 3));
+            v.extend(造::变长(6, 1));
+            v
+        };
+        let m = crate::wire_format::线消息::解码(&扩展).unwrap();
+        assert_eq!(m.取varint(1), Some(101)); // type=群头像
+        assert_eq!(m.取varint(2), Some(777)); // 群号
+        assert_eq!(m.取varint(5), Some(3));
+        assert_eq!(m.取varint(6), Some(1));
+    }
+}
+
+// ================================ 网页抓取收尾：群荣誉 + 今日签到名单 ================================
+// 对照 Python 接口/群管.py 取群荣誉 + 群今日签到名单。只认 p_skey（荣誉/签到名单不要 bkn，签到 URL 要 g_tk=p_skey）。
+
+
+/// 群荣誉 get_group_honor_info / oidb_get_group_honor_info —— qun.qq.com/interactive/honorlist。
+/// GET HTML，解析 `window.__INITIAL_STATE__=(...);` JSON，取 talkativeList/actorList。
+/// 参数：group_id · type（talkative/performer/legend/emotion/all，默认 all）。
+pub fn 取群荣誉(端: &协议端, params: &serde_json::Value) -> serde_json::Value {
+    let 群号 = params.get("group_id").and_then(|v| v.as_i64()).unwrap_or(0);
+    if 群号 == 0 {
+        return json!({"status": "failed", "retcode": 1400, "message": "缺 group_id", "data": null});
+    }
+    let 类型 = params.get("type").and_then(|v| v.as_str()).unwrap_or("all").trim().to_lowercase();
+    let 想要: Vec<u64> = match 类型.as_str() {
+        "talkative" => vec![1],
+        "performer" => vec![2],
+        "legend" => vec![3],
+        "emotion" => vec![6],
+        _ => vec![1, 2, 3, 6],
+    };
+    let (罐, 串, 调试) = web_cred::换cookie罐(端, "qun.qq.com");
+    let 罐 = match 罐 { Some(g) => g, None => return json!({"status": "failed", "retcode": 1403, "message": format!("拿不到 qun.qq.com 的 cookie：{}", 调试), "data": null}) };
+    let _ = 罐;
+
+    let mut 头 = std::collections::HashMap::new();
+    头.insert("Cookie".to_string(), 串);
+    头.insert("User-Agent".to_string(), "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36".to_string());
+    头.insert("Referer".to_string(), "https://qun.qq.com/".to_string());
+
+    let 拉 = |类型号: u64| -> (Option<serde_json::Value>, String) {
+        let 址 = format!("https://qun.qq.com/interactive/honorlist?gc={}&type={}", 群号, 类型号);
+        let 文本 = crate::services::web_cred::_取网页原文(&址, &头, 15);
+        match 文本 {
+            Some(文) => {
+                let re = regex_提取(&文, "window.__INITIAL_STATE__=", ";");
+                match re {
+                    Some(js) => {
+                        match serde_json::from_str::<serde_json::Value>(js.trim()) {
+                            Ok(raw) => {
+                                let 列 = if 类型号 == 1 { raw.get("talkativeList") } else { raw.get("actorList") };
+                                (Some(列.cloned().unwrap_or(json!([]))), String::new())
+                            }
+                            Err(e) => (None, format!("__INITIAL_STATE__ 不是 JSON：{}", e)),
+                        }
+                    }
+                    None => (None, "页面里没找到 __INITIAL_STATE__（可能被风控）".to_string()),
+                }
+            }
+            None => (None, "HTTP 请求失败".to_string()),
+        }
+    };
+
+    let mut 结果 = json!({
+        "group_id": 群号, "current_talkative": serde_json::Value::Null,
+        "talkative_list": [], "performer_list": [], "legend_list": [], "emotion_list": [], "strong_newbie_list": []
+    });
+    let mut 错们 = Vec::new();
+    for 号 in 想要 {
+        let (列, 错) = 拉(号);
+        if !错.is_empty() { 错们.push(format!("type={}: {}", 号, 错)); continue; }
+        let 条们: Vec<serde_json::Value> = 列.and_then(|v| v.as_array().cloned()).unwrap_or_default()
+            .iter()
+            .map(|i| json!({
+                "user_id": i.get("uin").and_then(|v| v.as_i64()).unwrap_or(0),
+                "nickname": i.get("name").and_then(|v| v.as_str()).unwrap_or(""),
+                "avatar": i.get("avatar").and_then(|v| v.as_str()).unwrap_or(""),
+                "description": i.get("desc").and_then(|v| v.as_str()).unwrap_or(""),
+            }))
+            .collect();
+        match 号 {
+            1 => {
+                if let Some(首) = 条们.first() { 结果["current_talkative"] = 首.clone(); }
+                结果["talkative_list"] = json!(条们);
+            }
+            2 => 结果["performer_list"] = json!(条们),
+            3 => 结果["legend_list"] = json!(条们),
+            6 => 结果["emotion_list"] = json!(条们),
+            _ => {}
+        }
+    }
+    let 全空 = ["talkative_list", "performer_list", "legend_list", "emotion_list"]
+        .iter().all(|k| 结果[k].as_array().map(|a| a.is_empty()).unwrap_or(true));
+    if !错们.is_empty() && 全空 {
+        return json!({"status": "failed", "retcode": 1500, "message": format!("群荣誉全部拉取失败：{}", 错们.join("; ")), "data": null});
+    }
+    json!({"status": "ok", "retcode": 0, "data": 结果})
+}
+
+/// 从文本里取 [起] 到 [止] 之间的子串（贪婪到最后一个止，照 Python re.search 的 .*?）。
+fn regex_提取<'a>(文: &'a str, 起: &str, 止: &str) -> Option<&'a str> {
+    let s = 文.find(起)? + 起.len();
+    let e = 文[s..].find(止)? + s;
+    Some(&文[s..e])
+}
+
+/// 今日群打卡名单 get_group_signed_list —— qun.qq.com/v2/signin/trpc/GetDaySignedList。
+/// POST JSON + Cookie(p_skey) + g_tk=p_skey。回 response.page 缺失=凭据失效，response.data.infos 是名单。
+pub fn 群今日签到名单(端: &协议端, params: &serde_json::Value) -> serde_json::Value {
+    let 群号 = params.get("group_id").and_then(|v| v.as_i64()).unwrap_or(0);
+    if 群号 == 0 {
+        return json!({"status": "failed", "retcode": 1400, "message": "缺 group_id", "data": null});
+    }
+    let 自己 = 端.取自己账号();
+    if 自己.is_empty() {
+        return json!({"status": "failed", "retcode": 1400, "message": "还不知道自己的账号", "data": null});
+    }
+    let mut 日 = params.get("date").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    if 日.is_empty() {
+        日 = chrono_今日();
+    }
+    let (罐, 串, 调试) = web_cred::换cookie罐(端, "qun.qq.com");
+    let 罐 = match 罐 { Some(g) => g, None => return json!({"status": "failed", "retcode": 1500, "message": format!("拿不到 qun.qq.com 的 cookie（{}）", 调试), "data": null}) };
+    let p_skey = 罐.get("p_skey").or_else(|| 罐.get("skey")).cloned().unwrap_or_default();
+    let gtk = web_cred::算令牌(&p_skey);
+
+    let mut 头 = std::collections::HashMap::new();
+    头.insert("Cookie".to_string(), 串);
+    头.insert("Content-Type".to_string(), "application/json".to_string());
+    头.insert("User-Agent".to_string(), "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36".to_string());
+
+    let 载荷 = json!({
+        "dayYmd": 日, "offset": 0, "limit": 100, "uid": 自己, "groupId": 群号.to_string()
+    });
+    let 址 = format!("https://qun.qq.com/v2/signin/trpc/GetDaySignedList?g_tk={}", gtk);
+    let (码, 数据) = web_cred::取网页文本(&址, Some(&载荷.to_string()), &头, 15);
+    if 码 != 200 {
+        return json!({"status": "failed", "retcode": 1500, "message": format!("qun.qq.com 签到 HTTP {}：{}", 码, 数据), "data": null});
+    }
+    let 页 = 数据.get("response").and_then(|v| v.get("page"));
+    if 页.is_none() {
+        return json!({"status": "failed", "retcode": 1500, "message": "签到接口回包里没有 response.page（凭据失效？）", "data": 数据});
+    }
+    let 条们 = 数据.get("response").and_then(|v| v.get("data")).and_then(|v| v.get("infos")).and_then(|v| v.as_array()).cloned().unwrap_or_default();
+    let 名单: Vec<serde_json::Value> = 条们.iter().map(|条| json!({
+        "user_id": 条.get("uin").and_then(|v| v.as_i64()).unwrap_or(0),
+        "nick": 条.get("nick").and_then(|v| v.as_str()).unwrap_or(""),
+        "time": 条.get("time").and_then(|v| v.as_i64()).unwrap_or(0),
+        "rank": 条.get("rank").and_then(|v| v.as_i64()).unwrap_or(0),
+    })).collect();
+    let 共 = 名单.len();
+    json!({"status": "ok", "retcode": 0, "data": 名单, "message": format!("共 {} 人签到", 共)})
+}
+
+/// 取今天的 YYYYMMDD（本地时区）。
+fn chrono_今日() -> String {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    // 简化：用 UTC 近似（本地时区差异不影响签到日的容错，Python 那边也是 strftime 本地）
+    let 秒 = now + 8 * 3600; // 东八区近似
+    let 日序 = 秒 / 86400;
+    // 1970-01-01 起算年月日（公历，够用）
+    let mut 年 = 1970i64;
+    let mut 剩 = 日序 as i64;
+    loop {
+        let 闰 = (年 % 4 == 0 && 年 % 100 != 0) || 年 % 400 == 0;
+        let 天 = if 闰 { 366 } else { 365 };
+        if 剩 < 天 { break; }
+        剩 -= 天;
+        年 += 1;
+    }
+    let 闰 = (年 % 4 == 0 && 年 % 100 != 0) || 年 % 400 == 0;
+    let 月天 = [31, if 闰 { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    let mut 月 = 0usize;
+    while 剩 >= 月天[月] { 剩 -= 月天[月]; 月 += 1; }
+    format!("{:04}{:02}{:02}", 年, 月 + 1, 剩 + 1)
+}
+
+#[cfg(test)]
+mod 测试网页抓取 {
+    use super::*;
+
+    #[test]
+    fn 测试regex提取初始状态() {
+        let 文 = r#"xx window.__INITIAL_STATE__={"talkativeList":[{"uin":1}]}; yy"#;
+        let 提 = regex_提取(文, "window.__INITIAL_STATE__=", ";").unwrap();
+        assert_eq!(提, r#"{"talkativeList":[{"uin":1}]}"#);
+        let v: serde_json::Value = serde_json::from_str(提).unwrap();
+        assert_eq!(v["talkativeList"][0]["uin"], json!(1));
+    }
+
+    #[test]
+    fn 测试regex提取无匹配() {
+        assert_eq!(regex_提取("没有标记", "window.__INITIAL_STATE__=", ";"), None);
+    }
+
+    #[test]
+    fn 测试今日格式() {
+        let 日 = chrono_今日();
+        assert_eq!(日.len(), 8);
+        assert!(日.chars().all(|c| c.is_ascii_digit()));
+    }
+}

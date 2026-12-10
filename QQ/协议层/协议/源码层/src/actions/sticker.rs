@@ -365,3 +365,271 @@ mod 测试 {
         assert!(!inner.windows(列表QQ版本.len()).any(|w| w == 列表QQ版本.as_bytes()));
     }
 }
+
+// ============ 第 4 批：表情域补全 ============
+// 对应 Python 接口/消息.py + 查询.py。复用已有的 _表情回应（0x9082）。
+
+/// set_msg_emoji_like / oidb_set_msg_emoji_like（0x9082 贴/撤，按 set 分流）
+/// 对应 Python 查询.py 的 设表情回应（emoji_id/code + set 开关）。
+pub fn 设表情回应按开关(端: &协议端, params: &serde_json::Value) -> serde_json::Value {
+    // emoji_id 或 code → code；缺 code 用 "1"
+    let 码 = params.get("emoji_id").or(params.get("code")).and_then(|v| v.as_str()).unwrap_or("");
+    if 码.is_empty() {
+        return serde_json::json!({"status": "failed", "retcode": 1400,
+            "message": "缺 emoji_id（表情码，比如 128077）", "data": null});
+    }
+    // set 缺省 = 贴上（true）
+    let 开 = params.get("set").map(|v| v.as_bool().unwrap_or(true)).unwrap_or(true);
+    // 把 emoji_id 映射成 _表情回应 认的 code
+    let mut p = params.clone();
+    if let Some(obj) = p.as_object_mut() {
+        obj.insert("code".to_string(), serde_json::Value::String(码.to_string()));
+    }
+    if 开 {
+        _表情回应(端, &p, 1, "表情回应")
+    } else {
+        _表情回应(端, &p, 2, "撤表情回应")
+    }
+}
+
+/// fetch_sys_faces / search_sys_faces（0x9154 面板 / 0x9155 单个）
+/// 对应 Python 消息.py 的 拉系统表情。
+pub fn 拉系统表情(端: &协议端, params: &serde_json::Value) -> serde_json::Value {
+    let 模式 = params.get("mode").and_then(|v| v.as_str()).unwrap_or("panel");
+    let (cmd, body) = if 模式 == "single" {
+        let face_id = params.get("face_id").and_then(|v| v.as_str()).unwrap_or("");
+        造::构造Oidb(0x9155, 1, &造::字节段(1, face_id.as_bytes()), 0)
+    } else {
+        let mut 内 = Vec::new();
+        内.extend(造::字节段(1, b""));
+        let mut body = Vec::new();
+        body.extend(造::变长(1, 1));
+        body.extend(造::变长(2, 1));
+        body.extend(造::变长(3, 1));
+        body.extend(造::字节段(4, &内));
+        造::构造Oidb(0x9154, 1, &body, 0)
+    };
+    match oidb::发包(端, &cmd, &body, 8.0, true) {
+        Ok(r) if r.业务码 == 0 => serde_json::json!({"status": "ok", "retcode": 0,
+            "data": oidb::线消息转字典(&线消息::解码(&r.正文).unwrap_or_else(|_| 线消息::new()))}),
+        Ok(r) => serde_json::json!({"status": "failed", "retcode": r.业务码, "data": null}),
+        Err(e) => serde_json::json!({"status": "failed", "retcode": 1500, "message": e.to_string(), "data": null}),
+    }
+}
+
+/// fetch_face_entity（0x9155_1 查单个系统表情元数据）
+pub fn 查单个表情(端: &协议端, params: &serde_json::Value) -> serde_json::Value {
+    let face_id = params.get("face_id").or(params.get("qsid")).and_then(|v| v.as_str()).unwrap_or("");
+    let (cmd, body) = 造::构造Oidb(0x9155, 1, &造::字节段(1, face_id.as_bytes()), 0);
+    match oidb::发包(端, &cmd, &body, 8.0, true) {
+        Ok(r) if r.业务码 == 0 => serde_json::json!({"status": "ok", "retcode": 0,
+            "data": oidb::线消息转字典(&线消息::解码(&r.正文).unwrap_or_else(|_| 线消息::new()))}),
+        Ok(r) => serde_json::json!({"status": "failed", "retcode": r.业务码, "data": null}),
+        Err(e) => serde_json::json!({"status": "failed", "retcode": 1500, "message": e.to_string(), "data": null}),
+    }
+}
+
+/// send_custom_face（发一条只含收藏表情的消息，emoji_id 或 md5）
+pub fn 发收藏表情(端: &协议端, params: &serde_json::Value) -> serde_json::Value {
+    let emoji_id = params.get("emoji_id").and_then(|v| v.as_str()).unwrap_or("");
+    let mut md5_hex = params.get("md5").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    if md5_hex.is_empty() && !emoji_id.is_empty() {
+        let parts: Vec<&str> = emoji_id.split('_').collect();
+        if parts.len() >= 5 {
+            md5_hex = parts[4].to_string();
+        }
+    }
+    let md5 = match hex::decode(&md5_hex) {
+        Ok(m) if m.len() == 16 => m,
+        _ => return serde_json::json!({"status": "failed", "retcode": 1400,
+            "message": "custom_face 缺 md5 或 emoji_id", "data": null}),
+    };
+    let 元素 = 造::自定义表情元素(&md5, "", 0, 0, 0, "");
+    let 群号 = params.get("group_id").and_then(|v| v.as_i64());
+    let 用户号 = params.get("user_id").and_then(|v| v.as_i64()).unwrap_or(0);
+    let 对方uid = if 用户号 != 0 {
+        端.编解码.lock().取uid(用户号).unwrap_or_default()
+    } else { String::new() };
+    let body = if let Some(g) = 群号 {
+        造::构造请求多段(&[元素], Some(g), None, "", 0, 0, 0)
+    } else {
+        造::构造请求多段(&[元素], None, Some(用户号), &对方uid, 0, 0, 0)
+    };
+    // 发包：MessageSvc.PbSendMsg
+    match oidb::发包(端, "MessageSvc.PbSendMsg", &body, 8.0, true) {
+        Ok(r) if r.业务码 == 0 => serde_json::json!({"status": "ok", "retcode": 0,
+            "data": oidb::线消息转字典(&线消息::解码(&r.正文).unwrap_or_else(|_| 线消息::new()))}),
+        Ok(r) => serde_json::json!({"status": "failed", "retcode": r.业务码,
+            "message": format!("发收藏表情被拒：{}", r.文案), "data": null}),
+        Err(e) => serde_json::json!({"status": "failed", "retcode": 1500, "message": e.to_string(), "data": null}),
+    }
+}
+
+// ================================ 加收藏表情（add_favorite_sticker）：highway commandId=9 ================================
+// 对照 Python 服务/表情/表情收藏.py。复用 actions/media.rs 的 highway 构件（高速会话/打包帧/发一帧/解帧）。
+
+/// ImgStore.BDHExpressionRoam 请求体（抄参照物 BDHExpressionRoamReq）。
+fn _组BDH请求(uin: i64, md5: &[u8], 字节数: u64) -> Vec<u8> {
+    let 内 = {
+        let mut v = Vec::new();
+        v.extend(造::变长(1, 0));
+        v.extend(造::变长(2, uin as u64));
+        v.extend(造::变长(3, 0));
+        v.extend(造::字节段(4, md5));
+        v.extend(造::变长(5, 字节数));
+        v.extend(造::变长(7, 2));
+        v.extend(造::变长(8, 0));
+        v.extend(造::变长(9, 1));
+        v.extend(造::字节段(13, b"1.0.0"));
+        v.extend(造::变长(16, 1));
+        v
+    };
+    let 尾 = {
+        let mut v = Vec::new();
+        let 内尾 = {
+            let mut x = Vec::new();
+            x.extend(造::变长(1, 0));
+            x.extend(造::变长(2, 0));
+            x.extend(造::字节段(3, b"0"));
+            x
+        };
+        v.extend(造::字节段(1, &内尾));
+        v.extend(造::变长(2, 1));
+        v
+    };
+    let mut 出 = Vec::new();
+    出.extend(造::变长(1, 3));
+    出.extend(造::变长(2, 1));
+    出.extend(造::字节段(3, &内));
+    出.extend(造::变长(7, 9));
+    出.extend(造::字节段(1001, &尾));
+    出
+}
+
+/// highway head（commandId=9）。顶层 #3 是 emojiIdWrap（{#1: emojiId}），#4=0、#8=9。
+/// serviceTicket 用 BDH token，不是 sigSession。
+fn _组表情头(uin: i64, 总长: u64, md5: &[u8], token: &[u8], emoji_id: &str) -> Vec<u8> {
+    let 基 = {
+        let mut v = Vec::new();
+        v.extend(造::变长(1, 1));
+        v.extend(造::字节段(2, uin.to_string().as_bytes()));
+        v.extend(造::字节段(3, b"PicUp.DataUp"));
+        v.extend(造::变长(4, 1));
+        v.extend(造::变长(5, 0));
+        v.extend(造::变长(6, 总长));
+        v.extend(造::变长(7, 16));
+        v.extend(造::变长(8, 9));
+        v
+    };
+    let 段 = {
+        let mut v = Vec::new();
+        v.extend(造::变长(1, 0));
+        v.extend(造::含零变长(2, 总长));
+        v.extend(造::含零变长(3, 0));
+        v.extend(造::含零变长(4, 总长));
+        v.extend(造::字节段(6, token));
+        v.extend(造::字节段(8, md5));
+        v.extend(造::字节段(9, md5));
+        v
+    };
+    let emoji_wrap = 造::字节段(1, emoji_id.as_bytes());
+    let mut 出 = Vec::new();
+    出.extend(造::字节段(1, &基));
+    出.extend(造::字节段(2, &段));
+    出.extend(造::字节段(3, &emoji_wrap));
+    出.extend(造::变长(4, 0));
+    出.extend(造::变长(8, 9));
+    出
+}
+
+/// 把本地图片加进 QQ 收藏表情 add_favorite_sticker。参数：file / path。
+/// 流程：取 highway 会话 → BDHExpressionRoam 申请 token → highway 上传（一帧，收藏表情都是小图）。
+pub fn 加收藏表情(端: &协议端, params: &serde_json::Value) -> serde_json::Value {
+    let mut 路 = params.get("file").or_else(|| params.get("path")).and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+    if 路.is_empty() {
+        return serde_json::json!({"status": "failed", "retcode": 1400, "message": "收藏表情要 file（本地图片路径）", "data": null});
+    }
+    if 路.starts_with("file://") { 路 = 路[7..].to_string(); }
+    let 数据 = match std::fs::read(&路) {
+        Ok(d) if !d.is_empty() => d,
+        Ok(_) => return serde_json::json!({"status": "failed", "retcode": 1400, "message": "图片是空的", "data": null}),
+        Err(e) => return serde_json::json!({"status": "failed", "retcode": 1500, "message": format!("读不到图片：{}", e), "data": null}),
+    };
+    let md5 = { use md5::Digest as _; let mut h = md5::Md5::new(); h.update(&数据); h.finalize().to_vec() };
+    let uin = 端.取自己账号().parse::<i64>().unwrap_or(0);
+    let emoji_id = format!("{}_0_0_0_{}_0_0", uin, hex::encode(&md5).to_uppercase());
+
+    // 1. highway 会话
+    let 会话 = crate::actions::media::高速会话(端, &serde_json::Value::Null);
+    if 会话.get("status").and_then(|v| v.as_str()) != Some("ok") {
+        return serde_json::json!({"status": "failed", "retcode": 1500, "message": "取 highway 会话失败（HttpConn.0x6ff_501 没给 sigSession 或服务器）", "data": null});
+    }
+    let d = &会话["data"];
+    let 服务器 = match d["servers"].as_array() { Some(s) if !s.is_empty() => s.clone(), _ => return serde_json::json!({"status": "failed", "retcode": 1500, "message": "highway 没服务器", "data": null}) };
+
+    // 2. BDHExpressionRoam 申请 token
+    let 体 = _组BDH请求(uin, &md5, 数据.len() as u64);
+    let 裸 = match oidb::发包(端, "ImgStore.BDHExpressionRoam", &体, 15.0, true) {
+        Ok(r) => r.正文,
+        Err(e) => return serde_json::json!({"status": "failed", "retcode": 1500, "message": format!("BDHExpressionRoam 无应答：{}", e), "data": null}),
+    };
+    let token = 线消息::解码(&裸).ok()
+        .and_then(|m| m.取bytes(3).map(|b| b.to_vec()))
+        .and_then(|b| 线消息::解码(&b).ok())
+        .and_then(|m| m.取bytes(8).map(|b| b.to_vec()))
+        .unwrap_or_default();
+    if token.is_empty() {
+        return serde_json::json!({"status": "failed", "retcode": 1500, "message": "BDHExpressionRoam 响应里没 token（#3.inner.#8）", "data": null});
+    }
+
+    // 3. highway 上传（一帧）
+    let ip = 服务器[0]["ip"].as_str().unwrap_or("");
+    let 口 = 服务器[0]["port"].as_u64().unwrap_or(0);
+    let 头 = _组表情头(uin, 数据.len() as u64, &md5, &token, &emoji_id);
+    let 帧 = crate::actions::media::打包帧(&头, &数据);
+    let 体段 = match crate::actions::media::发一帧(ip, 口, uin, &帧, 15) {
+        Ok(b) => b,
+        Err(e) => return serde_json::json!({"status": "failed", "retcode": 1500, "message": e, "data": null}),
+    };
+    let (回头, _) = match crate::actions::media::解帧(&体段) { Some(x) => x, None => return serde_json::json!({"status": "failed", "retcode": 1500, "message": "highway 回包不是帧", "data": null}) };
+    let 根2 = match 线消息::解码(&回头) { Ok(m) => m, Err(_) => return serde_json::json!({"status": "failed", "retcode": 1500, "message": "highway 回头解不开", "data": null}) };
+    let 错误码 = 根2.取varint(3).unwrap_or(0);
+    let 段码 = 根2.取bytes(2).and_then(|b| 线消息::解码(b).ok()).map(|m| m.取varint(5).unwrap_or(0)).unwrap_or(0);
+    if 错误码 != 0 || 段码 != 0 {
+        return serde_json::json!({"status": "failed", "retcode": 1500, "message": format!("highway 上传被拒 errorCode={} segRetCode={}（{}:{}）", 错误码, 段码, ip, 口), "data": null});
+    }
+    serde_json::json!({"status": "ok", "retcode": 0, "data": {"emoji_id": emoji_id, "bytes": 数据.len(), "md5": hex::encode(&md5)}})
+}
+
+#[cfg(test)]
+mod 测试收藏表情 {
+    use super::*;
+
+    #[test]
+    fn 测试BDH请求构造() {
+        let md5 = [0xABu8; 16];
+        let 体 = _组BDH请求(12345, &md5, 1000);
+        let m = 线消息::解码(&体).unwrap();
+        assert_eq!(m.取varint(1), Some(3));
+        assert_eq!(m.取varint(7), Some(9));
+        let 内 = 线消息::解码(m.取bytes(3).unwrap()).unwrap();
+        assert_eq!(内.取varint(2), Some(12345)); // uin
+        assert_eq!(内.取bytes(4).unwrap(), &md5[..]); // md5 二进制
+        assert_eq!(内.取varint(5), Some(1000)); // filesize
+    }
+
+    #[test]
+    fn 测试表情头构造() {
+        let md5 = [0xCDu8; 16];
+        let token = b"TOKEN";
+        let 头 = _组表情头(999, 500, &md5, token, "emojiX");
+        let m = 线消息::解码(&头).unwrap();
+        assert_eq!(m.取varint(4), None); // #4=0 被变长省略
+        assert_eq!(m.取varint(8), Some(9)); // commandId=9
+        let 段 = 线消息::解码(m.取bytes(2).unwrap()).unwrap();
+        assert_eq!(段.取bytes(6).unwrap(), token); // serviceTicket=BDH token
+        assert_eq!(段.取bytes(8).unwrap(), &md5[..]);
+        let wrap = 线消息::解码(m.取bytes(3).unwrap()).unwrap();
+        assert_eq!(wrap.取string(1), Some("emojiX")); // emojiIdWrap
+    }
+}
