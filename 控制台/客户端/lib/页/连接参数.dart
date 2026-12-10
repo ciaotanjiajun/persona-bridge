@@ -89,37 +89,38 @@ class _SettingsPageState extends State<SettingsPage> {
         CardBox(
           title: '监听与开关',
           children: [
-            Wrap(
-              spacing: 14,
-              runSpacing: 14,
+            // 两列布局：左列文本框，右列开关（自动开浏览器、注入后起协议端在同一列）
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                for (final k in keys)
-                  if (_isSwitch(k))
-                    SizedBox(
-                      width: 250,
-                      child: SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(k, style: const TextStyle(fontSize: 15)),
-                        value: _form[k] == true || _form[k] == '是',
-                        onChanged: (v) => setState(() {
-                          _form[k] = v;
-                          _dirty = true;
-                        }),
-                      ),
-                    )
-                  else
-                    SizedBox(
-                      width: 250,
-                      child: TextField(
-                        decoration: InputDecoration(labelText: k),
-                        controller: _ctrls.putIfAbsent(
-                            k, () => TextEditingController(text: '${_form[k] ?? ''}')),
-                        onChanged: (v) {
-                          _form[k] = v;
-                          if (!_dirty) setState(() => _dirty = true);
-                        },
-                      ),
-                    ),
+                // 左列：所有文本框项
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (final k in keys)
+                        if (!_isSwitch(k))
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 14),
+                            child: _textField(k),
+                          ),
+                    ],
+                  ),
+                ),
+                // 右列：所有开关项（自动开浏览器、注入后起协议端在同一列）
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (final k in keys)
+                        if (_isSwitch(k))
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 14),
+                            child: _switchTile(k),
+                          ),
+                    ],
+                  ),
+                ),
               ],
             ),
             const SizedBox(height: 12),
@@ -142,6 +143,38 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _isSwitch(String k) {
     final v = _form[k];
     return v == true || v == false || v == '是' || v == '否';
+  }
+
+  // 文本框项（保持原始样式）
+  Widget _textField(String k) {
+    return SizedBox(
+      width: 250,
+      child: TextField(
+        decoration: InputDecoration(labelText: k),
+        controller: _ctrls.putIfAbsent(
+            k, () => TextEditingController(text: '${_form[k] ?? ''}')),
+        onChanged: (v) {
+          _form[k] = v;
+          if (!_dirty) setState(() => _dirty = true);
+        },
+      ),
+    );
+  }
+
+  // 开关项（保持原始样式）
+  Widget _switchTile(String k) {
+    return SizedBox(
+      width: 250,
+      child: SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: Text(k, style: const TextStyle(fontSize: 15)),
+        value: _form[k] == true || _form[k] == '是',
+        onChanged: (v) => setState(() {
+          _form[k] = v;
+          _dirty = true;
+        }),
+      ),
+    );
   }
 
   Future<void> _save() async {

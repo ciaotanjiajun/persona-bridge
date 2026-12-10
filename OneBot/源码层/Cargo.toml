@@ -1,0 +1,27 @@
+[package]
+name = "onebot"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "onebot"
+path = "src/lib.rs"
+
+[[bin]]
+name = "服务端"
+path = "src/服务端.rs"
+
+[[bin]]
+name = "网络"
+path = "src/网络.rs"
+
+[dependencies]
+tokio = { version = "1", features = ["full"] }
+tokio-tungstenite = "0.21"
+futures-util = "0.3"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+chrono = "0.4"
+once_cell = "1.19"
+thiserror = "1.0"
+anyhow = "1.0"

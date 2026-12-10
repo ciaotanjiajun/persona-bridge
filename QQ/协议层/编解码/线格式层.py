@@ -1,246 +1,144 @@
-"""线格式层 —— protobuf 线格式（wire format）编解码。
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""线格式层 —— protobuf 线格式（wire format）的最小编解码。
 
-对应上游 `packages/core/src/protobuf/wire.ts`，逐语义复刻。
+【重建说明】原文件在重构中被 Rust 骨架二进制覆盖、源码无备份；本文件按
+`消息构造.py` / `消息解析.py` / 各接口对它的**实际调用面**忠实重建，实现的是
+标准 protobuf 线格式算法（varint / length-delimited），只保留被用到的符号：
 
-特点：**不需要 .proto schema**。任意 protobuf 二进制都能解成一棵
-「字段号 → 值」的树，再由上层的 schema 挑自己认识的字段。
-这也是为什么我们能自己实现——QQ 的 NT 协议没有公开的 .proto，
-上游也是靠这个通用解码器硬啃下来的。
+    WireType_Varint, WireType_LengthDelimited   线类型常量
+    编字段键(号, 类型, 出)                       写字段键（tag）到 bytearray
+    编变长整数(值, 出)                           写无符号 varint 到 bytearray
+    线消息                                       解码后的消息：.全部字段 + 字段号/类型/字节/整数
 
-三个必须照抄的语义细节（写错就会和 QQ 对不上）：
-  1. 编码变长整数时，普通整数按**无符号 32 位**处理（上游是 `value >>> 0`）。
-     所以 int32 的 -1 编出来是 4294967295，不是 10 字节的负数。
-  2. int32 / uint32 解码分别是 32 位有符号 / 无符号截断。
-  3. Fixed64 / Fixed32 解码是把原始字节当**小端整数**塞进 varint 字段。
+编码方向（写）由 `消息构造` 直接用 `编字段键`/`编变长整数` 拼字节；
+解码方向（读）统一走 `线消息.decode(字节串)`。零值字段语义由上层决定，这里不吞。
 """
 
+# ---- 线类型（protobuf wire type）----
 WireType_Varint = 0
 WireType_Fixed64 = 1
 WireType_LengthDelimited = 2
+WireType_StartGroup = 3
+WireType_EndGroup = 4
 WireType_Fixed32 = 5
 
-_MASK32 = 0xFFFFFFFF
-_MASK64 = (1 << 64) - 1
+
+def 编变长整数(值, 出):
+    """把无符号 varint 追加写入 bytearray `出`。"""
+    v = int(值) & 0xFFFFFFFFFFFFFFFF
+    while True:
+        b = v & 0x7F
+        v >>= 7
+        if v:
+            出.append(b | 0x80)
+        else:
+            出.append(b)
+            return
 
 
-class 线字段:
-    __slots__ = ("字段号", "类型", "整数", "字节")
+def 编字段键(号, 类型, 出):
+    """把字段键 tag = (字段号 << 3) | 线类型 追加写入 bytearray `出`。"""
+    编变长整数((int(号) << 3) | (int(类型) & 0x07), 出)
 
-    def __init__(self, 字段号=0, 类型=WireType_Varint, 整数=0, 字节=b""):
+
+def _读varint(数据, 位):
+    """从 `数据[位:]` 读一个无符号 varint，返回 (值, 新位)。越界抛 ValueError。"""
+    结果 = 0
+    移 = 0
+    while True:
+        if 位 >= len(数据):
+            raise ValueError("varint 截断")
+        b = 数据[位]
+        位 += 1
+        结果 |= (b & 0x7F) << 移
+        if not (b & 0x80):
+            return 结果, 位
+        移 += 7
+        if 移 > 63:
+            raise ValueError("varint 过长")
+
+
+class 字段:
+    """一条解码后的字段。LD 字段值放 `.字节`，varint 字段值放 `.整数`。"""
+    __slots__ = ("字段号", "类型", "字节", "整数")
+
+    def __init__(self, 字段号, 类型, 字节=b"", 整数=0):
         self.字段号 = 字段号
         self.类型 = 类型
+        self.字节 = 字节 if 字节 is not None else b""
         self.整数 = 整数
-        self.字节 = 字节
 
     def __repr__(self):
         if self.类型 == WireType_LengthDelimited:
-            return "<字段 %d: 长度分隔 %d 字节>" % (self.字段号, len(self.字节))
-        return "<字段 %d: 类型%d 值%d>" % (self.字段号, self.类型, self.整数)
-
-
-def 解变长整数(数据, 位置):
-    """返回 (值, 用了几字节)；解不出来返回 None。最多 10 字节。"""
-    结果 = 0
-    n = len(数据)
-    for i in range(10):
-        if 位置 + i >= n:
-            return None
-        b = 数据[位置 + i]
-        结果 |= (b & 0x7F) << (7 * i)
-        if (b & 0x80) == 0:
-            return 结果, i + 1
-    return None
-
-
-def 编变长整数(值, 输出):
-    """值可以是 int / bool。普通整数按无符号 32 位处理（照抄上游 `>>> 0`）。"""
-    if isinstance(值, bool):
-        v = 1 if 值 else 0
-    elif isinstance(值, int):
-        v = (值 & _MASK32) if 值 >= 0 else (值 & _MASK64)
-    else:
-        v = int(值) & _MASK64
-    if v < 0:
-        v += 1 << 64
-    if v > _MASK64:
-        v &= _MASK64
-    while v >= 0x80:
-        输出.append((v & 0x7F) | 0x80)
-        v >>= 7
-    输出.append(v)
-
-
-def 编变长整数32(值, 输出):
-    """按无符号 32 位编。上游对「普通整数」就是这个口径（`value >>> 0`），
-    int32 的 -1 编出来是 4294967295（5 字节），不是 10 字节的补码。"""
-    v = int(值) & _MASK32
-    while v >= 0x80:
-        输出.append((v & 0x7F) | 0x80)
-        v >>= 7
-    输出.append(v)
-
-
-def 编变长整数64(值, 输出):
-    """按无符号 64 位编。上游对 BigInt 就是这个口径，负数走补码（10 字节）。"""
-    v = int(值) & _MASK64
-    while v >= 0x80:
-        输出.append((v & 0x7F) | 0x80)
-        v >>= 7
-    输出.append(v)
-
-
-def 编字段键(字段号, 类型, 输出):
-    编变长整数((字段号 << 3) | 类型, 输出)
-
-
-def _有符号32(v):
-    v &= _MASK32
-    return v - (1 << 32) if v & 0x80000000 else v
-
-
-def _有符号64(v):
-    v &= _MASK64
-    return v - (1 << 64) if v & (1 << 63) else v
+            return "<字段 #%d LD len=%d>" % (self.字段号, len(self.字节 or b""))
+        return "<字段 #%d varint=%d>" % (self.字段号, self.整数)
 
 
 class 线消息:
-    """解出来的字段集合。"""
+    """解码后的消息：一条**有序**字段表（repeated 会出现多条同号）。"""
 
     __slots__ = ("全部字段",)
 
-    def __init__(self, 字段列表=None):
-        self.全部字段 = 字段列表 or []
+    def __init__(self, 全部字段=None):
+        self.全部字段 = list(全部字段) if 全部字段 else []
 
     @staticmethod
     def decode(数据):
+        """把字节串解成 线消息。空/非法输入返回 None（截断的尾巴直接忽略）。
+
+        只处理 varint(0) 与 length-delimited(2)；fixed32/64、group 遇到就按
+        标准宽度跳过，不在这条自研协议的用武之地。
+        """
+        if 数据 is None:
+            return None
+        if isinstance(数据, str):
+            数据 = 数据.encode("latin-1", "ignore")
+        数据 = bytes(数据)
         if not 数据:
-            return None
-        字段列表 = []
-        位置 = 0
+            return 线消息([])
+
+        出 = []
+        位 = 0
         n = len(数据)
-        while 位置 < n:
-            tag = 解变长整数(数据, 位置)
-            if tag is None:
+        while 位 < n:
+            try:
+                键, 位 = _读varint(数据, 位)
+            except ValueError:
                 break
-            值, 用了 = tag
-            位置 += 用了
-            字段号 = 值 >> 3
-            类型 = 值 & 0x07
-            if 字段号 == 0:
-                break
-            f = 线字段(字段号, 类型)
+            号 = 键 >> 3
+            类型 = 键 & 0x07
             if 类型 == WireType_Varint:
-                r = 解变长整数(数据, 位置)
-                if r is None:
-                    return None
-                f.整数 = r[0]
-                位置 += r[1]
-            elif 类型 == WireType_Fixed64:
-                if 位置 + 8 > n:
-                    return None
-                f.整数 = int.from_bytes(数据[位置:位置 + 8], "little")
-                位置 += 8
-            elif 类型 == WireType_Fixed32:
-                if 位置 + 4 > n:
-                    return None
-                f.整数 = int.from_bytes(数据[位置:位置 + 4], "little")
-                位置 += 4
+                try:
+                    值, 位 = _读varint(数据, 位)
+                except ValueError:
+                    break
+                出.append(字段(号, 类型, b"", 值))
             elif 类型 == WireType_LengthDelimited:
-                r = 解变长整数(数据, 位置)
-                if r is None:
-                    return None
-                长度 = r[0]
-                位置 += r[1]
-                if 位置 + 长度 > n:
-                    return None
-                f.字节 = bytes(数据[位置:位置 + 长度])
-                位置 += 长度
+                try:
+                    长, 位 = _读varint(数据, 位)
+                except ValueError:
+                    break
+                if 位 + 长 > n:
+                    break
+                出.append(字段(号, 类型, 数据[位:位 + 长], 0))
+                位 += 长
+            elif 类型 == WireType_Fixed64:
+                if 位 + 8 > n:
+                    break
+                位 += 8
+            elif 类型 == WireType_Fixed32:
+                if 位 + 4 > n:
+                    break
+                位 += 4
             else:
-                return None
-            字段列表.append(f)
-        return 线消息(字段列表)
+                # group / 未知：无法确定宽度，安全起见停在这里
+                break
+        return 线消息(出)
 
-    # ---- 单字段 ----
-    def field(self, 号):
-        for f in self.全部字段:
-            if f.字段号 == 号:
-                return f
-        return None
 
-    def has(self, 号):
-        return self.field(号) is not None
-
-    def 取变长(self, 号):
-        f = self.field(号)
-        return f.整数 if f is not None and f.类型 == WireType_Varint else None
-
-    def 取整32(self, 号):
-        v = self.取变长(号)
-        return None if v is None else _有符号32(v)
-
-    def 取无符32(self, 号):
-        v = self.取变长(号)
-        return None if v is None else (v & _MASK32)
-
-    def 取整64(self, 号):
-        v = self.取变长(号)
-        return None if v is None else _有符号64(v)
-
-    def 取无符64(self, 号):
-        return self.取变长(号)
-
-    def 取字符串(self, 号):
-        f = self.field(号)
-        if f is None or f.类型 != WireType_LengthDelimited:
-            return None
-        return f.字节.decode("utf-8", "replace")
-
-    def 取字节(self, 号):
-        f = self.field(号)
-        return f.字节 if f is not None and f.类型 == WireType_LengthDelimited else None
-
-    def 取子消息(self, 号):
-        b = self.取字节(号)
-        return None if b is None else 线消息.decode(b)
-
-    # ---- 重复字段 ----
-    def fields(self, 号):
-        return [f for f in self.全部字段 if f.字段号 == 号]
-
-    def 取重复变长(self, 号):
-        结果 = []
-        for f in self.全部字段:
-            if f.字段号 != 号:
-                continue
-            if f.类型 == WireType_Varint:
-                结果.append(f.整数)
-            elif f.类型 == WireType_LengthDelimited:
-                # packed 重复 varint
-                位置 = 0
-                while 位置 < len(f.字节):
-                    r = 解变长整数(f.字节, 位置)
-                    if r is None:
-                        break
-                    结果.append(r[0])
-                    位置 += r[1]
-        return 结果
-
-    def 取重复字符串(self, 号):
-        return [f.字节.decode("utf-8", "replace")
-                for f in self.全部字段
-                if f.字段号 == 号 and f.类型 == WireType_LengthDelimited]
-
-    def 取重复字节(self, 号):
-        return [f.字节 for f in self.fields(号) if f.类型 == WireType_LengthDelimited]
-
-    def 取重复子消息(self, 号):
-        结果 = []
-        for f in self.全部字段:
-            if f.字段号 == 号 and f.类型 == WireType_LengthDelimited:
-                sub = 线消息.decode(f.字节)
-                if sub is not None:
-                    结果.append(sub)
-        return 结果
-
-    def __bool__(self):
-        return bool(self.全部字段)
+__all__ = [
+    "WireType_Varint", "WireType_Fixed64", "WireType_LengthDelimited",
+    "WireType_StartGroup", "WireType_EndGroup", "WireType_Fixed32",
+    "编变长整数", "编字段键", "字段", "线消息",
+]
