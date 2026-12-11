@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 连接控制台 · 快捷入口（Linux / macOS）
-# 逻辑全在 面板/控制台入口.py：起服务 → 等端口 → 开浏览器。
+# 逻辑全在 源码/控制台/脚本库/控制台入口.py：起服务 → 等端口 → 开浏览器。
 # 这里只负责「找到 python」和「把参数原样递过去」，别在这儿加业务。
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -15,4 +15,4 @@ if [ -z "$PY" ]; then
   fi
 fi
 
-exec "$PY" "$HERE/面板/控制台入口.py" 连接 "$@"
+exec "$PY" "$HERE/源码/控制台/脚本库/控制台入口.py" 连接 "$@"

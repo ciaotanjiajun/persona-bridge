@@ -35,5 +35,5 @@ VOLUME ["/app/账号", "/app/日志"]
 EXPOSE 3000
 
 # 启动：按平台 + 账号起对应协议端
-ENTRYPOINT ["python3", "启动.py"]
+ENTRYPOINT ["python3", "启动入口.py"]
 CMD ["--平台", "QQ", "--账号", "1508472365"]

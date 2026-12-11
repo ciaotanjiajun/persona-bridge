@@ -1,0 +1,17 @@
+[package]
+name = "qq-payload"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "qq_payload"
+crate-type = ["cdylib"]
+
+# 注入器 dlsym 依赖 qqhook_*_dynamic 导出符号，必须保留符号表（勿 strip）。
+[profile.release]
+strip = false
+lto = false
+
+[dependencies]
+libc = "0.2"
+thiserror = "1.0"

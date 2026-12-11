@@ -8,7 +8,7 @@
 #   ./启动.sh dy  <uid>
 #
 # 平台：qq / bili（哔哩哔哩） / dy（抖音）
-# 账号：QQ 号 / 平台 uid。不传就取 账号/QQ/ 下第一个目录名。
+# 账号：QQ 号 / 平台 uid。不传就取 数据/账号/QQ/ 下第一个目录名。
 #
 # 用 systemctl --user 管（和现有 service 一致，开机自启也走 systemd）。
 # 停：./停止.sh
@@ -33,17 +33,17 @@ if [ "$cmd" = "status" ]; then
   exit 0
 fi
 
-# 参数：./启动.sh [平台] [账号]，账号不传 → 账号/QQ/ 下第一个目录
+# 参数：./启动.sh [平台] [账号]，账号不传 → 数据/账号/QQ/ 下第一个目录
 first_qq() {
-  for d in "$HERE/账号/QQ"/*/; do
+  for d in "$HERE/数据/账号/QQ"/*/; do
     [ -d "$d" ] && basename "$d" && return 0
   done
   return 1
 }
 if [ $# -eq 0 ]; then
-  platform="qq"; account="$(first_qq)" || { echo "账号/QQ/ 下没有目录，没法起" >&2; exit 1; }
+  platform="qq"; account="$(first_qq)" || { echo "数据/账号/QQ/ 下没有目录，没法起" >&2; exit 1; }
 elif [ $# -eq 1 ]; then
-  platform="$1"; account="$(first_qq)" || { echo "账号/QQ/ 下没有目录，没法起" >&2; exit 1; }
+  platform="$1"; account="$(first_qq)" || { echo "数据/账号/QQ/ 下没有目录，没法起" >&2; exit 1; }
 else
   platform="$1"; account="$2"
 fi

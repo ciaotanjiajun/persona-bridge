@@ -1,0 +1,10 @@
+# 编译产物输出到源码层外面 —— 源码/产物分离（用户定 2026-12-10）
+# 源码层/    只放源码（src/ csrc/ Cargo.toml build.rs tests/）
+# ..         产物 qq-protocol 直接放 协议/ 下（源码层外面）
+#
+# 为什么 target-dir 指向隐藏缓存 .build/ 而不是直接 ..：
+#   cargo 强制产出 target/{debug,release} 两套，直接指 .. 会变成
+#   协议/{debug,release}/qq-protocol 两套娃。所以缓存进 .build/，
+#   编译后把 release/qq-protocol 拷到 协议/qq-protocol（见 构建.sh）。
+[build]
+target-dir = ".build"

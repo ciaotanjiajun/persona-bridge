@@ -41,17 +41,17 @@ if [ "$cmd" = "all" ]; then
   exit 0
 fi
 
-# 参数：./停止.sh [平台] [账号]，账号不传 → 账号/QQ/ 下第一个目录
+# 参数：./停止.sh [平台] [账号]，账号不传 → 数据/账号/QQ/ 下第一个目录
 first_qq() {
-  for d in "$HERE/账号/QQ"/*/; do
+  for d in "$HERE/数据/账号/QQ"/*/; do
     [ -d "$d" ] && basename "$d" && return 0
   done
   return 1
 }
 if [ $# -eq 0 ]; then
-  platform="qq"; account="$(first_qq)" || { echo "账号/QQ/ 下没有目录" >&2; exit 1; }
+  platform="qq"; account="$(first_qq)" || { echo "数据/账号/QQ/ 下没有目录" >&2; exit 1; }
 elif [ $# -eq 1 ]; then
-  platform="$1"; account="$(first_qq)" || { echo "账号/QQ/ 下没有目录" >&2; exit 1; }
+  platform="$1"; account="$(first_qq)" || { echo "数据/账号/QQ/ 下没有目录" >&2; exit 1; }
 else
   platform="$1"; account="$2"
 fi
